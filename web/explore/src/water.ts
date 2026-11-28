@@ -512,16 +512,16 @@ export function waterMaterial(surface: SurfaceData, reflection?: ReturnType<type
 
     const flatLake = smoothstep(0.35, 3.2, p.y.sub(lakeY).abs()).oneMinus();
     const skyRefl = analyticSky.mul(0.58);
-    const reflTone = reflection.rgb.div(reflection.rgb.add(vec3(0.65))).mul(0.85);
-    const planarBlend = mix(float(0.68), float(0.44), breeze);
+    const reflTone = reflection.rgb.div(reflection.rgb.add(vec3(0.42))).mul(0.92);
+    const planarBlend = mix(float(0.76), float(0.50), breeze);
     finalRefl = mix(skyRefl, reflTone, planarBlend.mul(flatLake));
   }
 
   const shoreAlpha = smoothstep(float(0.0), float(WATER_SHORE_TUNING.depthFadeWidthM), depth).mul(waterEdgeFade).mul(surfEdgeFade);
   const riverOrDeep = shallowClear.max(lake.oneMinus().mul(0.80));
   const reflFloor = mix(float(0.03), mix(float(0.07), float(0.18), slick), shallowClear.max(lake.oneMinus().mul(0.45)));
-  const reflRaw = fresnel.mul(mix(float(0.32), float(0.42), slick)).add(mix(float(0.025), float(0.12), slick));
-  const reflMix = reflRaw.mul(riverOrDeep.mul(0.82).add(0.18)).mul(foamFactor.oneMinus()).clamp(reflFloor, 0.36);
+  const reflRaw = fresnel.mul(mix(float(0.38), float(0.50), slick)).add(mix(float(0.025), float(0.12), slick));
+  const reflMix = reflRaw.mul(riverOrDeep.mul(0.82).add(0.18)).mul(foamFactor.oneMinus()).clamp(reflFloor, 0.46);
 
   // Energy-conserving split: desaturated coastal underwater diffuse + restrained subsurface scatter + tempered reflection
   const bodyDiffuse = waterBody.mul(reflMix.mul(0.48).oneMinus());
@@ -534,7 +534,7 @@ export function waterMaterial(surface: SurfaceData, reflection?: ReturnType<type
   material.opacityNode = shoreAlpha.mul(depthAlpha).max(foamOpacity).clamp(0, 0.98);
   material.specularIntensityNode = mix(float(0.14), float(0.34), slick).mul(shallowClear).mul(shoreAlpha);
 
-  // Crisp ref_10 directional golden sun-glint shimmer + sunlit wavelet crest catch + warm shallow caustics (reflMix <= 0.36)
+  // Crisp ref_10 directional golden sun-glint shimmer + sunlit wavelet crest catch + warm shallow caustics
   const glintNormal = vec3(normalXZ.x.mul(4.0), 1, normalXZ.y.mul(4.0)).normalize();
   const half = toEye.add(vec3(sunDirection)).normalize();
   const ndoth = glintNormal.dot(half).max(0.0001);
