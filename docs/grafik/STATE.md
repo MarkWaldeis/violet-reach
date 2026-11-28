@@ -413,3 +413,17 @@ Median aus 3 unabhängigen Prüfern (`reviewer_a`, `reviewer_b`, `reviewer_c`; E
 - **Patch:** `far-vegetation` erhält eine deterministische, kleine nichtuniforme Formskala pro Instanz (`x/z 0,94–1,06`, `y 0,95–1,05`) und eine etwas stärkere Farbvariation (`tintVariation 0,08` statt `0,06`). Dreieckszahl, LOD3-Materialien, Uploadpfad und Dichte bleiben unverändert.
 - **Verifikation:** fokussierte Tests und Production-Build grün; `phase6-farveg-shape-r1` H1/H2 ohne neue Zeilen-, Flecken- oder Culling-Artefakte. Der Effekt ist bewusst subtil und bricht nur die exakt geklonten Kronenproportionen, nicht die zugrunde liegende Arten-/Verteilungsproblematik.
 
+
+### Phase-6-M1-Abnahme `phase6-m1-baseline4`: eindeutig FAIL
+
+- **Reviewerübergreifender Median:** Licht/Atmosphäre ca. **7**, Boden **5**, Vegetation **5**, Felsen/Bauten ca. **5**, Wasser **4**, Himmel **8**, Maßstab/Komposition **6**, Technik/Artefaktfreiheit **5**. Ziel ist Median ≥8 in jeder Kategorie; nur Himmel erreicht ihn in zwei von drei Reviews.
+- **Gemeinsame Hauptbefunde:** Wasser bleibt band-/terassenartig und teils niedrigauflösend/facettiert; Ufer- und Objektübergänge wirken hart; große Wiesen bleiben leer/vektorhaft; Vegetation wirkt häufig karten-/klonartig; Felsen/Berge bleiben glatt oder tonartig; Objekte sind trotz Kontakt-AO noch unzureichend sedimentiert/geerdet.
+- **Entscheidung:** M1 ist **nicht bestanden**. Die Remediation-Patches bis `d01a60e` waren echte Teilschritte, aber keine ausreichende Referenzqualität.
+
+### Phase-6-Wasserlinien: offline gebackene LOD2-Konturen integriert
+
+- **Extraktor:** `tools/waterline/extract-lod2.mjs` erzeugt jetzt gerichtete LOD2-Wasserlinienloops, filtert winzige Fragmente, leitet outward-Normals aus der Konturwicklung ab und bäckt eine exakte 512²-RGBA-Distanz/Normal/Stärke-Karte. Die Bytes werden als `web/explore/public/water/waterline-contacts.rgba.gz` mit Gzip gespeichert (ca. 145 KiB; 1 MiB raw).
+- **Runtime:** `water.ts` lädt die gezippten Bytes einmalig und entpackt sie mit `DecompressionStream`; es findet keine 1,7-s-CPU-Distanzbake mehr zur Laufzeit statt. Bei fehlender/ungültiger Datei bleibt die alte Ellipsenkarte als Fallback erhalten.
+- **Qualifizierung:** 3078 Kontursegmente. Island-Shoal und Split-Disc erzeugen große geschlossene Konturen; nasse Uferfelsen/Slabs liefern viele kleine plausible Loops. Bridge/Stair haben weiterhin null echte Wasserebenen-Schnitte; `lake_shore_a` liegt fast coplanar zur Wasserebene und bleibt ein bekannter Datenfall.
+- **Verifikation:** Produktionsartefakt dekomprimiert exakt auf 512²×4 Bytes; Wasserlinientests grün, vollständige Explorer-Suite **203/203**, Production-Build grün. `phase6-waterline-contour-r1` und `phase6-waterline-bakedgz-r1` zeigen keine phantomhaften neuen Schaumlinien; die Konturwirkung ist positiv, aber bewusst subtil. Kein zusätzlicher Pass oder neuer Shader-Texturenvertrag; ein separater Performancebench war nicht erforderlich.
+- **Weiter offen:** Der sichtbare M1-Hauptfehler ist jetzt weniger die grobe Kontaktform als vielmehr niedrigauflösende/facettierte Reflexionen, horizontale Wasserbänder und allgemeine Uferintegration. Vegetation, leere Böden und Geologie bleiben ebenfalls M1-blockierend.

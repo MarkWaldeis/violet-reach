@@ -15,7 +15,7 @@ import type { WaterRegion } from "./hydrology.ts";
 import { swatch } from "./palette.ts";
 import type { SurfaceData } from "./surface-data.ts";
 import { buildWaterGeometry } from "./water-geometry.ts";
-import { bakeWaterContacts, type WaterContactMap } from "./water-contacts.ts";
+import { bakeWaterContacts, WATER_CONTACT_TEXTURE_RESOLUTION, waterContactTextureFromData, type WaterContactMap } from "./water-contacts.ts";
 
 function configureWaterTexture(tex: Texture): Texture {
   tex.colorSpace = LinearSRGBColorSpace;
@@ -694,8 +694,21 @@ export async function waterSurface(region: WaterRegion, surface: SurfaceData, on
   let contacts: WaterContactMap | undefined;
   if (typeof window !== "undefined" && typeof fetch === "function") {
     try {
-      const response = await fetch(new URL("./placements.json", window.location.href));
-      if (response.ok) contacts = bakeWaterContacts((await response.json() as { placements: Array<{ asset: string; x: number; z: number; yaw?: number; scale?: number }> }).placements);
+      const [contourResponse, placementResponse] = await Promise.all([
+        fetch(new URL("./water/waterline-contacts.rgba.gz", window.location.href)),
+        fetch(new URL("./placements.json", window.location.href)),
+      ]);
+      if (contourResponse.ok && typeof DecompressionStream === "function") {
+        const compressed = await contourResponse.arrayBuffer();
+        const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream("gzip"));
+        const data = new Uint8Array(await new Response(stream).arrayBuffer());
+        if (data.length === WATER_CONTACT_TEXTURE_RESOLUTION * WATER_CONTACT_TEXTURE_RESOLUTION * 4) {
+          contacts = waterContactTextureFromData(data);
+        }
+      }
+      if (!contacts && placementResponse.ok) {
+        contacts = bakeWaterContacts((await placementResponse.json() as { placements: Array<{ asset: string; x: number; z: number; yaw?: number; scale?: number }> }).placements);
+      }
     } catch {
       contacts = undefined;
     }
