@@ -39,6 +39,23 @@ export function instanceTint(x: number, z: number, variation = 0): [number, numb
   return [Math.max(0, 1 + value - hue), Math.max(0, 1 + value), Math.max(0, 1 + value + hue)];
 }
 
+export const INSTANCE_LOD_DISTANCE_JITTER = 0.10;
+
+/** Stable per-instance LOD/cutoff distance factor in [1-jitter, 1+jitter]; prevents synchronized cluster popping. */
+export function instanceLODDistanceFactor(x: number, z: number, jitter = INSTANCE_LOD_DISTANCE_JITTER) {
+  if (![x, z, jitter].every(Number.isFinite) || jitter < 0 || jitter > 0.5) throw new Error("Invalid instance LOD distance jitter");
+  const ix = Math.round(x * 1000) | 0;
+  const iz = Math.round(z * 1000) | 0;
+  let h = Math.imul(ix, 0x27D4EB2D) ^ Math.imul(iz, 0x165667B1) ^ 0x9E3779B9;
+  h ^= h >>> 15;
+  h = Math.imul(h, 0x85EBCA6B);
+  h ^= h >>> 13;
+  h = Math.imul(h, 0xC2B2AE35);
+  h ^= h >>> 16;
+  const u = (h >>> 0) / 0x100000000;
+  return 1 - jitter + 2 * jitter * u;
+}
+
 /** levels.length means culled. Distances grow/shrink by 12% before switching. */
 export function instanceLOD(distance: number, distances: number[], previous = -1) {
   let lod = previous < 0 ? 0 : Math.min(previous, distances.length);

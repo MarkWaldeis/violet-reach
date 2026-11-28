@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { aerialLODDistances, assetRenderOptions, chunkVisible, instanceLOD, instanceTint, lodDistances, spatialChunks } from "../src/instance-lod.ts";
+import { aerialLODDistances, assetRenderOptions, chunkVisible, instanceLOD, instanceLODDistanceFactor, instanceTint, lodDistances, spatialChunks } from "../src/instance-lod.ts";
 import { simplifiedReflectionLOD } from "../src/instance-assets.ts";
 
 test("asset rendering overrides preserve defaults and validate finite distance, quality and shadow limits", () => {
@@ -58,6 +58,20 @@ test("object size, screen resolution, FOV and cutoff determine LOD distances", (
   assert.deepEqual(lodDistances(1, 1, 900, 60, 100), [100]);
   assert.deepEqual(lodDistances(1, 0, 900, 60), []);
 });
+test("instance LOD distance jitter is deterministic, bounded and position dependent", () => {
+  const a = instanceLODDistanceFactor(12.5, -40.25);
+  assert.equal(a, instanceLODDistanceFactor(12.5, -40.25));
+  assert.notEqual(a, instanceLODDistanceFactor(12.6, -40.25));
+  let low = Infinity, high = 0;
+  for (let i = 0; i < 200; i++) {
+    const v = instanceLODDistanceFactor(i * 3.17, i * -7.91);
+    low = Math.min(low, v);
+    high = Math.max(high, v);
+    assert.ok(v >= 0.9 && v <= 1.1);
+  }
+  assert.ok(high - low > 0.14, `jitter spread too small: ${low}..${high}`);
+});
+
 test("manual LOD selection has hysteresis at every boundary including culling", () => {
   const d = [20, 60, 200];
   assert.equal(instanceLOD(10, d), 0);
