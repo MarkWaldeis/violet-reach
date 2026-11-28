@@ -1,11 +1,11 @@
 import {
-  Box3, BufferAttribute, Color, DoubleSide, FrontSide, Frustum, Group, InstancedMesh, Matrix4, Mesh,
-  PerspectiveCamera, Sphere, Vector3, type BufferGeometry, type Material, type WebGPURenderer,
+  Box3, BufferAttribute, Color, DoubleSide, Euler, FrontSide, Frustum, Group, InstancedMesh, Matrix4, Mesh,
+  PerspectiveCamera, Quaternion, Sphere, Vector3, type BufferGeometry, type Material, type WebGPURenderer,
 } from "three/webgpu";
 import { loadAssetGLB } from "./asset-gltf.ts";
 import type { InstancePlacement } from "./placements.ts";
 import { placementRotation } from "./placement-rotation.ts";
-import { aerialLODDistances, assetRenderOptions, chunkVisible, instanceLOD, instanceLODDistanceFactor, instanceTint, lodDistances, spatialChunks, type AssetRenderOptions, type Chunk } from "./instance-lod.ts";
+import { aerialLODDistances, assetRenderOptions, chunkVisible, instanceLOD, instanceLODDistanceFactor, instanceTint, lodDistances, vegetationInstanceShape, spatialChunks, type AssetRenderOptions, type Chunk } from "./instance-lod.ts";
 import { applyAssetDetailMap, prepareDetailMapsForAssets } from "./detail-maps.ts";
 import { REFLECTION_LAYER, SHADOW_PROXY_LAYER } from "./quality.ts";
 import type { HorizontalMirrorView } from "./planar-mirror.ts";
@@ -82,7 +82,7 @@ export function shadowProxyLOD(levels: number[], lod0Triangles: number) {
   return levels.find((level) => level >= 2) ?? levels[levels.length - 1];
 }
 
-interface Instance extends InstancePlacement { order: number; matrix: Matrix4; tint: Color; sphere: { centre: Vector3; radius: number }; lod: number; lodDistanceFactor: number }
+interface Instance extends InstancePlacement { order: number; matrix: Matrix4; tint: Color; sphere: { centre: Vector3; radius: number }; lod: number; lodDistanceFactor: number; lodSizeScale: number }
 interface Part { mesh: InstancedMesh; local: Matrix4; reflection?: InstancedMesh; shadow?: InstancedMesh }
 interface AssetBatch { id: string; parts: Part[][]; chunks: Chunk<Instance>[]; size: number; maxDistance: number; lodScale: number; lodRatio: number; aerialLODScale: number; reflectionIndex: number; reflectionMode: "lod0" | "all" | "none"; shadowIndex: number; shadowLODs: number; partSignatures?: number[]; reflectionSignature?: number; shadowSignature?: number }
 
@@ -129,9 +129,14 @@ export class InstanceAssets {
         const settings = assetRenderOptions(size, options, byAsset[id]);
         const instances: Instance[] = placements.filter((p) => p.asset === id).map((p, order) => {
           const rotation = placementRotation(p);
-          const matrix = new Matrix4().compose(new Vector3(p.x, p.y, p.z), rotation, new Vector3().setScalar(p.scale));
+          const shape = vegetationInstanceShape(id, p.x, p.z);
+          if (shape) rotation.multiply(new Quaternion().setFromEuler(new Euler(shape.pitch, 0, shape.roll, "YXZ")));
+          const scaling = shape
+            ? new Vector3(p.scale * shape.scale[0], p.scale * shape.scale[1], p.scale * shape.scale[2])
+            : new Vector3().setScalar(p.scale);
+          const matrix = new Matrix4().compose(new Vector3(p.x, p.y, p.z), rotation, scaling);
           const sphere = localSphere.clone().applyMatrix4(matrix);
-          return { ...p, order, matrix, sphere: { centre: sphere.center, radius: sphere.radius }, tint: new Color(...instanceTint(p.x, p.z, settings.tintVariation)), lod: -1, lodDistanceFactor: instanceLODDistanceFactor(p.x, p.z) };
+          return { ...p, order, matrix, sphere: { centre: sphere.center, radius: sphere.radius }, tint: new Color(...instanceTint(p.x, p.z, settings.tintVariation)), lod: -1, lodDistanceFactor: instanceLODDistanceFactor(p.x, p.z), lodSizeScale: p.scale * (shape?.maxScale ?? 1) };
         });
         const renderLevels = ordered.filter((level) => level <= settings.maxLOD);
         const canopyReflection = REFLECTED_CANOPY_ASSETS.has(id) ? simplifiedReflectionLOD(renderLevels) : -1;
@@ -245,7 +250,7 @@ export class InstanceAssets {
         visibleChunks++;
         for (const instance of chunk.items) {
           const distance = Math.hypot(instance.x - camera.position.x, instance.y - camera.position.y, instance.z - camera.position.z);
-          const scaledDistances = distances.map((d) => (d === batch.maxDistance ? d : Math.min(batch.maxDistance, d * instance.scale)) * instance.lodDistanceFactor);
+          const scaledDistances = distances.map((d) => (d === batch.maxDistance ? d : Math.min(batch.maxDistance, d * instance.lodSizeScale)) * instance.lodDistanceFactor);
           const lod = instance.lod = instanceLOD(distance, scaledDistances, instance.lod);
           if (lod === batch.parts.length) continue;
           const castsShadow = batch.shadowIndex >= 0 ? lod < batch.shadowLODs : batch.parts[lod].some((part) => part.mesh.castShadow);

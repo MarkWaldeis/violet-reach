@@ -435,6 +435,12 @@ Median aus 3 unabhängigen Prüfern (`reviewer_a`, `reviewer_b`, `reviewer_c`; E
 - **Verifikation:** `phase6-reflection-filter-r1` zeigt in F2 eine moderate Glättung der Himmelsspiegelung bei erhaltenen Monument-/Uferreflexionen. Build und Wasser-/Kontakttests grün. Erster Bench war bis auf einen einzelnen 50,1-ms-Frame stark; Flight-Wiederholung bestanden mit **59,89 FPS Mittel / 54,92 FPS 1%-Low / 33,4 ms longest**, Ground zuvor **59,76 / 46,18**. Budget insgesamt bestanden.
 - **Restfehler:** Die grossen spiegelnden Berghänge bleiben teilweise facettiert, weil das reflektierte Terrain selbst low-poly ist; das ist kein reines Wasserproblem und muss später über Terrain-/Felsenqualität oder stärkere Reflexionsstreuung gelöst werden.
 
+### Phase-6-Vegetation: anisotrope Slice-Instanzen
+
+- **Patch:** `vegetationInstanceShape()` gibt Bäumen, Büschen, Farnen und Schilf eine deterministische nichtuniforme Instanzform. Bäume variieren xz um bis zu ±10 % und Höhe ±6 % mit Mikro-Neigung bis ±1,5°; Büsche/Farne ±14/±10 % bis ±4°; Schilf xz ±8 %, Höhe ±14 %, Neigung bis ±6°. Hardscape bleibt exakt formstabil. Die LOD-Distanz verwendet den maximalen Formfaktor, damit breitere Instanzen nicht früher kollabieren.
+- **Visueller Stand:** `phase6-instance-shape-r1` zeigt in G2/G4 deutlich weniger identische Kronen-/Farnsilhouetten; H1/F3 bleiben ohne neue Pop-, Reihen- oder Culling-Artefakte. Der große Pixel-Diff in Nahansichten ist erwartbare geometrische Formvariation, keine Fehlfunktion.
+- **Verifikation:** Production-Build und 27 fokussierte Instanz-/Placement-Tests grün. Kein Bench nötig, weil Dreiecke, Materialien, Drawcalls und Uploadpfade unverändert bleiben; nur die einmalige CPU-Matrixberechnung ändert sich.
+
 ### Phase-6-Vegetation: Gras-Pose und Instanzfarben
 
 - **Patch:** Grassbüschel erhalten zusätzlich zur Spiegelung/Formvariation eine statische instanzabhängige Neigung in Büschel-Lokalkoordinaten. Sie skaliert mit `ly`, bleibt daher an der Wurzel verankert und wird durch den vorhandenen Instanz-Yaw zufällig orientiert. Die xz-Formasymmetrie wurde von ca. ±10/∓8 % auf ca. ±22/∓17 % erhöht; Farbvariation ist jetzt stärker instanzdominant (`GRASS_COLOR_INSTANCE_MIX 0.70`) und instanzbezogene Helligkeits-/Strohvariation wurde moderat erweitert.

@@ -39,6 +39,28 @@ export function instanceTint(x: number, z: number, variation = 0): [number, numb
   return [Math.max(0, 1 + value - hue), Math.max(0, 1 + value), Math.max(0, 1 + value + hue)];
 }
 
+
+/** Deterministic non-uniform vegetation shape variation. Hardscape returns null because
+ * architectural/rock silhouettes must remain dimensionally stable. */
+export function vegetationInstanceShape(asset: string, x: number, z: number) {
+  if (![x, z].every(Number.isFinite)) throw new Error("Invalid vegetation shape position");
+  let xz = 0, y = 0, tilt = 0;
+  if (/^tree_/.test(asset)) { xz = 0.10; y = 0.06; tilt = 1.5 * Math.PI / 180; }
+  else if (/^(bush_lush_|fern_)/.test(asset)) { xz = 0.14; y = 0.10; tilt = 4 * Math.PI / 180; }
+  else if (/^reed_/.test(asset)) { xz = 0.08; y = 0.14; tilt = 6 * Math.PI / 180; }
+  else return null;
+  const hash = (seed: number) => {
+    const n = Math.sin(x * 12.9898 + z * 78.233 + seed * 37.719) * 43758.5453;
+    return n - Math.floor(n);
+  };
+  const sx = 1 + (hash(1) * 2 - 1) * xz;
+  const sy = 1 + (hash(2) * 2 - 1) * y;
+  const sz = 1 + (hash(3) * 2 - 1) * xz;
+  const pitch = (hash(4) * 2 - 1) * tilt;
+  const roll = (hash(5) * 2 - 1) * tilt;
+  return { scale: [sx, sy, sz] as const, pitch, roll, maxScale: Math.max(sx, sy, sz) };
+}
+
 export const INSTANCE_LOD_DISTANCE_JITTER = 0.10;
 
 /** Stable per-instance LOD/cutoff distance factor in [1-jitter, 1+jitter]; prevents synchronized cluster popping. */

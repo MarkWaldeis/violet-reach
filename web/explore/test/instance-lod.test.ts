@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { aerialLODDistances, assetRenderOptions, chunkVisible, instanceLOD, instanceLODDistanceFactor, instanceTint, lodDistances, spatialChunks } from "../src/instance-lod.ts";
+import { aerialLODDistances, assetRenderOptions, chunkVisible, instanceLOD, instanceLODDistanceFactor, instanceTint, lodDistances, spatialChunks, vegetationInstanceShape } from "../src/instance-lod.ts";
 import { contactBandMask, contactBaseFade, medianLocalEmbed, simplifiedReflectionLOD } from "../src/instance-assets.ts";
 
 test("asset rendering overrides preserve defaults and validate finite distance, quality and shadow limits", () => {
@@ -46,6 +46,20 @@ test("instance tint is reproducible, bounded and neutral by default", () => {
   for (let x = -20; x < 20; x++) assert.ok(instanceTint(x, x * 0.37, 0.1).every(c => c >= 0.865 && c <= 1.135));
   for (const v of [-1, 2, NaN]) assert.throws(() => instanceTint(0, 0, v), /Invalid instance tint/);
   assert.throws(() => instanceTint(Infinity, 0), /Invalid instance tint/);
+});
+
+test("vegetation instance shape is deterministic, bounded and hardscape-neutral", () => {
+  assert.equal(vegetationInstanceShape("gate_white_a", 10, 20), null, "Hardscape bleibt formstabil");
+  const a = vegetationInstanceShape("tree_oak_a", 12.5, -40.25)!;
+  assert.deepEqual(a, vegetationInstanceShape("tree_oak_a", 12.5, -40.25));
+  assert.notDeepEqual(a, vegetationInstanceShape("tree_oak_a", 12.6, -40.25));
+  assert.equal(a.scale.length, 3);
+  assert.ok(a.scale[0] >= 0.90 && a.scale[0] <= 1.10 && a.scale[2] >= 0.90 && a.scale[2] <= 1.10, `Baum xz im Rahmen: ${a.scale}`);
+  assert.ok(a.scale[1] >= 0.94 && a.scale[1] <= 1.06, `Baumhöhe im Rahmen: ${a.scale[1]}`);
+  assert.ok(Math.abs(a.pitch) <= 1.5 * Math.PI / 180 + 1e-9 && Math.abs(a.roll) <= 1.5 * Math.PI / 180 + 1e-9, "Baumneigung bleibt eine Mikro-Neigung");
+  const reed = vegetationInstanceShape("reed_cluster_a", 2, 3)!;
+  assert.ok(reed.scale[1] >= 0.86 && reed.scale[1] <= 1.14, "Schilf darf höhenvarianter sein");
+  assert.ok(Math.abs(reed.roll) <= 6 * Math.PI / 180 + 1e-9, "Schilfneigung bleibt begrenzt");
 });
 
 test("object size, screen resolution, FOV and cutoff determine LOD distances", () => {
