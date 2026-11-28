@@ -62,7 +62,7 @@ const MACRO_GROUND_BLEND_START = 280;
 const MACRO_GROUND_BLEND_END = 1050;
 const MACRO_GROUND_BLEND_STRENGTH = 0.68;
 const MACRO_GROUND_ALPINE_BOOST = 0.18;
-const MACRO_GROUND_COLOR_MIX = 0.55;
+const MACRO_GROUND_COLOR_MIX = 0.44;
 
 function clampNumber(value: number, min = 0, max = 1): number {
   return Math.min(max, Math.max(min, value));
@@ -455,16 +455,20 @@ export function terrainMaterial(surface?: SurfaceData) {
   const turfShade = clumpDetail.mul(0.16).add(macro55.mul(0.10)).add(0.86);
   const lGrassRaw = samplePlanar(0, "aerial");
   const macroGrainField = mix(float(0.5), lGrassRaw.macroGrain, smoothstep(14, 72, dist));
-  const meadowMottle = mix(vec3(0.84, 0.86, 0.83), vec3(1.16, 1.15, 1.09), macroGrainField);
+  const meadowMottle = mix(vec3(0.78, 0.81, 0.77), vec3(1.22, 1.20, 1.12), macroGrainField);
 
   // Warm sunlit olive grass_green (#696F44, Hue ~76-84 deg across sun & shade, calm S <= 0.40)
+  const meadowPatchSignal = macro18.mul(0.65).add(macro55.mul(0.35));
+  const closeMeadowTint = mix(vec3(0.92, 0.97, 0.84), vec3(1.09, 1.05, 0.93), meadowPatchSignal);
+  const closeMeadowFade = smoothstep(8, 90, dist).oneMinus().mul(0.82);
+  const closeMeadowVariation = mix(vec3(1, 1, 1), closeMeadowTint, closeMeadowFade);
   const grassBalanced = desatLinear(lGrassRaw.albedo.mul(vec3(0.96, 1.10, 0.82)), 0.18);
-  const lGrass = { ...lGrassRaw, albedo: grassBalanced.mul(turfShade).mul(meadowMottle) };
+  const lGrass = { ...lGrassRaw, albedo: grassBalanced.mul(turfShade).mul(meadowMottle).mul(closeMeadowVariation) };
 
   // Warm sunlit golden-straw dry-grass sweeps (harmonious with olive grass, no chalky grey washout)
   const lDryRaw = samplePlanar(1, "dual");
   const dryBalanced = desatLinear(lDryRaw.albedo.mul(vec3(1.16, 1.20, 1.16)), 0.25).mul(1.28);
-  const lDry = { ...lDryRaw, albedo: dryBalanced.mul(turfShade).mul(meadowMottle) };
+  const lDry = { ...lDryRaw, albedo: dryBalanced.mul(turfShade).mul(meadowMottle).mul(closeMeadowVariation) };
 
   // Exposed warm earthy soil (#665548) connecting vegetation cushions & slope shoulders
   const lSoilRaw = samplePlanar(2, "single");
@@ -500,7 +504,7 @@ export function terrainMaterial(surface?: SurfaceData) {
   // Dual-tiled warm shadowed olive-moss (eliminates 2 m checkerboard grid & cold pine-green blotches)
   const lMossRaw = samplePlanar(8, "dual");
   const mossBalanced = desatLinear(lMossRaw.albedo.mul(vec3(1.18, 1.06, 0.82)), 0.20).mul(1.22);
-  const lMoss = { ...lMossRaw, albedo: mossBalanced.mul(meadowMottle) };
+  const lMoss = { ...lMossRaw, albedo: mossBalanced.mul(meadowMottle).mul(closeMeadowVariation) };
 
   // Continuous dominant-axis wall projection with a noise-broken transition. The wider blend avoids
   // knife-edge axis flips on diagonal spurs, while pure X/Z faces still keep their correct projection.
@@ -809,7 +813,7 @@ export function terrainMaterial(surface?: SurfaceData) {
   // noise octave) and keep the effect below the alpine rock line, off cliffs and out of close range.
   const vegetationCover = bw0.add(bw1).add(bw6).clamp(0, 1);
   const canopySignal = macro55.mul(0.62).add(macro18.mul(0.38));
-  const canopyPatch = smoothstep(0.50, 0.82, canopySignal);
+  const canopyPatch = smoothstep(0.48, 0.78, canopySignal);
   const canopyDistance = smoothstep(150, 420, dist);
   const canopyAltitude = smoothstep(255, 340, p.y).oneMinus();
   const canopyMask = canopyPatch
@@ -817,7 +821,7 @@ export function terrainMaterial(surface?: SurfaceData) {
     .mul(canopyAltitude)
     .mul(cliffMask.oneMinus())
     .mul(vegetationCover)
-    .mul(0.28);
+    .mul(0.38);
   const canopyAlbedo = nearAlbedo.mul(vec3(0.72, 0.85, 0.60));
   const landscapeAlbedo = mix(nearAlbedo, canopyAlbedo, canopyMask);
 
