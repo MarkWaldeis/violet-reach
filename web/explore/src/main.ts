@@ -108,7 +108,7 @@ async function main() {
     status.textContent = "Gewässer und Ufermaterialien werden geladen …";
     const surface = await surfaceData(region, slice, terrain);
     groundMaterial.copy(terrainMaterial(surface));
-    if (!params.has("nowater")) scene.add(waterSurface(region, surface, observeReflectionPass, !qaFlag(params.get("noreflection"))));
+    if (!params.has("nowater")) scene.add(await waterSurface(region, surface, observeReflectionPass, !qaFlag(params.get("noreflection"))));
   }
   const landmarkEffects = slice && effectConfig && hasLandmarkEffects(effectConfig)
     ? createLandmarkEffects(effectConfig, {

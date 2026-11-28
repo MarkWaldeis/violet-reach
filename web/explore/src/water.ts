@@ -15,6 +15,7 @@ import type { WaterRegion } from "./hydrology.ts";
 import { swatch } from "./palette.ts";
 import type { SurfaceData } from "./surface-data.ts";
 import { buildWaterGeometry } from "./water-geometry.ts";
+import { bakeWaterContacts, type WaterContactMap } from "./water-contacts.ts";
 
 function configureWaterTexture(tex: Texture): Texture {
   tex.colorSpace = LinearSRGBColorSpace;
@@ -197,7 +198,7 @@ export function waitForWaterTextures(timeoutMs = 5000): Promise<void> {
   return waterTexturesPromise;
 }
 
-export function waterMaterial(surface: SurfaceData, reflection?: ReturnType<typeof reflector>, lakeY = 180.03) {
+export function waterMaterial(surface: SurfaceData, reflection?: ReturnType<typeof reflector>, lakeY = 180.03, contacts?: WaterContactMap) {
   const material = new MeshPhysicalNodeMaterial({
     side: DoubleSide,
     transparent: true,
@@ -231,6 +232,21 @@ export function waterMaterial(surface: SurfaceData, reflection?: ReturnType<type
   const along = p.xz.dot(flow);
   const across = p.xz.dot(flow.yx.mul(vec2(-1, 1)));
   const dist = cameraPosition.sub(p).length();
+
+  let contactDistance: Node<"float"> = float(999);
+  let contactStrength: Node<"float"> = float(0);
+  let contactOutward: Node<"vec2"> = vec2(0, 0);
+  if (contacts) {
+    const contactUv = p.xz.sub(vec2(contacts.minX, contacts.minZ)).div(vec2(contacts.sizeX, contacts.sizeZ));
+    const contactSample = texture(contacts.texture, contactUv);
+    const contactBounds = smoothstep(0.0, 0.018, contactUv.x)
+      .mul(smoothstep(0.0, 0.018, contactUv.y))
+      .mul(smoothstep(0.0, 0.018, contactUv.x.oneMinus()))
+      .mul(smoothstep(0.0, 0.018, contactUv.y.oneMinus()));
+    contactDistance = contactSample.r.mul(contacts.rangeM);
+    contactStrength = contactSample.a.mul(contactBounds);
+    contactOutward = vec2(contactSample.g.mul(2).sub(1), contactSample.b.mul(2).sub(1));
+  }
 
   // Broad isotropic domain-warped wind-slick vs wind-ruffled breeze field (70-240 m scale, zero straight stripes, 2 noise calls)
   const windWarp = vec2(
@@ -360,7 +376,10 @@ export function waterMaterial(surface: SurfaceData, reflection?: ReturnType<type
   const farNoiseNormalFade = smoothstep(55, 170, dist);
   const nWindPatch = windNoiseGrad.mul(farNoiseNormalFade.mul(mix(float(0.020), float(0.060), breeze)));
 
-  const normalXZ = nClose.add(nWaveXZ).add(nBroad).add(nWindPatch);
+  const baseNormalXZ = nClose.add(nWaveXZ).add(nBroad).add(nWindPatch);
+  const contactWaveFade = smoothstep(0.10, 3.0, contactDistance).oneMinus().mul(contactStrength);
+  const contactRipple = sin(contactDistance.mul(5.2).sub(time.mul(1.7))).mul(contactWaveFade).mul(0.035);
+  const normalXZ = baseNormalXZ.add(contactOutward.mul(contactRipple));
   const normal = vec3(normalXZ.x, 1, normalXZ.y).normalize();
   material.normalNode = transformNormalToView(normal);
 
@@ -394,6 +413,7 @@ export function waterMaterial(surface: SurfaceData, reflection?: ReturnType<type
   const foamTex1 = texture(waterFoamTex, foamUv1).r;
   const foamTex2 = texture(waterFoamTex, foamUv2).r;
 
+
   const foamCluster = sin(p.x.mul(0.17).add(p.z.mul(0.11)).add(windLarge.mul(4.2)))
     .add(cos(p.x.mul(0.13).sub(p.z.mul(0.21)).sub(windMed.mul(3.8))).mul(0.75))
     .mul(0.28).add(0.5).clamp(0, 1);
@@ -412,6 +432,12 @@ export function waterMaterial(surface: SurfaceData, reflection?: ReturnType<type
   const foamBreakupMask = smoothstep(float(WATER_SHORE_TUNING.foamBreakupLow), float(WATER_SHORE_TUNING.foamBreakupHigh), foamBreakup);
   const foamPatchMask = smoothstep(float(WATER_SHORE_TUNING.foamPatchLow), float(WATER_SHORE_TUNING.foamPatchHigh), foamCluster);
   const foamDistFade = smoothstep(95, 210, dist).oneMinus();
+  const contactFoam = smoothstep(0.06, 4.2, contactDistance).oneMinus()
+    .mul(contactStrength)
+    .mul(foamBreakupMask.mul(0.70).add(0.30))
+    .mul(foamPatchMask.mul(0.75).add(0.25))
+    .mul(foamDistFade)
+    .mul(0.95);
   const foamFactor = foamBreakupMask
     .mul(foamShape)
     .mul(foamPatchMask)
@@ -420,6 +446,7 @@ export function waterMaterial(surface: SurfaceData, reflection?: ReturnType<type
     .mul(surfEdgeFade)
     .mul(foamDistFade)
     .mul(float(WATER_SHORE_TUNING.foamStrength))
+    .max(contactFoam)
     .clamp(0, float(WATER_SHORE_TUNING.foamMax));
 
   // Daylight Voronoi shallow-water caustics (ported from shader_reference/water.gdshader caustics_lod)
@@ -546,7 +573,11 @@ export function waterMaterial(surface: SurfaceData, reflection?: ReturnType<type
   const reflMix = reflRaw.mul(riverOrDeep.mul(0.82).add(0.18)).mul(foamFactor.oneMinus()).clamp(reflFloor, 0.46);
 
   // Energy-conserving split: desaturated coastal underwater diffuse + restrained subsurface scatter + tempered reflection
-  const bodyDiffuse = waterBody.mul(reflMix.mul(0.48).oneMinus());
+  const contactMeniscus = smoothstep(0.02, 2.60, contactDistance).oneMinus()
+    .mul(contactStrength)
+    .mul(foamDistFade)
+    .mul(0.55);
+  const bodyDiffuse = waterBody.mul(reflMix.mul(0.48).oneMinus()).mul(contactMeniscus.oneMinus());
   material.colorNode = mix(bodyDiffuse, color(swatch("cloud_cream")), foamFactor);
 
   const shallowBand = smoothstep(0.05, 0.45, depth).mul(smoothstep(0.65, 2.8, depth).oneMinus());
@@ -582,7 +613,7 @@ export function waterMaterial(surface: SurfaceData, reflection?: ReturnType<type
   return material;
 }
 
-export function waterSurface(region: WaterRegion, surface: SurfaceData, onReflectionPass?: (active: boolean) => void, reflectionEnabled = true) {
+export async function waterSurface(region: WaterRegion, surface: SurfaceData, onReflectionPass?: (active: boolean) => void, reflectionEnabled = true) {
   const group = new Group();
   const lakeY = (region.lakes[0]?.water_y ?? 180) + 0.03;
   let reflection: ReturnType<typeof reflector> | undefined;
@@ -660,7 +691,16 @@ export function waterSurface(region: WaterRegion, surface: SurfaceData, onReflec
       }
     };
   }
-  const mesh = new Mesh(buildWaterGeometry(region), waterMaterial(surface, reflection, lakeY));
+  let contacts: WaterContactMap | undefined;
+  if (typeof window !== "undefined" && typeof fetch === "function") {
+    try {
+      const response = await fetch(new URL("./placements.json", window.location.href));
+      if (response.ok) contacts = bakeWaterContacts((await response.json() as { placements: Array<{ asset: string; x: number; z: number; yaw?: number; scale?: number }> }).placements);
+    } catch {
+      contacts = undefined;
+    }
+  }
+  const mesh = new Mesh(buildWaterGeometry(region), waterMaterial(surface, reflection, lakeY, contacts));
   mesh.receiveShadow = true;
   group.add(mesh);
   return group;
