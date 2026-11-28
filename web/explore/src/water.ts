@@ -5,7 +5,7 @@ import {
 } from "three/webgpu";
 import {
   abs, attribute, cameraPosition, color, cos, dot, float, floor, Fn, fract, If, mix, mx_noise_float,
-  positionWorld, reflect, reflector, screenUV, sin, smoothstep, sqrt, step, texture,
+  positionWorld, reflect, reflector, screenSize, screenUV, sin, smoothstep, sqrt, step, texture,
   transformNormalToView, vec2, vec3,
 } from "three/tsl";
 import { sunDirection } from "./atmosphere.ts";
@@ -547,9 +547,21 @@ export function waterMaterial(surface: SurfaceData, reflection?: ReturnType<type
       reflectionXZ.dot(viewAcross).mul(float(WATER_REFLECTION_DISTORTION.uvScaleX)),
       reflectionXZ.dot(viewAlong).mul(float(WATER_REFLECTION_DISTORTION.uvScaleY)),
     );
-    reflection.uvNode = screenUV.flipX().add(reflectionUVOffset).clamp(vec2(0.002), vec2(0.998));
+    const reflectionUV = screenUV.flipX().add(reflectionUVOffset).clamp(vec2(0.002), vec2(0.998));
+    reflection.uvNode = reflectionUV;
     const reflectionDepth = reflection.getDepthNode() as unknown as { uvNode: unknown; r: Node<"float"> };
     reflectionDepth.uvNode = reflection.uvNode;
+
+    // The planar target is only 15% of screen resolution. Filter its colour over roughly one
+    // reflected texel so magnification cannot read as hard vector facets; the depth sample remains
+    // single-tap so object/sky coverage does not bleed across silhouettes.
+    const reflectionTexel = vec2(1).div(screenSize.mul(float(WATER_REFLECTION_PASS.resolutionScale))).mul(0.78);
+    const sampleReflection = (uv: Node<"vec2">) => reflection.sample(uv).rgb;
+    const filteredReflection = sampleReflection(reflectionUV).mul(0.40)
+      .add(sampleReflection(reflectionUV.add(vec2(reflectionTexel.x, 0))).mul(0.15))
+      .add(sampleReflection(reflectionUV.sub(vec2(reflectionTexel.x, 0))).mul(0.15))
+      .add(sampleReflection(reflectionUV.add(vec2(0, reflectionTexel.y))).mul(0.15))
+      .add(sampleReflection(reflectionUV.sub(vec2(0, reflectionTexel.y))).mul(0.15));
 
     const flatLake = smoothstep(0.35, 3.2, p.y.sub(lakeY).abs()).oneMinus();
     const skyRefl = analyticSky.mul(0.58);
@@ -558,7 +570,7 @@ export function waterMaterial(surface: SurfaceData, reflection?: ReturnType<type
       float(WATER_REFLECTION_COVERAGE.skyDepthEnd),
       reflectionDepth.r,
     ).oneMinus();
-    const reflTone = reflection.rgb.div(reflection.rgb.add(vec3(0.42))).mul(0.92)
+    const reflTone = filteredReflection.div(filteredReflection.add(vec3(0.42))).mul(0.92)
       .mul(mix(float(1), float(WATER_REFLECTION_COVERAGE.objectBrightnessBoost), geometryCoverage));
     const skyPlanarBlend = mix(float(WATER_REFLECTION_COVERAGE.skyBlendCalm), float(WATER_REFLECTION_COVERAGE.skyBlendBreeze), breeze);
     const objectPlanarBlend = mix(float(WATER_REFLECTION_COVERAGE.objectBlendCalm), float(WATER_REFLECTION_COVERAGE.objectBlendBreeze), breeze);
