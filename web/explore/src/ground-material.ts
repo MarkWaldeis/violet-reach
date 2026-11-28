@@ -60,9 +60,9 @@ const DISTANT_CLIFF_CALM_START = 280;
 const DISTANT_CLIFF_CALM_END = 950;
 const MACRO_GROUND_BLEND_START = 280;
 const MACRO_GROUND_BLEND_END = 1050;
-const MACRO_GROUND_BLEND_STRENGTH = 0.82;
+const MACRO_GROUND_BLEND_STRENGTH = 0.68;
 const MACRO_GROUND_ALPINE_BOOST = 0.18;
-const MACRO_GROUND_COLOR_MIX = 0.82;
+const MACRO_GROUND_COLOR_MIX = 0.55;
 
 function clampNumber(value: number, min = 0, max = 1): number {
   return Math.min(max, Math.max(min, value));
@@ -452,13 +452,13 @@ export function terrainMaterial(surface?: SurfaceData) {
 
   // Coherent organic meadow shading (softened close-up stipple, rolling ref_09 hill variation)
   const clumpDetail = smoothstep(0.20, 0.80, macro18.mul(0.74).add(smallNoise.mul(0.26)));
-  const turfShade = clumpDetail.mul(0.12).add(macro55.mul(0.08)).add(0.90);
+  const turfShade = clumpDetail.mul(0.16).add(macro55.mul(0.10)).add(0.86);
   const lGrassRaw = samplePlanar(0, "aerial");
   const macroGrainField = mix(float(0.5), lGrassRaw.macroGrain, smoothstep(14, 72, dist));
-  const meadowMottle = mix(vec3(0.88, 0.90, 0.87), vec3(1.12, 1.11, 1.06), macroGrainField);
+  const meadowMottle = mix(vec3(0.84, 0.86, 0.83), vec3(1.16, 1.15, 1.09), macroGrainField);
 
   // Warm sunlit olive grass_green (#696F44, Hue ~76-84 deg across sun & shade, calm S <= 0.40)
-  const grassBalanced = desatLinear(lGrassRaw.albedo.mul(vec3(0.98, 1.08, 0.86)), 0.22);
+  const grassBalanced = desatLinear(lGrassRaw.albedo.mul(vec3(0.96, 1.10, 0.82)), 0.18);
   const lGrass = { ...lGrassRaw, albedo: grassBalanced.mul(turfShade).mul(meadowMottle) };
 
   // Warm sunlit golden-straw dry-grass sweeps (harmonious with olive grass, no chalky grey washout)
@@ -645,7 +645,7 @@ export function terrainMaterial(surface?: SurfaceData) {
     // Organic undulating beach height inside genuine sandy coves (full sunlit dry sand across G5 up to ~1.35 m)
     const beachHeightUndulation = mix(float(1.15), float(1.70), macro55.mul(0.60).add(macro18.mul(0.40)));
     const maxBeachHeight = isLakeShore.mul(flatBeachMask).mul(coveWidth).mul(beachHeightUndulation);
-    const beachEdgeJitter = macro55.sub(0.5).mul(0.30).add(macro18.sub(0.5).mul(0.28)).add(smallNoise.sub(0.5).mul(0.16));
+    const beachEdgeJitter = macro55.sub(0.5).mul(0.42).add(macro18.sub(0.5).mul(0.36)).add(smallNoise.sub(0.5).mul(0.22));
     const shoreAbove = smoothstep(maxBeachHeight.mul(0.10), maxBeachHeight.max(0.001), aboveWater.max(0).add(beachEdgeJitter)).oneMinus();
     const inlandCoveGuard = smoothstep(8.0, 22.0, field.b).oneMinus();
     const shore = shoreAbove.mul(isLakeShore).mul(flatBeachMask).mul(hasCove).mul(inlandCoveGuard).mul(inside);
@@ -654,10 +654,10 @@ export function terrainMaterial(surface?: SurfaceData) {
     // Dark matte-damp shore rim strictly at the immediate 0..0.105 m waterline (zero gloss patch in dry sand)
     const dampZone = wetEdge.mul(waterGuard).mul(coveWetSand.max(nonCoveDampEdge.mul(0.75))).mul(inside);
     const submergedDark = smoothstep(-1.10, 0.05, aboveWater).mul(0.13).add(0.87);
-    shoreDampMul = mix(float(1), float(0.62), dampZone.mul(0.90)).mul(mix(float(1), submergedDark, inside));
+    shoreDampMul = mix(float(1), float(0.72), dampZone.mul(0.80)).mul(mix(float(1), submergedDark, inside));
 
     // Break upper cove beach margins (> 0.72 m) naturally with coastal dry-grass & earth tufts
-    const upperBeachFringe = smoothstep(0.72, 1.55, aboveWater)
+    const upperBeachFringe = smoothstep(0.48, 1.35, aboveWater)
       .mul(smoothstep(0.36, 0.80, macro18.mul(0.55).add(smallNoise.mul(0.45))));
     const sandClean = liveSand.mul(upperBeachFringe.mul(0.80).oneMinus());
     wSand = sandClean;
@@ -699,8 +699,8 @@ export function terrainMaterial(surface?: SurfaceData) {
     const noisyPathDist = pathDistance.add(pathJitter);
     const dryPath = smoothstep(0.02, 0.14, aboveWater);
     const pathEdgeTuft = smoothstep(0.42, 0.84, macro18.mul(0.50).add(smallNoise.mul(0.50)));
-    const pathCore = smoothstep(0.35, -0.55, noisyPathDist).mul(dryPath);
-    const pathShoulder = smoothstep(2.45, -0.15, noisyPathDist).mul(dryPath).mul(pathEdgeTuft.mul(0.45).oneMinus());
+    const pathCore = smoothstep(0.55, -0.75, noisyPathDist).mul(dryPath);
+    const pathShoulder = smoothstep(3.0, -0.25, noisyPathDist).mul(dryPath).mul(pathEdgeTuft.mul(0.45).oneMinus());
     const pathCenterWear = smoothstep(0.25, 0.80, smallNoise.mul(0.55).add(macro18.mul(0.45))).mul(0.22).add(0.78);
     const pathFill = pathCore.mul(pathCenterWear);
     wSoil = wSoil.add(pathShoulder.mul(0.52)).add(pathFill.mul(0.48));
