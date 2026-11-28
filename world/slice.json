@@ -428,7 +428,7 @@
       "shadowLODs": 1
     },
     "fern_lush_a": {
-      "maxDistance": 80,
+      "maxDistance": 100,
       "lodScale": 0.21,
       "lodRatio": 4,
       "maxLOD": 3,
@@ -444,14 +444,14 @@
       "tintVariation": 0.12
     },
     "fern_cluster_a": {
-      "maxDistance": 70,
+      "maxDistance": 95,
       "lodScale": 0.22,
       "lodRatio": 4,
       "shadowLODs": 0,
       "tintVariation": 0.1
     },
     "reed_cluster_a": {
-      "maxDistance": 45,
+      "maxDistance": 75,
       "lodScale": 0.25,
       "shadowLODs": 0,
       "tintVariation": 0.08

@@ -244,7 +244,7 @@ test("shore path frames the gate and landmark branch paths stay in the realistic
   assert.equal(slice.effects?.light_columns?.[0]?.id, "gate_beam");
   assert.equal(slice.effects?.crystal_glows?.length, 5, "crystal glows should be sparse landmark accents");
   assert.ok(slice.effects?.crystal_glows?.some((glow) => glow.id === "spire_pit"), "the crystal pit needs a calibrated glow anchor");
-  assert.equal(slice.asset_options?.reed_cluster_a?.maxDistance, 45, "shore reeds must remain visible beyond the old 12 m pop-in range");
+  assert.equal(slice.asset_options?.reed_cluster_a?.maxDistance, 75, "shore reeds must remain visible beyond the old 12 m pop-in range");
   for (const path of slice.paths ?? []) {
     assert.ok(path.width >= 1.8 && path.width <= 2.4, `path width ${path.width} outside the realistic 1.8-2.4 m band`);
   }
