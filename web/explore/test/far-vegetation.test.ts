@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Color, DoubleSide, FrontSide, MeshStandardMaterial } from "three/webgpu";
-import { cloneFarCanopyMaterial, farvegPriorityVisible, parseFarvegPayload, resolveFarvegOptions } from "../src/far-vegetation.ts";
+import { cloneFarCanopyMaterial, farvegPriorityVisible, farvegShapeScale, parseFarvegPayload, resolveFarvegOptions } from "../src/far-vegetation.ts";
 
 const validInstance = {
   x: 10.5, y: 200.25, z: -30.5, variant: "tree_oak_a", scale: 1.1, yaw: 0.25, priority: 0.8, embed: 1.2,
@@ -33,7 +33,7 @@ test("far vegetation quality distances and validation are conservative", () => {
     trunkDistance: 1400,
     distantPriorityCut: 0,
     cellSize: 256,
-    tintVariation: 0.06,
+    tintVariation: 0.08,
     canopyBrightness: 0.72,
     canopyEmissionScale: 0.45,
   });
@@ -45,6 +45,21 @@ test("far vegetation quality distances and validation are conservative", () => {
     { maxDistance: 0 }, { maxDistance: NaN }, { trunkDistance: 0 }, { distantPriorityCut: -0.1 }, { distantPriorityCut: 1.1 }, { tintVariation: 1.1 }, { canopyBrightness: 0.2 }, { canopyEmissionScale: 1.1 }, { cellSize: 0 },
   ]) assert.throws(() => resolveFarvegOptions(1, options), /Invalid far vegetation/);
   assert.throws(() => resolveFarvegOptions(1, { maxDistance: 1000, trunkDistance: 1001 }), /Invalid far vegetation/);
+});
+
+
+test("far tree shape scale is deterministic, bounded and anisotropic", () => {
+  const a = farvegShapeScale(12.5, -40.25);
+  assert.deepEqual(a, farvegShapeScale(12.5, -40.25));
+  assert.notDeepEqual(a, farvegShapeScale(13.5, -40.25));
+  assert.ok(Math.abs(a[0] - a[2]) + Math.abs(a[0] - a[1]) > 1e-6, "Kanäle sind nicht uniform gekoppelt");
+  for (let i = 0; i < 200; i++) {
+    const v = farvegShapeScale(i * 3.17, i * -7.91);
+    assert.ok(v[0] >= 0.94 && v[0] <= 1.06, `x bleibt begrenzt: ${v[0]}`);
+    assert.ok(v[1] >= 0.95 && v[1] <= 1.05, `y bleibt begrenzt: ${v[1]}`);
+    assert.ok(v[2] >= 0.94 && v[2] <= 1.06, `z bleibt begrenzt: ${v[2]}`);
+  }
+  assert.throws(() => farvegShapeScale(NaN, 0), /shape input/);
 });
 
 test("far priority thinning is distance-ramped, deterministic and disabled by default", () => {

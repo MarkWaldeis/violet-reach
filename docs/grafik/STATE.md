@@ -395,3 +395,8 @@ Median aus 3 unabhängigen Prüfern (`reviewer_a`, `reviewer_b`, `reviewer_c`; E
 - **Abstimmung:** Volle sqrt-Breite war visuell positiv, aber reproduzierbar zu teuer (**42,16 FPS 1%-Low**). 45 % lag zweimal bei **44,75/44,76 FPS** und wurde ebenfalls verworfen. Die finale 25%-Variante besteht den High-Bench: Ground **59,76 FPS Mittel / 46,22 FPS 1%-Low**, Flight **59,81 / 49,28**, Budget erneut bestanden.
 - **Visueller Stand:** `phase6-grass-cutoff-r1` (mit stärkerer voller sqrt-Breite) zeigte die Richtung: mehr zusammenhängende Wiesenfläche im Übergang und weniger identische Büschel. Die committierte 25%-Variante ist bewusst konservativer; Formspiegelung/Asymmetrie bleiben unverändert enthalten. Dies ist noch keine echte LOD-Crossfade-Lösung.
 
+### Phase-6-Remediation: Fernbaum-Silhouettenvariation
+
+- **Patch:** `far-vegetation` erhält eine deterministische, kleine nichtuniforme Formskala pro Instanz (`x/z 0,94–1,06`, `y 0,95–1,05`) und eine etwas stärkere Farbvariation (`tintVariation 0,08` statt `0,06`). Dreieckszahl, LOD3-Materialien, Uploadpfad und Dichte bleiben unverändert.
+- **Verifikation:** fokussierte Tests und Production-Build grün; `phase6-farveg-shape-r1` H1/H2 ohne neue Zeilen-, Flecken- oder Culling-Artefakte. Der Effekt ist bewusst subtil und bricht nur die exakt geklonten Kronenproportionen, nicht die zugrunde liegende Arten-/Verteilungsproblematik.
+

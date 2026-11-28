@@ -94,6 +94,30 @@ export function parseFarvegPayload(value: unknown): FarvegPayload {
   return { format: FARVEG_FORMAT, version: FARVEG_VERSION, instance_count: raw.instance_count as number, instances };
 }
 
+/** Deterministic small non-uniform shape scale for distant tree instances. Uniformly scaled
+ * cloned crowns read as repeated cardstock in aerial views; ±5–6 % anisotropy breaks that
+ * repetition without changing triangle count, shading cost or placement density. */
+function farvegHash01(x: number, z: number, salt: number): number {
+  const ix = Math.round(x * 1000) | 0;
+  const iz = Math.round(z * 1000) | 0;
+  let h = Math.imul(ix, 0x27D4EB2D) ^ Math.imul(iz, 0x165667B1) ^ Math.imul(salt | 0, 0x9E3779B9);
+  h ^= h >>> 15;
+  h = Math.imul(h, 0x85EBCA6B);
+  h ^= h >>> 13;
+  h = Math.imul(h, 0xC2B2AE35);
+  h ^= h >>> 16;
+  return (h >>> 0) / 0x100000000;
+}
+
+export function farvegShapeScale(x: number, z: number): [number, number, number] {
+  if (![x, z].every(Number.isFinite)) throw new Error("Invalid far vegetation shape input");
+  return [
+    0.94 + farvegHash01(x, z, 11) * 0.12,
+    0.95 + farvegHash01(x, z, 37) * 0.10,
+    0.94 + farvegHash01(x, z, 73) * 0.12,
+  ];
+}
+
 /** Clone a canopy material for far vegetation, reduce its emissive translucency floor and
  * front-side-rasterize the already simplified distant canopy shells to avoid double alpha fill. */
 export function cloneFarCanopyMaterial(source: Material, emissionScale: number): Material {
@@ -112,7 +136,7 @@ export function resolveFarvegOptions(assetDistanceScale = 1, options: FarvegOpti
   const trunkDistance = options.trunkDistance ?? Math.min(1400, maxDistance * 0.75);
   const distantPriorityCut = options.distantPriorityCut ?? 0;
   const cellSize = options.cellSize ?? 256;
-  const tintVariation = options.tintVariation ?? 0.06;
+  const tintVariation = options.tintVariation ?? 0.08;
   const canopyBrightness = options.canopyBrightness ?? 0.72;
   const canopyEmissionScale = options.canopyEmissionScale ?? 0.45;
   if (![maxDistance, trunkDistance, cellSize].every((n) => Number.isFinite(n) && n > 0) || trunkDistance > maxDistance) {
@@ -229,7 +253,12 @@ export class FarVegetation {
         const localSphere = bounds.getBoundingSphere(new Sphere());
         const instances: RuntimeInstance[] = sourceInstances.map((p, order) => {
           const rotation = new Quaternion().setFromAxisAngle(Y_AXIS, p.yaw);
-          const matrix = new Matrix4().compose(new Vector3(p.x, p.y, p.z), rotation, new Vector3().setScalar(p.scale));
+          const shapeScale = farvegShapeScale(p.x, p.z);
+          const matrix = new Matrix4().compose(
+            new Vector3(p.x, p.y, p.z),
+            rotation,
+            new Vector3(p.scale * shapeScale[0], p.scale * shapeScale[1], p.scale * shapeScale[2]),
+          );
           const sphere = localSphere.clone().applyMatrix4(matrix);
           return {
             ...p,
