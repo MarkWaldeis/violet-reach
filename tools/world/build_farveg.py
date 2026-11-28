@@ -116,8 +116,8 @@ class FarvegParams:
     embed_min_m: float = 1.0
     embed_max_m: float = 2.0
     gradient_step_m: float = 2.0
-    core_spacing_min_m: float = 24.0
-    core_spacing_max_m: float = 40.0
+    core_spacing_min_m: float = 16.0
+    core_spacing_max_m: float = 28.0
     edge_spacing_min_m: float = 40.0
     edge_spacing_max_m: float = 65.0
     savanna_spacing_m: float = 120.0
