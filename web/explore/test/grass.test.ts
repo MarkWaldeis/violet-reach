@@ -329,7 +329,7 @@ test("grass material tuning softens fins and decorrelates colour variation per i
   const acrossEdge = GRASS_ACROSS_SHADE_BASE;
   const acrossCenter = GRASS_ACROSS_SHADE_BASE + GRASS_ACROSS_SHADE_STRENGTH;
   assert.equal((acrossEdge + acrossCenter) / 2, 0.97, "Center/Edge-Mittel bleibt beim alten 0.97 statt das Bild global abzudunkeln");
-  assert.equal(GRASS_COLOR_INSTANCE_MIX, 0.45, "fast ausgewogene Mischung aus Halm- und Instanzhash");
+  assert.equal(GRASS_COLOR_INSTANCE_MIX, 0.70, "Farbvariation ist stärker instanz- als halmehashdominiert");
 
   const probe = grassPaletteProbe();
   const referenceRootG = 0.144 * 1.38 * GRASS_ROOT_SHADE;
@@ -344,6 +344,8 @@ test("grass material tuning softens fins and decorrelates colour variation per i
   assert.ok(source.includes("mix(distFade, sqrt(distFade.max(0)), float(GRASS_WIDTH_FADE_DECOUPLE))"), "Breitenfade ist von der Höhenrampe entkoppelt und vermeidet doppelte Cutoff-Verdünnung");
   assert.ok(source.includes("fract(aInfo.w.mul(7.173))"), "Büschelform erhält eine instanzabhängige Asymmetrie");
   assert.ok(source.includes("mirrorSign"), "Büschel-Chiralität wird pro Instanz gespiegelt");
+  assert.ok(source.includes("const leanX = ly.mul(shapeHash.mul(0.30).add(0.06))"), "statische Büschelneigung skaliert mit der Blatthöhe");
+  assert.ok(source.includes("const lzLean = lz.add(leanZ)"), "Neigung wird vor der Yaw-Rotation in Büschel-Lokalkoordinaten addiert");
 });
 
 test("grass aerial/dryness helpers are conservative, deterministic and ground-safe", () => {

@@ -46,7 +46,7 @@ export const GRASS_WIDTH_BOOST_FAR = 1.32;
 export const GRASS_ACROSS_SHADE_STRENGTH = 0.14;
 export const GRASS_ACROSS_SHADE_BASE = 0.90;
 /** 0 = purely per-blade static hash, 1 = purely per-instance hash for colour variation. */
-export const GRASS_COLOR_INSTANCE_MIX = 0.45;
+export const GRASS_COLOR_INSTANCE_MIX = 0.70;
 /** fraction of the sqrt width compensation used in the distance fade; 1 was visually good but too fill-heavy. */
 export const GRASS_WIDTH_FADE_DECOUPLE = 0.25;
 /** representative linear-light meadow macro tint (srgb ~#686a43), for documentation/probe. */
@@ -88,17 +88,24 @@ export function grassMaterial(instanceData?: GrassInstanceData, options: GrassMa
   // small non-uniform xz shape variation breaks the repeated pinwheel silhouette for free.
   const shapeHash = fract(aInfo.w.mul(7.173));
   const shapeAsym = shapeHash.sub(0.5);
-  const widthX = float(1).add(shapeAsym.mul(0.20));
-  const widthZ = float(1).sub(shapeAsym.mul(0.16));
+  const widthX = float(1).add(shapeAsym.mul(0.44));
+  const widthZ = float(1).sub(shapeAsym.mul(0.34));
   const mirrorSign = step(0.5, aInfo.w).mul(2).sub(1);
   const lx = positionGeometry.x.mul(widthBoost).mul(widthFade).mul(widthX).mul(mirrorSign);
   const ly = positionGeometry.y.mul(aShade.z).mul(distFade);
   const lz = positionGeometry.z.mul(widthBoost).mul(widthFade).mul(widthZ);
+  // Static per-clump lean: the shared radial rosette otherwise stays upright even when
+  // mirrored. Leaning in local space is randomly oriented by the per-instance yaw below,
+  // while scaling with ly keeps every blade rooted at the ground contact point.
+  const leanX = ly.mul(shapeHash.mul(0.30).add(0.06));
+  const leanZ = ly.mul(shapeAsym.mul(0.36));
+  const lxLean = lx.add(leanX);
+  const lzLean = lz.add(leanZ);
   const yaw = aInfo.w.mul(6.2831);
   const cy = cos(yaw);
   const sy = sin(yaw);
-  const rx = lx.mul(cy).sub(lz.mul(sy));
-  const rz = lx.mul(sy).add(lz.mul(cy));
+  const rx = lxLean.mul(cy).sub(lzLean.mul(sy));
+  const rz = lxLean.mul(sy).add(lzLean.mul(cy));
 
   // 3-component wind, coherent world-space phase, h² weighting, length-preserving y drop
   const hf = hFrac.mul(hFrac).mul(flex).mul(distFade);
@@ -144,8 +151,8 @@ export function grassMaterial(instanceData?: GrassInstanceData, options: GrassMa
   // brightness/hue pattern on every clump because all instances share this vertex data; aInfo.w
   // decorrelates neighbouring instances while preserving blade-to-blade variance inside a clump.
   const colourHash = mix(bladeHash, aInfo.w, float(GRASS_COLOR_INSTANCE_MIX));
-  const hashVar = mix(float(0.92), float(1.08), colourHash);
-  const hueVarK = mix(hueK, strawK, colourHash.mul(0.16));
+  const hashVar = mix(float(0.88), float(1.12), colourHash);
+  const hueVarK = mix(hueK, strawK, colourHash.mul(0.22));
 
   // per-instance variation + canopy shadow
   const alb = hueVarK.mul(rootToMid).mul(tipWarm).mul(acrossShade)

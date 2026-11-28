@@ -435,6 +435,12 @@ Median aus 3 unabhängigen Prüfern (`reviewer_a`, `reviewer_b`, `reviewer_c`; E
 - **Verifikation:** `phase6-reflection-filter-r1` zeigt in F2 eine moderate Glättung der Himmelsspiegelung bei erhaltenen Monument-/Uferreflexionen. Build und Wasser-/Kontakttests grün. Erster Bench war bis auf einen einzelnen 50,1-ms-Frame stark; Flight-Wiederholung bestanden mit **59,89 FPS Mittel / 54,92 FPS 1%-Low / 33,4 ms longest**, Ground zuvor **59,76 / 46,18**. Budget insgesamt bestanden.
 - **Restfehler:** Die grossen spiegelnden Berghänge bleiben teilweise facettiert, weil das reflektierte Terrain selbst low-poly ist; das ist kein reines Wasserproblem und muss später über Terrain-/Felsenqualität oder stärkere Reflexionsstreuung gelöst werden.
 
+### Phase-6-Vegetation: Gras-Pose und Instanzfarben
+
+- **Patch:** Grassbüschel erhalten zusätzlich zur Spiegelung/Formvariation eine statische instanzabhängige Neigung in Büschel-Lokalkoordinaten. Sie skaliert mit `ly`, bleibt daher an der Wurzel verankert und wird durch den vorhandenen Instanz-Yaw zufällig orientiert. Die xz-Formasymmetrie wurde von ca. ±10/∓8 % auf ca. ±22/∓17 % erhöht; Farbvariation ist jetzt stärker instanzdominant (`GRASS_COLOR_INSTANCE_MIX 0.70`) und instanzbezogene Helligkeits-/Strohvariation wurde moderat erweitert.
+- **Visueller Stand:** `phase6-grass-pose-r1` bricht in G7 die aufrechte Pinwheel-/Rosettenhaltung und macht G4-Unterholz weniger parallel kartenartig. Die Grunddichte/Verteilung bleibt ein separater M1-Blocker.
+- **Verifikation:** Production-Build und 21 Gras-Tests grün. High-quality Ground-Bench `phase6-grass-pose-bench`: **59,76 FPS Mittel / 46,22 FPS 1%-Low**, längstes Bild **33,4 ms**, Budget bestanden.
+
 ### Phase-6-Wasser: breiterer Flachwasser-Alphafade
 
 - **Patch:** `WATER_SHORE_TUNING.depthFadeWidthM` wurde von `0.72` auf `1.0` m erhöht. Dadurch scheint nasse Ufer-/Untergrundfarbe in der ersten Flachwasserzone etwas länger durch und die harte cyan-braune Flachwasserkante wird ohne neue Textur/ALU leicht aufgeweicht.
