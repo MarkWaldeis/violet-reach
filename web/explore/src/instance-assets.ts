@@ -8,6 +8,7 @@ import { placementRotation } from "./placement-rotation.ts";
 import { aerialLODDistances, assetRenderOptions, chunkVisible, instanceLOD, instanceLODDistanceFactor, instanceTint, lodDistances, spatialChunks, type AssetRenderOptions, type Chunk } from "./instance-lod.ts";
 import { applyAssetDetailMap, prepareDetailMapsForAssets } from "./detail-maps.ts";
 import { REFLECTION_LAYER, SHADOW_PROXY_LAYER } from "./quality.ts";
+import type { HorizontalMirrorView } from "./planar-mirror.ts";
 
 const REFLECTED_HERO_ASSETS = new Set(["gate_white_a", "bridge_arch_a", "column_white_a", "stair_terrace_a", "trunk_acacia_a", "trunk_acacia_b", "trunk_baobab_a", "monument_split_disc_a", "monument_rib_crown_a", "island_shoal_a", "arch_sandstone_a", "ruin_wall_a", "lake_shore_a", "shore_rocks_wet_a"]);
 const REFLECTED_CANOPY_ASSETS = new Set(["tree_oak_a", "tree_beech_a", "tree_ancient_a", "tree_willow_a"]);
@@ -214,7 +215,7 @@ export class InstanceAssets {
     return result;
   }
 
-  update(camera: PerspectiveCamera, viewportHeight: number, now: number, heightAboveGround = 0) {
+  update(camera: PerspectiveCamera, viewportHeight: number, now: number, heightAboveGround = 0, mirror?: HorizontalMirrorView) {
     if (now - this.#updated < (heightAboveGround < 40 ? 33 : 100)) return;
     this.#updated = now;
     camera.updateMatrixWorld();
@@ -235,7 +236,12 @@ export class InstanceAssets {
       let shadowSignature = 0;
       for (const chunk of batch.chunks) {
         chunks++;
-        if (!chunkVisible(chunk, camera.position, planes, batch.maxDistance * 1.12)) continue;
+        // Reflection proxies must not depend on the main view frustum: a landmark behind the
+        // camera can still be visible in the lake in front of it. Distance stays relative to the
+        // real camera; only the directional test uses the conservative mirror frustum.
+        const mainChunkVisible = chunkVisible(chunk, camera.position, planes, batch.maxDistance * 1.12);
+        const mirrorChunkVisible = mirror ? chunkVisible(chunk, camera.position, mirror.planes, batch.maxDistance * 1.12, 0.25) : false;
+        if (!mainChunkVisible && !mirrorChunkVisible) continue;
         visibleChunks++;
         for (const instance of chunk.items) {
           const distance = Math.hypot(instance.x - camera.position.x, instance.y - camera.position.y, instance.z - camera.position.z);
@@ -243,8 +249,10 @@ export class InstanceAssets {
           const lod = instance.lod = instanceLOD(distance, scaledDistances, instance.lod);
           if (lod === batch.parts.length) continue;
           const castsShadow = batch.shadowIndex >= 0 ? lod < batch.shadowLODs : batch.parts[lod].some((part) => part.mesh.castShadow);
-          const inCamera = chunkVisible(instance.sphere, camera.position, planes, Infinity);
-          if (!castsShadow && !inCamera) continue;
+          const inCamera = mainChunkVisible && chunkVisible(instance.sphere, camera.position, planes, Infinity);
+          const inMirror = mirror ? chunkVisible(instance.sphere, camera.position, mirror.planes, Infinity, 0.25) : true;
+          const writesReflection = (batch.reflectionMode === "all" || lod === 0) && batch.reflectionIndex >= 0 && inMirror;
+          if (!castsShadow && !inCamera && !writesReflection) continue;
           if (batch.shadowIndex >= 0 && castsShadow) {
             shadowSignature = Math.imul(shadowSignature ^ (instance.order + 1), 16777619);
             const proxyIndex = shadowWritten++;
@@ -255,7 +263,7 @@ export class InstanceAssets {
               part.shadow.setColorAt(proxyIndex, instance.tint);
             }
           }
-          if ((batch.reflectionMode === "all" || lod === 0) && batch.reflectionIndex >= 0) {
+          if (writesReflection) {
             reflectionSignature = Math.imul(reflectionSignature ^ (instance.order + 1), 16777619);
             const proxyIndex = reflectionWritten++;
             for (const part of batch.parts[batch.reflectionIndex]) {

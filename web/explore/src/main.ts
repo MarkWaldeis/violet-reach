@@ -12,6 +12,7 @@ import { selectWater, type Hydrology } from "./hydrology.ts";
 import { surfaceData } from "./surface-data.ts";
 import { waitForWaterTextures, waterSurface } from "./water.ts";
 import { bakeTerrainContacts } from "./terrain-contacts.ts";
+import { HorizontalMirrorFrustum } from "./planar-mirror.ts";
 import { warmScene } from "./scene-warmup.ts";
 import { parseQAParams, qaFlag } from "./qa-params.ts";
 import { FLY_CLEARANCE } from "./navigation.ts";
@@ -101,6 +102,7 @@ async function main() {
       reflectionSample = null;
     }
   };
+  let reflectionPlaneY: number | undefined;
   if (slice) {
     status.textContent = "Ausschnitt und freigegebene Objekte werden geladen …";
     terrain.manifest.spawn = slice.spawn[params.has("walk") ? "walk" : "fly"];
@@ -110,6 +112,7 @@ async function main() {
       readJSON<{ placements: Array<{ asset: string; x?: number; z?: number; yaw?: number; scale?: number }> }>("./placements.json"),
     ]);
     const region = selectWater(hydrology, slice.bounds);
+    reflectionPlaneY = (region.lakes[0]?.water_y ?? 180) + 0.03;
     status.textContent = "Gewässer und Ufermaterialien werden geladen …";
     const surface = await surfaceData(region, slice, terrain);
     groundMaterial.copy(terrainMaterial(surface, bakeTerrainContacts(placementDocument.placements, slice.bounds)));
@@ -146,6 +149,7 @@ async function main() {
     grass = new GrassSystem(sampler, (x, z) => terrain.fullHeightAt(x, z) ?? terrain.heightAt(x, z), { ...gq, preallocateSlots: grassSectorSlotUpperBound(gq.viewDistance) }, (minX, minZ, maxX, maxZ) => terrain.maxHeightInRect(minX, minZ, maxX, maxZ));
     scene.add(grass.group);
   }
+  const mirrorFrustum = reflectionPlaneY !== undefined && !params.has("nowater") && !qaFlag(params.get("noreflection")) ? new HorizontalMirrorFrustum() : undefined;
   const nav = new Navigation(camera, terrain.manifest, (x, z) => terrain.heightAt(x, z));
   const { position } = camera;
   let ready = false;
@@ -328,7 +332,8 @@ async function main() {
     atmosphere.update(camera);
     const fullHeight = terrain.fullHeightAt(position.x, position.z);
     const assetsStart = performance.now();
-    assets?.update(camera, stage.clientHeight, now, fullHeight === undefined ? 0 : Math.max(0, position.y - fullHeight));
+    const mirrorView = mirrorFrustum && reflectionPlaneY !== undefined ? mirrorFrustum.update(camera, reflectionPlaneY) : undefined;
+    assets?.update(camera, stage.clientHeight, now, fullHeight === undefined ? 0 : Math.max(0, position.y - fullHeight), mirrorView);
     const renderStart = performance.now();
     reflectionStats.passes = 0;
     reflectionStats.triangles = 0;

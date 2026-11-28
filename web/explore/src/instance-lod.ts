@@ -84,8 +84,8 @@ export function spatialChunks<T extends Point3>(items: T[], padding: (item: T) =
   });
 }
 
-export function chunkVisible(chunk: Pick<Chunk<unknown>, "centre" | "radius">, camera: Point3, planes: Plane[], maxDistance: number) {
-  const c = chunk.centre, r = chunk.radius;
+export function chunkVisible(chunk: Pick<Chunk<unknown>, "centre" | "radius">, camera: Point3, planes: Plane[], maxDistance: number, radiusPadding = 0) {
+  const c = chunk.centre, r = chunk.radius + radiusPadding;
   if (Math.hypot(c.x - camera.x, c.y - camera.y, c.z - camera.z) > maxDistance + r) return false;
   return planes.every((p) => p.x * c.x + p.y * c.y + p.z * c.z + p.constant >= -r);
 }

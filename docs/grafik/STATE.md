@@ -395,6 +395,13 @@ Median aus 3 unabhängigen Prüfern (`reviewer_a`, `reviewer_b`, `reviewer_c`; E
 - **Abstimmung:** Volle sqrt-Breite war visuell positiv, aber reproduzierbar zu teuer (**42,16 FPS 1%-Low**). 45 % lag zweimal bei **44,75/44,76 FPS** und wurde ebenfalls verworfen. Die finale 25%-Variante besteht den High-Bench: Ground **59,76 FPS Mittel / 46,22 FPS 1%-Low**, Flight **59,81 / 49,28**, Budget erneut bestanden.
 - **Visueller Stand:** `phase6-grass-cutoff-r1` (mit stärkerer voller sqrt-Breite) zeigte die Richtung: mehr zusammenhängende Wiesenfläche im Übergang und weniger identische Büschel. Die committierte 25%-Variante ist bewusst konservativer; Formspiegelung/Asymmetrie bleiben unverändert enthalten. Dies ist noch keine echte LOD-Crossfade-Lösung.
 
+
+### Phase-6-Remediation: Mirror-Frustum-Reflexionsculling
+
+- **Patch:** `instance-assets` packt Reflexionsproxys nicht mehr allein anhand des Hauptkamera-Frustums. `planar-mirror` berechnet aus der realen Kamera deterministisch die horizontale Spiegelkamera an der Wasserebene und testet Chunks/Instanzen gegen eine Vereinigung aus Haupt- und konservativem Mirror-Frustum. Distanzen bleiben bewusst relativ zur realen Kamera; die oblique Reflector-Clipplane wird absichtlich weggelassen, sodass der CPU-Test konservativ bleibt. Zusätzlich erhalten die Instanztests 0,25 m Radiuspadding für verzerrte Wellenreflexionen.
+- **Wirkung:** Spiegelrelevante Landmarken können jetzt auch dann in der Wasserreflexion erscheinen, wenn sie selbst außerhalb des Hauptfrustums liegen; umgekehrt werden unsichtbare Hauptfrustum-Proxys nicht mehr blind in den Reflexionspass geschrieben. G5 sank in der Reflection-Statistik von ca. 142k auf 135k Dreiecke; F2 stieg von ca. 83k auf 110k, weil dort spiegelrelevante Landmarken korrekt ergänzt wurden.
+- **Verifikation:** 200 Explorer-Tests und Production-Build grün; `phase6-mirror-culling-r1` zeigt weiterhin Monument-, Ufer- und Architekturspiegelungen. High-quality-Bench `phase6-mirror-culling-bench` bestanden: Ground 59,76 FPS Mittel / 46,12 FPS 1%-Low, Flight 59,86 / 52,97, längstes Bild 33,4 ms, max. 278 Draws, Textur 1159 MiB.
+
 ### Phase-6-Remediation: Fernbaum-Silhouettenvariation
 
 - **Patch:** `far-vegetation` erhält eine deterministische, kleine nichtuniforme Formskala pro Instanz (`x/z 0,94–1,06`, `y 0,95–1,05`) und eine etwas stärkere Farbvariation (`tintVariation 0,08` statt `0,06`). Dreieckszahl, LOD3-Materialien, Uploadpfad und Dichte bleiben unverändert.
