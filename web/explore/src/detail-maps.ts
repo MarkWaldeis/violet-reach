@@ -97,7 +97,7 @@ export const DETAIL_CLASS_TUNING: Readonly<Record<string, DetailClassTuning>> = 
     microNormal: 0.40,
     macroNormal: 0.18,
     albedoMicro: 0.040,
-    albedoNoise: 0.028,
+    albedoNoise: 0.060,
     roughness: 0.052,
     macroTileM: 2.8,
     noiseTileM: 7.0,
@@ -410,6 +410,16 @@ export function applyAssetDetailMap(material: Material, assetId: string): Materi
   if (useProceduralNoise && tuning.albedoNoise > 0) {
     const noisePos = p.mul(float(1 / tuning.noiseTileM)).add(vec3(17.13, 41.7, 9.31));
     luminanceDetail = luminanceDetail.add(mx_noise_float(noisePos).mul(tuning.noiseGain ?? 1).clamp(-1, 1).mul(tuning.albedoNoise).mul(noiseFade));
+  } else if (cls === "stone_white" && tuning.albedoNoise > 0) {
+    // Cheap large-scale mineral weathering for ordinary white stone. Full 3D noise costs several
+    // ground-frame FPS on gate/column closeups, while these few warped trig terms are enough to
+    // break the ceramic 10-30 m slabs without introducing a visible single-direction sine stripe.
+    const warpA = sin(p.y.mul(0.071).add(p.z.mul(0.043))).mul(1.9);
+    const warpB = cos(p.z.mul(0.083).add(p.x.mul(0.037))).mul(1.6);
+    const mineralField = sin(p.x.mul(0.109).add(warpA)).mul(0.50)
+      .add(cos(p.y.mul(0.127).add(warpB)).mul(0.34))
+      .add(sin(p.x.add(p.z).mul(0.047).add(p.y.mul(0.061)).add(1.8)).mul(0.16));
+    luminanceDetail = luminanceDetail.add(mineralField.mul(tuning.albedoNoise).mul(noiseFade));
   }
   // The packed mineral detail already carries the broad pores/cracks used for ordinary pale stone;
   // expensive freeform procedural noise is reserved for crystal interiors and the rib crown, whose
