@@ -14,6 +14,7 @@ const hooks = registerHooks({
   },
 });
 const {
+  WATER_REFLECTION_COVERAGE,
   WATER_REFLECTION_DISTORTION,
   WATER_REFLECTION_PASS,
   WATER_SHORE_TUNING,
@@ -63,13 +64,17 @@ async function testSurface() {
 }
 
 test("planar reflection pass stays single, bounded and mipmapped; tuning ranges are valid", () => {
-  assert.deepEqual(WATER_REFLECTION_PASS, { resolutionScale: 0.15, bounces: false, generateMipmaps: true });
+  assert.deepEqual(WATER_REFLECTION_PASS, { resolutionScale: 0.15, bounces: false, generateMipmaps: true, depth: true });
   assert.ok(WATER_REFLECTION_DISTORTION.distanceFarM > WATER_REFLECTION_DISTORTION.distanceNearM);
   assert.ok(WATER_REFLECTION_DISTORTION.steepViewEnd > WATER_REFLECTION_DISTORTION.steepViewStart);
   assert.ok(WATER_REFLECTION_DISTORTION.shoreFadeDepthM > WATER_REFLECTION_DISTORTION.shoreFullDepthM);
   assert.ok(WATER_REFLECTION_DISTORTION.distanceFloor > 0 && WATER_REFLECTION_DISTORTION.distanceFloor < 0.5);
   assert.ok(WATER_REFLECTION_DISTORTION.calmNormalScale < WATER_REFLECTION_DISTORTION.roughNormalScale);
   assert.ok(WATER_REFLECTION_DISTORTION.uvScaleX < 0.18 && WATER_REFLECTION_DISTORTION.uvScaleY < 0.30);
+  assert.ok(WATER_REFLECTION_COVERAGE.skyDepthEnd > WATER_REFLECTION_COVERAGE.skyDepthStart);
+  assert.ok(WATER_REFLECTION_COVERAGE.objectBlendCalm > WATER_REFLECTION_COVERAGE.skyBlendCalm);
+  assert.ok(WATER_REFLECTION_COVERAGE.objectBlendBreeze > WATER_REFLECTION_COVERAGE.skyBlendBreeze);
+  assert.ok(WATER_REFLECTION_COVERAGE.objectBrightnessBoost > 1 && WATER_REFLECTION_COVERAGE.objectBrightnessBoost < 1.3);
 });
 
 test("reflection distortion is distance/view filtered but keeps shallow and ruffled water livelier", () => {
@@ -148,6 +153,8 @@ test("water material with planar reflection constructs a clamped distortion UV n
   assert.ok(water.normalNode);
   assert.ok(water.emissiveNode);
   assert.ok(reflection.uvNode, "Planarreflexion behält eine explizite UV");
+  const reflectionDepth = reflection.getDepthNode() as unknown as { uvNode?: unknown };
+  assert.equal(reflectionDepth.uvNode, reflection.uvNode, "Tiefen- und Farbsample der Planarreflexion teilen exakt dieselbe verzerrte UV");
   assert.equal((reflection.uvNode as { constructor?: { name?: string } }).constructor?.name, "MathNode");
   assert.equal((reflection.uvNode as { method?: string }).method, "clamp");
   assert.ok((reflection.uvNode as { aNode?: unknown }).aNode, "geclamppte UV enthält den verzerrten Sample-Ausdruck");
@@ -166,6 +173,17 @@ test("water material with planar reflection constructs a clamped distortion UV n
     WATER_REFLECTION_DISTORTION.roughNormalScale,
     WATER_REFLECTION_DISTORTION.breezeAgitation,
   ]) assert.ok(constants.has(expected), `Reflexions-UV-Graph enthält Tuningkonstante ${expected}`);
+
+  const reflectionConstants = shaderScalarConstants(water.emissiveNode);
+  for (const expected of [
+    WATER_REFLECTION_COVERAGE.skyDepthStart,
+    WATER_REFLECTION_COVERAGE.skyDepthEnd,
+    WATER_REFLECTION_COVERAGE.skyBlendCalm,
+    WATER_REFLECTION_COVERAGE.skyBlendBreeze,
+    WATER_REFLECTION_COVERAGE.objectBlendCalm,
+    WATER_REFLECTION_COVERAGE.objectBlendBreeze,
+    WATER_REFLECTION_COVERAGE.objectBrightnessBoost,
+  ]) assert.ok(reflectionConstants.has(expected), `Reflexionsmischung enthält Coverage-Konstante ${expected}`);
 
   water.dispose();
   surface.map.dispose();

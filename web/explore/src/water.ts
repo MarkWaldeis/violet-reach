@@ -53,6 +53,7 @@ export const WATER_REFLECTION_PASS = Object.freeze({
   resolutionScale: 0.15,
   bounces: false,
   generateMipmaps: true,
+  depth: true,
 });
 
 /**
@@ -76,6 +77,17 @@ export const WATER_REFLECTION_DISTORTION = Object.freeze({
   breezeAgitation: 0.72,
   shoreFullDepthM: 0.22,
   shoreFadeDepthM: 1.55,
+});
+
+/** Depth-derived planar-reflection coverage tuning. Geometry receives a stronger mirror term than empty sky. */
+export const WATER_REFLECTION_COVERAGE = Object.freeze({
+  skyDepthStart: 0.99999,
+  skyDepthEnd: 0.999995,
+  skyBlendCalm: 0.76,
+  skyBlendBreeze: 0.50,
+  objectBlendCalm: 0.88,
+  objectBlendBreeze: 0.62,
+  objectBrightnessBoost: 1.12,
 });
 
 /** Shoreline/foam tuning shared by the shader and the pure Node test probes. */
@@ -509,11 +521,21 @@ export function waterMaterial(surface: SurfaceData, reflection?: ReturnType<type
       reflectionXZ.dot(viewAlong).mul(float(WATER_REFLECTION_DISTORTION.uvScaleY)),
     );
     reflection.uvNode = screenUV.flipX().add(reflectionUVOffset).clamp(vec2(0.002), vec2(0.998));
+    const reflectionDepth = reflection.getDepthNode() as unknown as { uvNode: unknown; r: Node<"float"> };
+    reflectionDepth.uvNode = reflection.uvNode;
 
     const flatLake = smoothstep(0.35, 3.2, p.y.sub(lakeY).abs()).oneMinus();
     const skyRefl = analyticSky.mul(0.58);
-    const reflTone = reflection.rgb.div(reflection.rgb.add(vec3(0.42))).mul(0.92);
-    const planarBlend = mix(float(0.76), float(0.50), breeze);
+    const geometryCoverage = smoothstep(
+      float(WATER_REFLECTION_COVERAGE.skyDepthStart),
+      float(WATER_REFLECTION_COVERAGE.skyDepthEnd),
+      reflectionDepth.r,
+    ).oneMinus();
+    const reflTone = reflection.rgb.div(reflection.rgb.add(vec3(0.42))).mul(0.92)
+      .mul(mix(float(1), float(WATER_REFLECTION_COVERAGE.objectBrightnessBoost), geometryCoverage));
+    const skyPlanarBlend = mix(float(WATER_REFLECTION_COVERAGE.skyBlendCalm), float(WATER_REFLECTION_COVERAGE.skyBlendBreeze), breeze);
+    const objectPlanarBlend = mix(float(WATER_REFLECTION_COVERAGE.objectBlendCalm), float(WATER_REFLECTION_COVERAGE.objectBlendBreeze), breeze);
+    const planarBlend = mix(skyPlanarBlend, objectPlanarBlend, geometryCoverage);
     finalRefl = mix(skyRefl, reflTone, planarBlend.mul(flatLake));
   }
 
