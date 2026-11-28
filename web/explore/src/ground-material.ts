@@ -653,7 +653,7 @@ export function terrainMaterial(surface?: SurfaceData) {
 
     // Dark matte-damp shore rim strictly at the immediate 0..0.105 m waterline (zero gloss patch in dry sand)
     const dampZone = wetEdge.mul(waterGuard).mul(coveWetSand.max(nonCoveDampEdge.mul(0.75))).mul(inside);
-    const submergedDark = smoothstep(-1.10, 0.05, aboveWater).mul(0.24).add(0.76);
+    const submergedDark = smoothstep(-1.10, 0.05, aboveWater).mul(0.13).add(0.87);
     shoreDampMul = mix(float(1), float(0.62), dampZone.mul(0.90)).mul(mix(float(1), submergedDark, inside));
 
     // Break upper cove beach margins (> 0.72 m) naturally with coastal dry-grass & earth tufts

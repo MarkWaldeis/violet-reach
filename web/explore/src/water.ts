@@ -88,7 +88,7 @@ export const WATER_SHORE_TUNING = Object.freeze({
   foamPatchHigh: 0.80,
   foamContactPeak: 0.56,
   foamSwashBase: 0.28,
-  foamSwashWave: 0.72,
+  foamSwashWave: 0.45,
   foamStrength: 0.90,
   foamMax: 0.76,
 });
@@ -203,12 +203,16 @@ export function waterMaterial(surface: SurfaceData, reflection?: ReturnType<type
     .mul(smoothstep(0.0, 0.025, surfUv.x.oneMinus()))
     .mul(smoothstep(0.0, 0.025, surfUv.y.oneMinus()));
   const depth = p.y.sub(field.r).max(0);
+  const lake = attribute("lake", "float");
   // field.b is zero at the visible waterline and negative inside both lakes and rivers.
   // This narrow world-space coverage fade is shared by body alpha and foam: even where
   // the bed drops quickly, the first metre stays slightly translucent instead of drawing
   // a hard turquoise or white vector contour at aerial resolutions.
-  const waterEdgeFade = smoothstep(float(-WATER_SHORE_TUNING.edgeFadeWidthM), float(0), field.b).oneMinus();
-  const lake = attribute("lake", "float");
+  // lake_outline is exported 18 m outside the visible waterline and waterSample adds another 3 m.
+  // Correct that lake-only offset locally so edge coverage actually happens at the visible waterline;
+  // river field.b already uses the visible centreline semantics and must not be shifted.
+  const effectiveShoreB = mix(field.b, field.b.add(15.0), lake);
+  const waterEdgeFade = smoothstep(float(-WATER_SHORE_TUNING.edgeFadeWidthM), float(0), effectiveShoreB).oneMinus();
   const footprint = lake.greaterThan(0.5).and(field.a.lessThanEqual(-3)).or(lake.lessThan(0.5).and(field.a.greaterThan(-3)));
   material.maskNode = p.y.sub(field.r).greaterThan(0.002).and(field.b.lessThan(0.30)).and(footprint);
 
@@ -436,7 +440,7 @@ export function waterMaterial(surface: SurfaceData, reflection?: ReturnType<type
         .sub(vec2(ct.mul(0.07), ct.mul(-0.09)));
       const caust1 = voronoiWeb(cp1, ct);
       const caust2 = voronoiWeb(cp2, ct.mul(-0.86));
-      out.assign(caust1.mul(caust2).mul(1.35).add(caust1.add(caust2).mul(0.24)).clamp(0, 1.3));
+      out.assign(caust1.mul(caust2).mul(1.20).add(caust1.add(caust2).mul(0.07)).clamp(0, 1.1));
     });
     return out;
   })();
@@ -498,9 +502,10 @@ export function waterMaterial(surface: SurfaceData, reflection?: ReturnType<type
     reflection.uvNode = screenUV.flipX().add(reflectionUVOffset).clamp(vec2(0.002), vec2(0.998));
 
     const flatLake = smoothstep(0.35, 3.2, p.y.sub(lakeY).abs()).oneMinus();
-    const reflTone = reflection.rgb.div(reflection.rgb.add(vec3(1.15))).mul(0.78);
-    const planarBlend = mix(float(0.54), float(0.30), breeze);
-    finalRefl = mix(analyticSky.mul(0.66), mix(analyticSky.mul(0.66), reflTone, planarBlend), flatLake);
+    const skyRefl = analyticSky.mul(0.58);
+    const reflTone = reflection.rgb.div(reflection.rgb.add(vec3(0.65))).mul(0.85);
+    const planarBlend = mix(float(0.68), float(0.44), breeze);
+    finalRefl = mix(skyRefl, reflTone, planarBlend.mul(flatLake));
   }
 
   const shoreAlpha = smoothstep(float(0.0), float(WATER_SHORE_TUNING.depthFadeWidthM), depth).mul(waterEdgeFade).mul(surfEdgeFade);
@@ -536,7 +541,7 @@ export function waterMaterial(surface: SurfaceData, reflection?: ReturnType<type
   const sparkle = sunGlint.mul(mix(float(0.80), float(1.40), breeze)).add(crestCatch)
     .mul(foamFactor.oneMinus())
     .mul(shoreAlpha);
-  const causticGlow = color(new Color("#F2EAD2")).mul(caust.mul(0.38).mul(caustVis)).mul(smoothstep(0.015, 0.12, depth)).mul(surfEdgeFade);
+  const causticGlow = color(new Color("#F2EAD2")).mul(caust.mul(0.18).mul(caustVis)).mul(smoothstep(0.015, 0.12, depth)).mul(surfEdgeFade);
   const foamAmbient = color(swatch("cloud_cream")).mul(foamFactor.mul(0.18));
   material.emissiveNode = finalRefl.mul(reflMix).add(waterScatter).mul(shoreAlpha)
     .add(color(new Color("#FFF4D8")).mul(sparkle))
