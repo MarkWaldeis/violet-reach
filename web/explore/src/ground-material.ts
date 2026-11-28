@@ -618,7 +618,7 @@ export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContact
     .add(slopeSoil)
     .add(screeBand.mul(0.66));
   const islandSuppression = dryIsland.mul(0.34).max(mossIsland.mul(0.42)).max(soilPatch.mul(0.36)).clamp(0, 0.64).oneMinus();
-  let wGrass: Node<"float"> = macroWA.r.max(0.66).mul(islandSuppression).max(0.24).mul(screeVegFade);
+  let wGrass: Node<"float"> = macroWA.r.max(0.48).mul(islandSuppression).max(0.24).mul(screeVegFade);
   let wSand: Node<"float"> = float(0);
   let wWet: Node<"float"> = float(0);
   let wPath: Node<"float"> = screeBand.mul(0.42);
