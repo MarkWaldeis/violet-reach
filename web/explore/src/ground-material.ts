@@ -10,6 +10,7 @@ import {
 import { sunDirection } from "./atmosphere.ts";
 import { swatch } from "./palette.ts";
 import type { SurfaceData } from "./surface-data.ts";
+import type { TerrainContactMap } from "./terrain-contacts.ts";
 
 interface GroundManifestEntry {
   tile_m: number;
@@ -329,7 +330,7 @@ export function waitForGroundTextures(timeoutMs = 8000): Promise<void> {
   return groundTexturesPromise;
 }
 
-export function terrainMaterial(surface?: SurfaceData) {
+export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContactMap) {
   const material = new MeshPhysicalNodeMaterial({ roughness: 0.94, envMapIntensity: 0.55 });
   const p = positionWorld;
   const planar = p.xz;
@@ -366,6 +367,16 @@ export function terrainMaterial(surface?: SurfaceData) {
   const macroColorAo = texture(macroColorAoTex, macroUv);
   const macroWA = texture(macroWeightsATex, macroUv);
   const macroWB = texture(macroWeightsBTex, macroUv);
+
+  let contactOcclusion: Node<"float"> = float(0);
+  if (contacts) {
+    const contactUv = planar.sub(vec2(contacts.minX, contacts.minZ)).div(vec2(contacts.sizeX, contacts.sizeZ));
+    const contactBounds = smoothstep(0.0, 0.015, contactUv.x)
+      .mul(smoothstep(0.0, 0.015, contactUv.y))
+      .mul(smoothstep(0.0, 0.015, contactUv.x.oneMinus()))
+      .mul(smoothstep(0.0, 0.015, contactUv.y.oneMinus()));
+    contactOcclusion = texture(contacts.texture, contactUv).r.mul(contactBounds);
+  }
 
   const dist = p.sub(cameraPosition).length();
   const microAoFade = smoothstep(18, 95, dist).oneMinus();
@@ -835,7 +846,8 @@ export function terrainMaterial(surface?: SurfaceData) {
   const microAO = mix(float(1), mix(softOrhAo, combinedOrh.r, cliffMask), microAoFade);
   const macroAO = mix(float(0.76), float(1.14), macroColorAo.a);
   const meadowLift = float(1.0).add(bw0.mul(0.06).add(bw1.mul(0.10)).mul(cliffMask.oneMinus()));
-  const finalColor = mix(landscapeAlbedo, farMacroAlbedo, macroGroundBlend).mul(microAO).mul(macroAO).mul(shoreDampMul).mul(meadowLift);
+  const contactShade = mix(float(1), float(0.52), contactOcclusion);
+  const finalColor = mix(landscapeAlbedo, farMacroAlbedo, macroGroundBlend).mul(microAO).mul(macroAO).mul(shoreDampMul).mul(meadowLift).mul(contactShade);
 
   const dryRough = mix(planarOrh.g.max(0.91), cliffOrh.g.max(0.95), cliffMask);
   const wetGlossRough = mix(dryRough, float(0.42), bw4.mul(cliffMask.oneMinus()));
@@ -858,8 +870,10 @@ export function terrainMaterial(surface?: SurfaceData) {
     ? nearAlbedo
     : debugDetail === "normal"
       ? finalNormal.mul(0.5).add(0.5)
-      : finalColor;
-  if (debugDetail === "albedo" || debugDetail === "normal") material.emissiveNode = material.colorNode;
+      : debugDetail === "contact"
+        ? vec3(contactOcclusion, contactOcclusion.mul(0.35), 0)
+        : finalColor;
+  if (debugDetail === "albedo" || debugDetail === "normal" || debugDetail === "contact") material.emissiveNode = material.colorNode;
 
   return material;
 }

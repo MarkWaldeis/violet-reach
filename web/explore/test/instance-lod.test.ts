@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { aerialLODDistances, assetRenderOptions, chunkVisible, instanceLOD, instanceLODDistanceFactor, instanceTint, lodDistances, spatialChunks } from "../src/instance-lod.ts";
-import { simplifiedReflectionLOD } from "../src/instance-assets.ts";
+import { contactBandMask, contactBaseFade, medianLocalEmbed, simplifiedReflectionLOD } from "../src/instance-assets.ts";
 
 test("asset rendering overrides preserve defaults and validate finite distance, quality and shadow limits", () => {
   assert.deepEqual(assetRenderOptions(2), { maxDistance: 80, lodScale: 1, lodRatio: 3, aerialLODScale: 1, tintVariation: 0, shadowLODs: 2, maxLOD: Number.MAX_SAFE_INTEGER });
@@ -70,6 +70,27 @@ test("instance LOD distance jitter is deterministic, bounded and position depend
     assert.ok(v >= 0.9 && v <= 1.1);
   }
   assert.ok(high - low > 0.14, `jitter spread too small: ${low}..${high}`);
+});
+
+
+test("hardscape contact base uses the real median embedding and a bounded two-sided band", () => {
+  assert.equal(contactBaseFade("cliff_chalk_wall_a"), 3.8, "Klippen bekommen einen breiten Sockelauslauf");
+  assert.equal(contactBaseFade("column_white_a"), 1.05, "Säulen bekommen einen architektonischen Sockel");
+  assert.equal(contactBaseFade("tree_oak_a"), 0, "Vegetation bleibt von Hardscape-Kontaktband ausgenommen");
+
+  const embed = medianLocalEmbed([
+    { y_offset: -2.2, scale: 2 },
+    { y_offset: -1.1, scale: 1 },
+    { y_offset: -0.75, scale: 1 },
+  ]);
+  assert.equal(embed, 1.1, "negative y_offsets werden in lokale Einbettung umgerechnet");
+  assert.equal(medianLocalEmbed([{ scale: 1 }]), 0, "Scatter ohne y_offset sitzt auf der Terrainebene");
+
+  assert.equal(contactBandMask(1.1, 1.1, 1.05), 1, "Maximum liegt auf der Kontaktebene");
+  assert.equal(contactBandMask(2.15, 1.1, 1.05), 0, "Band endet oberhalb der Kontaktebene");
+  assert.equal(contactBandMask(0, 1.1, 1.05), 0, "Band bleibt unterhalb begrenzt statt das ganze Fundament zu färben");
+  const halfway = contactBandMask(1.1 + 0.525, 1.1, 1.05);
+  assert.ok(halfway > 0.4 && halfway < 0.6, `oberer Auslauf bleibt weich: ${halfway}`);
 });
 
 test("manual LOD selection has hysteresis at every boundary including culling", () => {

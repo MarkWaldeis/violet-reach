@@ -4,8 +4,8 @@ import {
   TextureLoader, type Material, type Node,
 } from "three/webgpu";
 import {
-  abs, cameraPosition, cameraViewMatrix, cos, dot, float, materialColor, materialEmissive,
-  materialNormal, materialRoughness, mx_noise_float, normalViewGeometry, normalWorldGeometry,
+  abs, attribute, cameraPosition, cameraViewMatrix, cos, dot, float, materialColor, materialEmissive,
+  materialNormal, materialRoughness, mix, mx_noise_float, normalViewGeometry, normalWorldGeometry,
   positionGeometry, positionWorld, sin, smoothstep, texture, vec2, vec3, vec4,
 } from "three/tsl";
 
@@ -283,7 +283,7 @@ export async function prepareDetailMapsForAssets(assetIds: string[]): Promise<vo
  * and LOD sharing are preserved. In mixed foliage assets, bark/trunk/wood materials use bark-scale
  * instead of leaf-scale detail.
  */
-export function applyAssetDetailMap(material: Material, assetId: string): Material {
+export function applyAssetDetailMap(material: Material, assetId: string, contactBase = false): Material {
   const cls = detailClassForMaterial(assetClassMap.get(assetId), material.name);
   const detail = cls ? loadedClasses.get(cls) : undefined;
   if (!cls || !detail) return material;
@@ -292,7 +292,7 @@ export function applyAssetDetailMap(material: Material, assetId: string): Materi
   }
 
   let byClass = patchedCache.get(material);
-  const patchKey = `${assetId}:${cls}`;
+  const patchKey = `${assetId}:${cls}:${contactBase ? "base" : "plain"}`;
   if (byClass?.has(patchKey)) return byClass.get(patchKey)!;
 
   let nodeMat: MeshStandardNodeMaterial;
@@ -425,9 +425,25 @@ export function applyAssetDetailMap(material: Material, assetId: string): Materi
   // expensive freeform procedural noise is reserved for crystal interiors and the rib crown, whose
   // monumental scale makes the baked/packaged mineral structure too repetitive without it.
   const albedoScale = float(1).add(luminanceDetail).clamp(0.90, 1.10);
+  let contactShade: Node<"float"> = float(1);
+  let contactTint: Node<"vec3"> = vec3(1, 1, 1);
+  if (contactBase) {
+    // CPU-baked vertex contact mask: strongest at the real asset bottom and broken by the already
+    // sampled roughness signal so the result reads as soil/contact occlusion, not a clean dirt ring.
+    const baseMask = attribute("contactBase", "float") as Node<"float">;
+    const sideWeight = smoothstep(0.25, 0.85, nW.y.oneMinus());
+    const contactBreakup = roughSignal.mul(0.10).add(0.90).clamp(0.72, 1.0);
+    const contactDistanceFade = smoothstep(35, 140, detailDistance).oneMinus().mul(0.72).add(0.28);
+    const contactMask = baseMask
+      .mul(sideWeight.mul(0.55).add(0.45))
+      .mul(contactBreakup)
+      .mul(contactDistanceFade);
+    contactShade = float(1).sub(contactMask.mul(0.20));
+    contactTint = mix(vec3(1, 1, 1), vec3(0.84, 0.78, 0.65), contactMask.mul(0.52).clamp(0, 1));
+  }
   const existingColorNode = material instanceof MeshStandardNodeMaterial ? material.colorNode : null;
   const baseDiffuse = vec4((existingColorNode ?? materialColor) as unknown as Node<"vec4">);
-  nodeMat.colorNode = vec4(baseDiffuse.rgb.mul(albedoScale), baseDiffuse.a);
+  nodeMat.colorNode = vec4(baseDiffuse.rgb.mul(albedoScale).mul(contactShade).mul(contactTint), baseDiffuse.a);
 
   if (cls === "stone_white") {
     nodeMat.color = nodeMat.color.clone().multiply(new Color(0.94, 0.90, 0.82));

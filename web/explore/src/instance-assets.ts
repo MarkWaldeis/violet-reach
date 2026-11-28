@@ -1,5 +1,5 @@
 import {
-  Box3, Color, DoubleSide, FrontSide, Frustum, Group, InstancedMesh, Matrix4, Mesh,
+  Box3, BufferAttribute, Color, DoubleSide, FrontSide, Frustum, Group, InstancedMesh, Matrix4, Mesh,
   PerspectiveCamera, Sphere, Vector3, type BufferGeometry, type Material, type WebGPURenderer,
 } from "three/webgpu";
 import { loadAssetGLB } from "./asset-gltf.ts";
@@ -11,6 +11,59 @@ import { REFLECTION_LAYER, SHADOW_PROXY_LAYER } from "./quality.ts";
 
 const REFLECTED_HERO_ASSETS = new Set(["gate_white_a", "bridge_arch_a", "column_white_a", "stair_terrace_a", "trunk_acacia_a", "trunk_acacia_b", "trunk_baobab_a", "monument_split_disc_a", "monument_rib_crown_a", "island_shoal_a", "arch_sandstone_a", "ruin_wall_a", "lake_shore_a", "shore_rocks_wet_a"]);
 const REFLECTED_CANOPY_ASSETS = new Set(["tree_oak_a", "tree_beech_a", "tree_ancient_a", "tree_willow_a"]);
+
+/** CPU-baked visible base-contact fade in asset-local metres. Placements deliberately sink
+ * hardscape into the terrain, so the contact line is not the GLB bottom. The start is derived
+ * from the median local embedding below; this height is only the fade length above that line. */
+export function contactBaseFade(assetId: string): number {
+  if (/^cliff_chalk_/.test(assetId)) return 3.8;
+  if (/^rock_pillar_chalk_/.test(assetId)) return 2.6;
+  if (/^monument_rib_crown_/.test(assetId)) return 2.2;
+  if (/^island_shoal_/.test(assetId)) return 1.6;
+  if (/^(gate_white_|bridge_arch_|stair_terrace_|arch_sandstone_|column_white_|ruin_wall_|lake_shore_)/.test(assetId)) return 1.05;
+  if (/^(crystal_cluster_|crystal_spire_)/.test(assetId)) return 0.75;
+  if (/^(shore_rocks_wet_|boulder_chalk_|rock_slab_|scree_pile_)/.test(assetId)) return 0.42;
+  return 0;
+}
+
+/** Median placement embedding converted into asset-local metres. Scatter instances sit exactly
+ * on the terrain (no y_offset), while hero assets are often deliberately sunk for stability. */
+export function medianLocalEmbed(instances: Array<Pick<InstancePlacement, "y_offset" | "scale">>): number {
+  const values = instances.map((p) => -(p.y_offset ?? 0) / Math.max(0.001, p.scale)).filter((v) => Number.isFinite(v)).sort((a, b) => a - b);
+  if (!values.length) return 0;
+  const median = values[Math.floor(values.length / 2)];
+  return median === 0 ? 0 : median;
+}
+
+/** Smooth contact band centred on the visible terrain intersection plane. */
+export function contactBandMask(y: number, start: number, height: number): number {
+  if (height <= 0) return 0;
+  const contactStart = Math.max(0.02, start);
+  const fadeRange = Math.max(0.001, height);
+  const belowRange = Math.min(contactStart, Math.max(0.12, fadeRange * 0.55));
+  const above = Math.min(1, Math.max(0, (y - contactStart) / fadeRange));
+  const aboveSmooth = above * above * (3 - 2 * above);
+  const below = Math.min(1, Math.max(0, (y - (contactStart - belowRange)) / belowRange));
+  const belowSmooth = below * below * (3 - 2 * below);
+  return belowSmooth * (1 - aboveSmooth);
+}
+
+function addContactBaseAttribute(geometry: BufferGeometry, source: Mesh<BufferGeometry, Material | Material[]>, start: number, height: number) {
+  if (height <= 0) return;
+  const position = geometry.attributes.position;
+  const values = new Float32Array(position.count);
+  const vertex = new Vector3();
+  const contactStart = Math.max(0.02, start);
+  for (let i = 0; i < position.count; i++) {
+    vertex.fromBufferAttribute(position, i).applyMatrix4(source.matrixWorld);
+    // The exported assets are authored around a ground-origin pivot: y=0 is the placement base,
+    // while negative y_offsets bury part of that geometry. The visible soil line is therefore the
+    // median embedded plane, not the GLB bottom. Use a narrow band around that plane: keeping full
+    // strength everywhere below it paints entire downhill cliff faces on sloped placements.
+    values[i] = contactBandMask(vertex.y, contactStart, height);
+  }
+  geometry.setAttribute("contactBase", new BufferAttribute(values, 1));
+}
 
 /** First simplified LOD usable as the reflection proxy for canopy assets, or -1 when capped to LOD0. */
 export function simplifiedReflectionLOD(levels: number[]) {
@@ -99,12 +152,15 @@ export class InstanceAssets {
               const geometry = source.geometry.clone();
               geometry.clearGroups();
               geometry.setDrawRange(group.start, group.count);
+              const baseFade = contactBaseFade(id);
+              const contactStart = medianLocalEmbed(instances);
+              addContactBaseAttribute(geometry, source, contactStart, baseFade);
               const baseMat = materials[group.materialIndex ?? 0];
               // Most GLB mineral exports are double-sided even when they are closed opaque solids.
               // Culling their backfaces nearly halves the fill cost of bridge/gate/cliff interiors;
               // alpha-tested leaf cards and translucent materials deliberately keep DoubleSide.
               if (baseMat?.side === DoubleSide && baseMat.alphaTest === 0 && !baseMat.transparent) baseMat.side = FrontSide;
-              const mat = detailMaps && baseMat ? applyAssetDetailMap(baseMat, id) : baseMat;
+              const mat = detailMaps && baseMat ? applyAssetDetailMap(baseMat, id, baseFade > 0) : baseMat;
               const mesh = new InstancedMesh(geometry, mat, instances.length);
               mesh.name = `${id}_LOD${level}`;
               mesh.count = 0;

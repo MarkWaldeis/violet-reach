@@ -11,6 +11,7 @@ import { sliceAssets } from "./slice-content.ts";
 import { selectWater, type Hydrology } from "./hydrology.ts";
 import { surfaceData } from "./surface-data.ts";
 import { waitForWaterTextures, waterSurface } from "./water.ts";
+import { bakeTerrainContacts } from "./terrain-contacts.ts";
 import { warmScene } from "./scene-warmup.ts";
 import { parseQAParams, qaFlag } from "./qa-params.ts";
 import { FLY_CLEARANCE } from "./navigation.ts";
@@ -104,10 +105,14 @@ async function main() {
     status.textContent = "Ausschnitt und freigegebene Objekte werden geladen …";
     terrain.manifest.spawn = slice.spawn[params.has("walk") ? "walk" : "fly"];
     await terrain.preloadSlice(slice.bounds);
-    const region = selectWater(await readJSON<Hydrology>("./hydrology.json"), slice.bounds);
+    const [hydrology, placementDocument] = await Promise.all([
+      readJSON<Hydrology>("./hydrology.json"),
+      readJSON<{ placements: Array<{ asset: string; x?: number; z?: number; yaw?: number; scale?: number }> }>("./placements.json"),
+    ]);
+    const region = selectWater(hydrology, slice.bounds);
     status.textContent = "Gewässer und Ufermaterialien werden geladen …";
     const surface = await surfaceData(region, slice, terrain);
-    groundMaterial.copy(terrainMaterial(surface));
+    groundMaterial.copy(terrainMaterial(surface, bakeTerrainContacts(placementDocument.placements, slice.bounds)));
     if (!params.has("nowater")) scene.add(await waterSurface(region, surface, observeReflectionPass, !qaFlag(params.get("noreflection"))));
   }
   const landmarkEffects = slice && effectConfig && hasLandmarkEffects(effectConfig)
