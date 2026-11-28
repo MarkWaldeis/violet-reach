@@ -767,6 +767,28 @@ def main(argv: list[str] | None = None) -> None:
         1.0,
     ).astype(np.float32)
 
+    # Bake geological relief into the macro albedo instead of adding runtime noise. The same
+    # texture feeds both the far terrain and the planar reflection material, so ridge/hollow
+    # structure improves direct mountains and their reflections at zero per-frame cost.
+    rock_relief_4k = np.clip(
+        rock_mask_4k * (0.70 + 0.30 * smoothstep(8.0, 24.0, slope_deg_4k)),
+        0.0,
+        1.0,
+    ).astype(np.float32)
+    strata_relief_4k = (
+        (strata_band_4k - 0.5)
+        * 0.08
+        * smoothstep(18.0, 36.0, slope_deg_4k)
+    ).astype(np.float32)
+    relief_tone_4k = np.clip(
+        1.0
+        + 0.12 * ridge_4k
+        - 0.15 * hollow_4k
+        + strata_relief_4k,
+        0.86,
+        1.13,
+    ).astype(np.float32)
+
     # Shore & beach masks (near lakes and rivers, on gentle-to-moderate slopes)
     shore_corridor = (1.0 - smoothstep(10.0, 42.0, water_dist_4k)) * (1.0 - smoothstep(20.0, 30.0, slope_deg_4k))
     wet_shore_4k = (
@@ -900,6 +922,13 @@ def main(argv: list[str] | None = None) -> None:
         + w_chalk_4k[..., None] * c_chalk[None, None, :] * (0.94 + 0.12 * strata_band_4k)[..., None]
         + w_strata_4k[..., None] * c_strata[None, None, :] * (0.92 + 0.14 * noise_patches_4k)[..., None]
     )
+
+    macro_lin_4k *= (1.0 + (relief_tone_4k - 1.0) * rock_relief_4k)[..., None]
+    combined_ao_4k = np.clip(
+        combined_ao_4k * (1.0 - 0.08 * hollow_4k * rock_relief_4k),
+        0.14,
+        1.0,
+    ).astype(np.float32)
 
     # Correlate a small part of the fine meadow grain with moisture and existing grass weights.
     # This darkens only open vegetated ground (never rock/path/shore) toward leaf_green and gives

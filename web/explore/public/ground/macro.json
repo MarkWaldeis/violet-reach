@@ -37,7 +37,7 @@
       ],
       "metres_per_pixel": 2.0,
       "color_space": "sRGB (RGB) + linear AO (A)",
-      "bytes": 6243400,
+      "bytes": 6318042,
       "channels": {
         "R": "Macro ground & grass albedo tint R (sRGB, aligned with art/palette.json)",
         "G": "Macro ground & grass albedo tint G (sRGB, aligned with art/palette.json)",
@@ -85,7 +85,7 @@
       ],
       "metres_per_pixel": 4.0,
       "color_space": "linear",
-      "bytes": 7007756,
+      "bytes": 7023580,
       "channels": {
         "R": "grass_density (0..1) — zero in water, on gravel paths, on steep rock >=32 deg, and on dry beach sand",
         "G": "grass_height_scale (0..1)",
@@ -98,8 +98,8 @@
     "height_min_m": 97.52,
     "height_max_m": 1731.36,
     "slope_max_deg": 89.46,
-    "ao_min": 0.141,
-    "ao_mean": 0.733,
+    "ao_min": 0.14,
+    "ao_mean": 0.727,
     "grass_coverage_fraction": 0.4139,
     "rock_coverage_fraction": 0.5883
   }

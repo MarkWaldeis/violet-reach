@@ -435,6 +435,12 @@ Median aus 3 unabhängigen Prüfern (`reviewer_a`, `reviewer_b`, `reviewer_c`; E
 - **Verifikation:** `phase6-reflection-filter-r1` zeigt in F2 eine moderate Glättung der Himmelsspiegelung bei erhaltenen Monument-/Uferreflexionen. Build und Wasser-/Kontakttests grün. Erster Bench war bis auf einen einzelnen 50,1-ms-Frame stark; Flight-Wiederholung bestanden mit **59,89 FPS Mittel / 54,92 FPS 1%-Low / 33,4 ms longest**, Ground zuvor **59,76 / 46,18**. Budget insgesamt bestanden.
 - **Restfehler:** Die grossen spiegelnden Berghänge bleiben teilweise facettiert, weil das reflektierte Terrain selbst low-poly ist; das ist kein reines Wasserproblem und muss später über Terrain-/Felsenqualität oder stärkere Reflexionsstreuung gelöst werden.
 
+### Phase-6-Geologie: gebackenes Makro-Relief
+
+- **Patch:** `build_macromap.py` nutzt die bereits berechneten mehrschaligen Ridge-/Hollow-Felder jetzt selektiv in der Felsmaske als geclamppte Albedo-Tonung (`0.86–1.13`) und verstärkt AO leicht in felsigen Mulden. Dieselbe `macro_color_ao`-Textur speist Fernterrain und Planarreflexion, daher verbessert der Offline-Bake beide ohne neue Shaderinstruktionen, Texturen oder Passkosten. Die zuvor getestete direkte Distant-Strata-Dämpfungsrücknahme wurde verworfen, weil sie erneut horizontale Streifen erzeugte.
+- **Visueller Stand:** `phase6-macro-rock-relief-r1` ist bewusst subtil: H2/F4 zeigen etwas mehr geologische Großtonung, F2 keine neuen Spiegel-/Uferartefakte. Das glatte ferne Relief bleibt ein offener M1-Blocker; dieser Patch ist nur eine kostenlose Datenverbesserung.
+- **Verifikation:** Makro neu gebacken (`macro_color_ao` ca. 6,0 MiB, `macro_grass` ca. 6,7 MiB), `test_build_macromap.py` und `test_world.py` grün, Asset-Gate **38/38**, vollständige Explorer-Suite **204/204** grün. Kein Performancebench nötig, weil Auflösung, Texturanzahl und Shaderaufwand unverändert bleiben.
+
 ### Phase-6-Vegetation: anisotrope Slice-Instanzen
 
 - **Patch:** `vegetationInstanceShape()` gibt Bäumen, Büschen, Farnen und Schilf eine deterministische nichtuniforme Instanzform. Bäume variieren xz um bis zu ±10 % und Höhe ±6 % mit Mikro-Neigung bis ±1,5°; Büsche/Farne ±14/±10 % bis ±4°; Schilf xz ±8 %, Höhe ±14 %, Neigung bis ±6°. Hardscape bleibt exakt formstabil. Die LOD-Distanz verwendet den maximalen Formfaktor, damit breitere Instanzen nicht früher kollabieren.
