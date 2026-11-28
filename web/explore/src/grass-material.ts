@@ -11,8 +11,8 @@
 //   aTint  = vec4(macro-matched linear ground tint rgb, unused alpha)
 import { Color, DoubleSide, MeshStandardNodeMaterial } from "three/webgpu";
 import {
-  cameraPosition, clamp, dot, float, instancedBufferAttribute, mix, normalGeometry, positionGeometry,
-  sin, cos, smoothstep, transformNormalToView, uniform, vec3, abs as tslAbs, attribute,
+  cameraPosition, clamp, dot, float, fract, instancedBufferAttribute, mix, normalGeometry, positionGeometry,
+  sin, cos, smoothstep, sqrt, step, transformNormalToView, uniform, vec3, abs as tslAbs, attribute,
 } from "three/tsl";
 import type { InstancedBufferAttribute, Node } from "three/webgpu";
 
@@ -47,6 +47,8 @@ export const GRASS_ACROSS_SHADE_STRENGTH = 0.14;
 export const GRASS_ACROSS_SHADE_BASE = 0.90;
 /** 0 = purely per-blade static hash, 1 = purely per-instance hash for colour variation. */
 export const GRASS_COLOR_INSTANCE_MIX = 0.45;
+/** fraction of the sqrt width compensation used in the distance fade; 1 was visually good but too fill-heavy. */
+export const GRASS_WIDTH_FADE_DECOUPLE = 0.25;
 /** representative linear-light meadow macro tint (srgb ~#686a43), for documentation/probe. */
 const REFERENCE_TINT = [0.134, 0.144, 0.054] as const;
 
@@ -77,10 +79,21 @@ export function grassMaterial(instanceData?: GrassInstanceData, options: GrassMa
   // Per-instance yaw is derived deterministically from the instance hash (statistically
   // identical to a CPU-side random yaw, and the matrix rotation never reaches the shader).
   const distFade = smoothstep(fadeStart, fadeEnd, camDist).oneMinus();
+  // Height must collapse into the macro ground, but applying the same linear fade to blade width
+  // double-thins the carpet exactly where the CPU prefix count is also reduced. A sqrt width fade
+  // keeps part of the already sparse blades' area without changing the zero endpoint.
+  const widthFade = mix(distFade, sqrt(distFade.max(0)), float(GRASS_WIDTH_FADE_DECOUPLE));
   const widthBoost = mix(float(GRASS_WIDTH_BOOST_NEAR), float(GRASS_WIDTH_BOOST_FAR), smoothstep(14, 72, camDist)).mul(aShade.w);
-  const lx = positionGeometry.x.mul(widthBoost).mul(distFade);
+  // All clumps share one generated blade arrangement. A deterministic per-instance mirror plus
+  // small non-uniform xz shape variation breaks the repeated pinwheel silhouette for free.
+  const shapeHash = fract(aInfo.w.mul(7.173));
+  const shapeAsym = shapeHash.sub(0.5);
+  const widthX = float(1).add(shapeAsym.mul(0.20));
+  const widthZ = float(1).sub(shapeAsym.mul(0.16));
+  const mirrorSign = step(0.5, aInfo.w).mul(2).sub(1);
+  const lx = positionGeometry.x.mul(widthBoost).mul(widthFade).mul(widthX).mul(mirrorSign);
   const ly = positionGeometry.y.mul(aShade.z).mul(distFade);
-  const lz = positionGeometry.z.mul(widthBoost).mul(distFade);
+  const lz = positionGeometry.z.mul(widthBoost).mul(widthFade).mul(widthZ);
   const yaw = aInfo.w.mul(6.2831);
   const cy = cos(yaw);
   const sy = sin(yaw);
@@ -145,8 +158,8 @@ export function grassMaterial(instanceData?: GrassInstanceData, options: GrassMa
   // therefore converted properly. A modest share of the per-blade geometry normal
   // (rotated by the same instance yaw as the positions) is mixed in toward the tips:
   // keeps the coherent meadow look but gives individual blades plastic depth.
-  const nx = normalGeometry.x.mul(cy).sub(normalGeometry.z.mul(sy));
-  const nz = normalGeometry.x.mul(sy).add(normalGeometry.z.mul(cy));
+  const nx = normalGeometry.x.mul(mirrorSign).mul(cy).sub(normalGeometry.z.mul(sy));
+  const nz = normalGeometry.x.mul(mirrorSign).mul(sy).add(normalGeometry.z.mul(cy));
   const bladeNrm = vec3(nx, normalGeometry.y, nz).normalize();
   const nrmMix = hFrac.mul(0.18).add(0.10);
   const worldNrm = mix(vec3(0, 1, 0), bladeNrm, nrmMix).normalize();

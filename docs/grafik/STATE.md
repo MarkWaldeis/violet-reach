@@ -388,3 +388,10 @@ Median aus 3 unabhängigen Prüfern (`reviewer_a`, `reviewer_b`, `reviewer_c`; E
 - **Verifikation:** vollständige Explorer-Tests und Production-Build grün; High-Bench `phase6-contact-bench`: Ground **59,76 FPS Mittel / 46,17 FPS 1%-Low**, Flight **59,91 / 57,14**, längstes Bild **33,4 ms**, Draws max **279**, Textur **1159 MiB** — Budget bestanden.
 - **Weiter offen:** Terrain-Footprints bleiben Ellipsen statt echter LOD2-/GLB-Schnittkonturen; Mirror-Frustum-Reflexionsculling, echte Vegetations-Crossfades, Gras-Cutoff-Doppelverdünnung und eine neue vollständige dreifache M1-Abnahme sind weiterhin offen.
 
+### Phase-6-Remediation: Grassilhouette und Cutoff-Entkopplung
+
+- **Problem:** Der bisherige Grass-Cutoff verdünnte die sichtbare Fläche multiplikativ doppelt: Die CPU-Distanzrampe reduzierte die Instanzzahl auf bis zu 50 %, während derselbe lineare Shader-Fade Höhe und Breite der verbleibenden Halme skalierte. Zusätzlich teilten alle Büschel exakt dieselbe Pinwheel-Geometrie.
+- **Patch:** Die Breite nutzt jetzt eine moderate sqrt-basierte Entkopplung von der Höhenrampe (`GRASS_WIDTH_FADE_DECOUPLE 0.25`), bleibt aber am Cutoff exakt null. Zusätzlich erhalten Büschel pro Instanz eine deterministische Spiegelung und kleine nichtuniforme xz-Formvariation aus `aInfo.w`; Normalen werden mit derselben Chiralität gedreht.
+- **Abstimmung:** Volle sqrt-Breite war visuell positiv, aber reproduzierbar zu teuer (**42,16 FPS 1%-Low**). 45 % lag zweimal bei **44,75/44,76 FPS** und wurde ebenfalls verworfen. Die finale 25%-Variante besteht den High-Bench: Ground **59,76 FPS Mittel / 46,22 FPS 1%-Low**, Flight **59,81 / 49,28**, Budget erneut bestanden.
+- **Visueller Stand:** `phase6-grass-cutoff-r1` (mit stärkerer voller sqrt-Breite) zeigte die Richtung: mehr zusammenhängende Wiesenfläche im Übergang und weniger identische Büschel. Die committierte 25%-Variante ist bewusst konservativer; Formspiegelung/Asymmetrie bleiben unverändert enthalten. Dies ist noch keine echte LOD-Crossfade-Lösung.
+

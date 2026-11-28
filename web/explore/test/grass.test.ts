@@ -27,6 +27,7 @@ const {
   GRASS_ACROSS_SHADE_STRENGTH,
   GRASS_COLOR_INSTANCE_MIX,
   GRASS_ROOT_SHADE,
+  GRASS_WIDTH_FADE_DECOUPLE,
   GRASS_WIDTH_BOOST_FAR,
   GRASS_WIDTH_BOOST_NEAR,
 } = await import("../src/grass-material.ts");
@@ -339,6 +340,10 @@ test("grass material tuning softens fins and decorrelates colour variation per i
   const source = readFileSync(new URL("../src/grass-material.ts", import.meta.url), "utf8");
   assert.ok(source.includes("mix(bladeHash, aInfo.w, float(GRASS_COLOR_INSTANCE_MIX))"), "Farbvariation nutzt bladeHash und aInfo.w gemeinsam");
   assert.ok(source.includes("float(GRASS_WIDTH_BOOST_FAR)"), "Width-Boost-Maximum ist an die Testkonstante gebunden");
+  assert.equal(GRASS_WIDTH_FADE_DECOUPLE, 0.25, "nur ein moderater Anteil der vollen sqrt-Breitenkompensation");
+  assert.ok(source.includes("mix(distFade, sqrt(distFade.max(0)), float(GRASS_WIDTH_FADE_DECOUPLE))"), "Breitenfade ist von der Höhenrampe entkoppelt und vermeidet doppelte Cutoff-Verdünnung");
+  assert.ok(source.includes("fract(aInfo.w.mul(7.173))"), "Büschelform erhält eine instanzabhängige Asymmetrie");
+  assert.ok(source.includes("mirrorSign"), "Büschel-Chiralität wird pro Instanz gespiegelt");
 });
 
 test("grass aerial/dryness helpers are conservative, deterministic and ground-safe", () => {
