@@ -396,6 +396,12 @@ Median aus 3 unabhängigen Prüfern (`reviewer_a`, `reviewer_b`, `reviewer_c`; E
 - **Visueller Stand:** `phase6-grass-cutoff-r1` (mit stärkerer voller sqrt-Breite) zeigte die Richtung: mehr zusammenhängende Wiesenfläche im Übergang und weniger identische Büschel. Die committierte 25%-Variante ist bewusst konservativer; Formspiegelung/Asymmetrie bleiben unverändert enthalten. Dies ist noch keine echte LOD-Crossfade-Lösung.
 
 
+
+### Phase-6-Wasserlinien: erster LOD2-Extraktor (offline, noch nicht integriert)
+
+- `tools/waterline/extract-lod2.mjs` liest approved meshopt/quantized GLBs direkt per `gltf-transform` + `meshoptimizer`, dekodiert normalisierte LOD2-Positionen, sampelt die Terrainhöhe aus den R16-Kacheln und schneidet exakt transformierte Single-Placements mit der Spiegelsee-Ebene. Debugausgabe: `devin-screenshots/violet-reach/waterline-debug/waterline-lod2.svg/.json`.
+- Erste Validierung: Island-Shoal, Split-Disc, Gate, Arch und Lake-Shore erzeugen plausible geschlossene/lokale Kontursegmente; Bridge und Stair erzeugen an ihren aktuellen Platzierungen null Schnitte. Das ist ein wichtiger Diagnosebefund, noch keine Runtime-Wasserlinie. Nächste Schritte: Segmentloop-Qualität prüfen, Scatterplatzierungen einbeziehen, coplanare Dreiecke behandeln, Outward-Normals/Winding visualisieren und erst dann offline bake/integration.
+
 ### Phase-6-Remediation: Mirror-Frustum-Reflexionsculling
 
 - **Patch:** `instance-assets` packt Reflexionsproxys nicht mehr allein anhand des Hauptkamera-Frustums. `planar-mirror` berechnet aus der realen Kamera deterministisch die horizontale Spiegelkamera an der Wasserebene und testet Chunks/Instanzen gegen eine Vereinigung aus Haupt- und konservativem Mirror-Frustum. Distanzen bleiben bewusst relativ zur realen Kamera; die oblique Reflector-Clipplane wird absichtlich weggelassen, sodass der CPU-Test konservativ bleibt. Zusätzlich erhalten die Instanztests 0,25 m Radiuspadding für verzerrte Wellenreflexionen.
