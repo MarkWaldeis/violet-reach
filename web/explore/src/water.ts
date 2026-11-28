@@ -535,10 +535,10 @@ export function waterMaterial(surface: SurfaceData, reflection?: ReturnType<type
   material.specularIntensityNode = mix(float(0.14), float(0.34), slick).mul(shallowClear).mul(shoreAlpha);
 
   // Crisp ref_10 directional golden sun-glint shimmer + sunlit wavelet crest catch + warm shallow caustics
-  const glintNormal = vec3(normalXZ.x.mul(4.0), 1, normalXZ.y.mul(4.0)).normalize();
+  const glintNormal = vec3(normalXZ.x.mul(2.2), 1, normalXZ.y.mul(2.2)).normalize();
   const half = toEye.add(vec3(sunDirection)).normalize();
   const ndoth = glintNormal.dot(half).max(0.0001);
-  const sunGlint = ndoth.pow(10).mul(0.24).add(ndoth.pow(36).mul(1.65)).add(ndoth.pow(140).mul(4.8));
+  const sunGlint = ndoth.pow(140).mul(2.4);
   const waveSlope = normalXZ.length();
   const sunFace = glintNormal.dot(vec3(sunDirection)).clamp(0, 1);
   const grazing = ndotv.oneMinus().clamp(0, 1);
