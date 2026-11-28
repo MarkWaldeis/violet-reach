@@ -94,7 +94,7 @@ export const WATER_REFLECTION_COVERAGE = Object.freeze({
 /** Shoreline/foam tuning shared by the shader and the pure Node test probes. */
 export const WATER_SHORE_TUNING = Object.freeze({
   edgeFadeWidthM: 2.40,
-  depthFadeWidthM: 0.72,
+  depthFadeWidthM: 1.0,
   foamBreakupLow: 0.40,
   foamBreakupHigh: 0.74,
   foamPatchLow: 0.28,

@@ -435,6 +435,12 @@ Median aus 3 unabhängigen Prüfern (`reviewer_a`, `reviewer_b`, `reviewer_c`; E
 - **Verifikation:** `phase6-reflection-filter-r1` zeigt in F2 eine moderate Glättung der Himmelsspiegelung bei erhaltenen Monument-/Uferreflexionen. Build und Wasser-/Kontakttests grün. Erster Bench war bis auf einen einzelnen 50,1-ms-Frame stark; Flight-Wiederholung bestanden mit **59,89 FPS Mittel / 54,92 FPS 1%-Low / 33,4 ms longest**, Ground zuvor **59,76 / 46,18**. Budget insgesamt bestanden.
 - **Restfehler:** Die grossen spiegelnden Berghänge bleiben teilweise facettiert, weil das reflektierte Terrain selbst low-poly ist; das ist kein reines Wasserproblem und muss später über Terrain-/Felsenqualität oder stärkere Reflexionsstreuung gelöst werden.
 
+### Phase-6-Wasser: breiterer Flachwasser-Alphafade
+
+- **Patch:** `WATER_SHORE_TUNING.depthFadeWidthM` wurde von `0.72` auf `1.0` m erhöht. Dadurch scheint nasse Ufer-/Untergrundfarbe in der ersten Flachwasserzone etwas länger durch und die harte cyan-braune Flachwasserkante wird ohne neue Textur/ALU leicht aufgeweicht.
+- **Visueller Stand:** `phase6-shore-alpha-r1` zeigt in F2 einen moderat weicheren nassen Uferübergang; H1 bleibt richtungsweisend, aber weiterhin klar cyan-banded. Kein Land-Creep und keine neuen Schleier. Das ist ein kostenneutraler Teilschritt, keine Lösung des Wasser-M1-Blocks.
+- **Verifikation:** Production-Build und Wasser-/Kontakttests grün. Kein Performancebench nötig, weil nur eine Konstante eines vorhandenen smoothstep geändert wurde.
+
 ### Phase-6-Wiesen: Grasdominanzsockel reduziert
 
 - **Befund:** Die Terrainmischung erzwang mit `macroWA.r.max(0.66)` praktisch mindestens zwei Drittel Grasdominanz. Dadurch konnten die bereits vorhandenen Trocken-, Moos- und Erdinseln im Mittel-/Fernfeld nur einen kleinen Restanteil der Fläche erreichen; ein Teil der „leeren Wiese“ war daher keine fehlende Noise, sondern eine strukturell zugedeckte vorhandene Variation.
