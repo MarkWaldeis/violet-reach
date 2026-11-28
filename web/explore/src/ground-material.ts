@@ -814,7 +814,7 @@ export function terrainMaterial(surface?: SurfaceData) {
   const vegetationCover = bw0.add(bw1).add(bw6).clamp(0, 1);
   const canopySignal = macro55.mul(0.62).add(macro18.mul(0.38));
   const canopyPatch = smoothstep(0.48, 0.78, canopySignal);
-  const canopyDistance = smoothstep(150, 420, dist);
+  const canopyDistance = smoothstep(55, 150, dist);
   const canopyAltitude = smoothstep(255, 340, p.y).oneMinus();
   const canopyMask = canopyPatch
     .mul(canopyDistance)
