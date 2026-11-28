@@ -80,7 +80,7 @@ export const WATER_REFLECTION_DISTORTION = Object.freeze({
 
 /** Shoreline/foam tuning shared by the shader and the pure Node test probes. */
 export const WATER_SHORE_TUNING = Object.freeze({
-  edgeFadeWidthM: 1.15,
+  edgeFadeWidthM: 2.40,
   depthFadeWidthM: 0.72,
   foamBreakupLow: 0.40,
   foamBreakupHigh: 0.74,
@@ -212,7 +212,6 @@ export function waterMaterial(surface: SurfaceData, reflection?: ReturnType<type
   // Correct that lake-only offset locally so edge coverage actually happens at the visible waterline;
   // river field.b already uses the visible centreline semantics and must not be shifted.
   const effectiveShoreB = mix(field.b, field.b.add(15.0), lake);
-  const waterEdgeFade = smoothstep(float(-WATER_SHORE_TUNING.edgeFadeWidthM), float(0), effectiveShoreB).oneMinus();
   const footprint = lake.greaterThan(0.5).and(field.a.lessThanEqual(-3)).or(lake.lessThan(0.5).and(field.a.greaterThan(-3)));
   material.maskNode = p.y.sub(field.r).greaterThan(0.002).and(field.b.lessThan(0.30)).and(footprint);
 
@@ -245,6 +244,16 @@ export function waterMaterial(surface: SurfaceData, reflection?: ReturnType<type
     .mul(0.58)
     .add(cos(p.x.mul(0.23).add(p.z.mul(0.41)).sub(windLarge.mul(2.7)).add(time.mul(0.72))).mul(0.42));
   const closeRippleNorm = closeRipple.mul(0.5).add(0.5).clamp(0, 1);
+
+  // The water surface is a triangular mesh intersecting terrain, so an unwarped distance fade still
+  // reads as a polygonal vector contour from F2/H1. Bend the shoreline phase with the already computed
+  // broad wind field plus the cheap close ripple. The broad component prevents periodic scallops;
+  // the close component breaks the short triangle-scale segments. No extra noise or texture fetch.
+  const shorePhaseWarp = windLarge.sub(0.5).mul(1.65)
+    .add(windMed.sub(0.5).mul(0.85))
+    .add(closeRippleNorm.sub(0.5).mul(0.72));
+  const warpedShoreB = effectiveShoreB.add(shorePhaseWarp);
+  const waterEdgeFade = smoothstep(float(-WATER_SHORE_TUNING.edgeFadeWidthM), float(0), warpedShoreB).oneMinus();
 
   // Near-field detail normal maps faded cleanly out BEFORE periodic tiling becomes visible (dist 25..165 m)
   const texFade1 = smoothstep(25, 115, dist).oneMinus();

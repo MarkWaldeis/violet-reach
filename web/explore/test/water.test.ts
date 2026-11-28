@@ -121,7 +121,7 @@ test("shore edge and foam gates are soft, bounded and no longer continuous by co
   assert.equal(waterEdgeFade(WATER_SHORE_TUNING.edgeFadeWidthM), 1);
   assert.ok(waterEdgeFade(0.35) > 0 && waterEdgeFade(0.35) < 1);
   assert.ok(waterEdgeFade(0.35) < waterEdgeFade(0.9));
-  assert.ok(WATER_SHORE_TUNING.edgeFadeWidthM >= 0.6 && WATER_SHORE_TUNING.edgeFadeWidthM <= 2.0);
+  assert.ok(WATER_SHORE_TUNING.edgeFadeWidthM >= 0.6 && WATER_SHORE_TUNING.edgeFadeWidthM <= 2.6);
   assert.equal(waterDepthFade(0), 0);
   assert.equal(waterDepthFade(WATER_SHORE_TUNING.depthFadeWidthM), 1);
   assert.ok(waterDepthFade(0.5) < 1, "Flachwasser bleibt sichtbar transparent statt einer harten Türkiskante");
