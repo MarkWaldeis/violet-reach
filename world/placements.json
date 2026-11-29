@@ -71,12 +71,12 @@
       "roll": 0.02
     },
     {
-      "asset": "tree_oak_a",
+      "asset": "trunk_acacia_a",
       "x": 380,
       "z": 1673,
       "yaw": 1.1,
-      "scale": 1.08,
-      "y_offset": -0.1
+      "scale": 0.92,
+      "y_offset": -0.22
     },
     {
       "asset": "trunk_acacia_a",
@@ -74287,6 +74287,14 @@
       "y_offset": -0.18,
       "pitch": -0.02,
       "roll": 0.02
+    },
+    {
+      "asset": "trunk_acacia_b",
+      "x": 368.0,
+      "z": 1675.0,
+      "yaw": 0.72,
+      "scale": 0.98,
+      "y_offset": -0.25
     },
     {
       "asset": "trunk_acacia_b",
