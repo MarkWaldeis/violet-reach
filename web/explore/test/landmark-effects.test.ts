@@ -143,6 +143,8 @@ test("light-column cross profile is halo-led, soft-edged and less razor-core dom
   assert.ok(midHalo.halo > 0, "outer halo lobe missing");
   assert.ok(LIGHT_COLUMN_STYLE.coreBrightness < 2.0, "HDR core must not dominate the atmospheric halo");
   assert.ok(LIGHT_COLUMN_STYLE.glowBrightness + LIGHT_COLUMN_STYLE.haloBrightness > LIGHT_COLUMN_STYLE.coreBrightness * 0.45);
+  const source = readFileSync(new URL("../src/landmark-effects.ts", import.meta.url), "utf8");
+  assert.match(source, /screenUV\.x\.oneMinus\(\)/, "light columns must fade before viewport side clipping");
 });
 
 test("constructed columns and crystal halos are additive, transparent, depth-write-free and shadowless", () => {

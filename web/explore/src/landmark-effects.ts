@@ -4,7 +4,7 @@ import {
 } from "three/webgpu";
 import {
   attribute, cameraPosition, cameraWorldMatrix, color, float,
-  mix, mx_noise_float, positionGeometry, positionWorld, sin, smoothstep,
+  mix, mx_noise_float, positionGeometry, positionWorld, screenUV, sin, smoothstep,
   uv as tslUV, vec2, vec3, vec4,
 } from "three/tsl";
 import { aerialFogFactorNode } from "./atmosphere.ts";
@@ -259,7 +259,7 @@ export function selectCrystalPointLights(entries: readonly ResolvedCrystalGlowEf
  */
 export const LIGHT_COLUMN_STYLE = {
   /** Billboard half-width in units of the entry radius. */
-  halfWidthRadii: 1.7,
+  halfWidthRadii: 1.1,
   /** Minimum half-width as a fraction of camera distance (~6 px at 1080p/57°) to avoid sub-pixel aliasing. */
   minHalfWidthPerMetre: 0.006,
   /**
@@ -267,13 +267,13 @@ export const LIGHT_COLUMN_STYLE = {
    * The M1 failure was a razor-thin HDR core with too little luminous atmosphere around it.
    * These exponents deliberately favour a broad, low-energy halo over a hard line.
    */
-  coreSharpness: 16,
-  glowSharpness: 2.8,
-  haloSharpness: 1.05,
-  coreBrightness: 1.55,
-  glowBrightness: 0.62,
-  haloBrightness: 0.16,
-  opacity: 0.36,
+  coreSharpness: 18,
+  glowSharpness: 3.4,
+  haloSharpness: 1.25,
+  coreBrightness: 1.35,
+  glowBrightness: 0.50,
+  haloBrightness: 0.14,
+  opacity: 0.30,
 } as const;
 
 /** CPU mirror of the additive cross-section lobes; colours/intensity/vertical fades stay shader-side. */
@@ -330,6 +330,11 @@ function lightColumnMaterial(): MeshBasicNodeMaterial {
   const footBoost = smoothstep(0.0, 0.18, vertical).oneMinus().mul(0.6).add(1.0);
   // Inside/next to the axis the billboard degenerates; fade it out instead of showing a plate.
   const nearFade = smoothstep(halfWidth.mul(1.2), halfWidth.mul(4.0), camDistXZ);
+  // A beam partially outside the camera frustum is otherwise sliced by the viewport into a
+  // perfectly straight luminous plate. Fade the additive contribution before the horizontal
+  // screen boundary; this is screen-space clipping mitigation, not part of the beam profile.
+  const screenEdgeFade = smoothstep(0.0, 0.065, screenUV.x)
+    .mul(smoothstep(0.0, 0.065, screenUV.x.oneMinus()));
   // Atmospheric extinction: the additive glow dims with the same aerial factor as lit surfaces.
   const fragDist = positionWorld.sub(cameraPosition).length();
   const aerialKeep = aerialFogFactorNode(fragDist, cameraPosition.y, positionWorld.y).oneMinus();
@@ -357,6 +362,7 @@ function lightColumnMaterial(): MeshBasicNodeMaterial {
     .mul(topFade)
     .mul(footBoost)
     .mul(nearFade)
+    .mul(screenEdgeFade)
     .mul(aerialKeep)
     .mul(energy)
     .mul(noiseAlpha)
