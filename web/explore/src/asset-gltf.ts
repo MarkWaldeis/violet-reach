@@ -7,6 +7,16 @@ import { KTX2Loader } from "three/addons/loaders/KTX2Loader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 
 const cache = new Map<string, Promise<GLTF>>();
+const ktx2Loaders = new WeakMap<WebGPURenderer, KTX2Loader>();
+
+function sharedKTX2Loader(renderer: WebGPURenderer) {
+  let loader = ktx2Loaders.get(renderer);
+  if (!loader) {
+    loader = new KTX2Loader().setTranscoderPath(new URL("./basis/", location.href).href).detectSupport(renderer);
+    ktx2Loaders.set(renderer, loader);
+  }
+  return loader;
+}
 
 /** Load an approved public asset once per asset id. Callers must treat the scene as read-only. */
 export function loadAssetGLB(id: string, renderer?: WebGPURenderer): Promise<GLTF> {
@@ -14,16 +24,8 @@ export function loadAssetGLB(id: string, renderer?: WebGPURenderer): Promise<GLT
   if (existing) return existing;
   const promise = (async () => {
     const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-    let ktx2: KTX2Loader | undefined;
-    if (renderer && typeof location !== "undefined") {
-      ktx2 = new KTX2Loader().setTranscoderPath(new URL("./basis/", location.href).href).detectSupport(renderer);
-      loader.setKTX2Loader(ktx2);
-    }
-    try {
-      return await loader.loadAsync(new URL(`./assets/${id}.glb`, location.href).href);
-    } finally {
-      ktx2?.dispose();
-    }
+    if (renderer && typeof location !== "undefined") loader.setKTX2Loader(sharedKTX2Loader(renderer));
+    return await loader.loadAsync(new URL(`./assets/${id}.glb`, location.href).href);
   })();
   cache.set(id, promise);
   promise.catch(() => {

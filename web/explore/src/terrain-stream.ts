@@ -53,12 +53,12 @@ export class TerrainStream {
     await this.preloadHeights(bounds);
   }
 
-  async preloadHeights(bounds: Bounds) {
+  async preloadHeights(bounds: Bounds, fetchLimit = FETCH_LIMIT) {
     const m = this.manifest;
     const from = worldTile(m, bounds.minX, bounds.minZ), to = worldTile(m, bounds.maxX, bounds.maxZ);
     const pending: TileCoords[] = [];
     for (let z = from.z; z <= to.z; z++) for (let x = from.x; x <= to.x; x++) pending.push({ x, z });
-    await Promise.all(Array.from({ length: FETCH_LIMIT }, async () => {
+    await Promise.all(Array.from({ length: Math.min(fetchLimit, pending.length) }, async () => {
       for (let coords = pending.shift(); coords; coords = pending.shift()) {
         const key = tileKey(coords);
         if (this.#pinned.has(key)) continue;

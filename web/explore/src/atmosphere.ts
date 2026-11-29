@@ -195,6 +195,7 @@ export function setupAtmosphere(scene: Scene, quality: ShadowSettings = DEFAULT_
   scene.add(sun, sun.target, hemi);
   return {
     sun,
+    clouds: cloudBillboards,
     update: (camera: { position: { x: number; y: number; z: number } }) => {
       cloudBillboards.position.set(camera.position.x, camera.position.y * 0.15, camera.position.z);
     },

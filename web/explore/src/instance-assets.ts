@@ -152,9 +152,12 @@ export class InstanceAssets {
   ) {
     const result = new InstanceAssets();
     const ids = [...new Set(placements.map((p) => p.asset))];
-    if (detailMaps) await prepareDetailMapsForAssets(ids);
-      for (const id of ids) {
-        const gltf = await loadAssetGLB(id, renderer);
+    const detail = detailMaps ? prepareDetailMapsForAssets(ids) : undefined;
+    const loads = ids.map((id) => loadAssetGLB(id, renderer));
+    if (detail) await detail;
+      for (let index = 0; index < ids.length; index++) {
+        const id = ids[index];
+        const gltf = await loads[index];
         gltf.scene.updateMatrixWorld(true);
         const levels = new Map<number, Mesh<BufferGeometry, Material | Material[]>[]>();
         gltf.scene.traverse((node) => {

@@ -1,20 +1,37 @@
 import { DataTexture, FloatType, LinearFilter, RGBAFormat, Vector2, type Node } from "three/webgpu";
 import { texture, uniform } from "three/tsl";
-import { waterSample, type WaterRegion } from "./hydrology.ts";
+import { waterRowSampler, type WaterRegion } from "./hydrology.ts";
 import type { Slice } from "./slice.ts";
 import type { TerrainStream } from "./terrain-stream.ts";
 
-export async function surfaceData(region: WaterRegion, slice: Slice, terrain: TerrainStream) {
+export async function surfaceData(region: WaterRegion, slice: Slice, terrain: TerrainStream, preload?: Promise<void>) {
   const b = region.bounds;
-  await terrain.preloadHeights(b);
+  const heightsReady = preload ?? terrain.preloadHeights(b);
+  heightsReady.catch(() => {});
   const width = Math.ceil((b.maxX - b.minX) / 4) + 1, height = Math.ceil((b.maxZ - b.minZ) / 4) + 1;
   const data = new Float32Array(width * height * 4);
-  for (let j = 0; j < height; j++) for (let i = 0; i < width; i++) {
-    const x = b.minX + i / (width - 1) * (b.maxX - b.minX), z = b.minZ + j / (height - 1) * (b.maxZ - b.minZ);
-    const water = waterSample(region, x, z), at = 4 * (j * width + i);
-    const ground = terrain.fullHeightAt(x, z);
-    if (ground === undefined) throw new Error("Oberflächendaten: Höhenkachel fehlt");
-    data.set([ground, water.height, Math.min(water.distance, 10000), Math.min(water.lakeDistance, 10000)], at);
+  const waterData = new Float64Array(width * height * 3);
+  const sampler = waterRowSampler(region);
+  for (let j = 0; j < height; j++) {
+    const z = b.minZ + j / (height - 1) * (b.maxZ - b.minZ);
+    const sampleRow = sampler.row(z);
+    for (let i = 0; i < width; i++) {
+      const x = b.minX + i / (width - 1) * (b.maxX - b.minX);
+      const water = sampleRow(x), at = 3 * (j * width + i);
+      waterData[at] = water.height;
+      waterData[at + 1] = water.distance;
+      waterData[at + 2] = water.lakeDistance;
+    }
+  }
+  await heightsReady;
+  for (let j = 0; j < height; j++) {
+    const z = b.minZ + j / (height - 1) * (b.maxZ - b.minZ);
+    for (let i = 0; i < width; i++) {
+      const x = b.minX + i / (width - 1) * (b.maxX - b.minX), at = j * width + i;
+      const ground = terrain.fullHeightAt(x, z);
+      if (ground === undefined) throw new Error("Oberflächendaten: Höhenkachel fehlt");
+      data.set([ground, waterData[3 * at], Math.min(waterData[3 * at + 1], 10000), Math.min(waterData[3 * at + 2], 10000)], 4 * at);
+    }
   }
   const map = new DataTexture(data, width, height, RGBAFormat, FloatType);
   map.minFilter = map.magFilter = LinearFilter;

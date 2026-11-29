@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { pathMask, placementWaterAt, polygonDistance, segmentSample, selectWater, waterSample, type Hydrology } from "../src/hydrology.ts";
+import { pathMask, placementWaterAt, polygonDistance, segmentSample, selectWater, waterSample, waterSampler, waterRowSampler, type Hydrology } from "../src/hydrology.ts";
 import { surfaceData } from "../src/surface-data.ts";
+import type { Slice } from "../src/slice.ts";
 import { buildWaterGeometry } from "../src/water-geometry.ts";
 
 const bounds = { minX: 0, minZ: 0, maxX: 8, maxZ: 8 };
@@ -40,6 +42,61 @@ test("placement water broadphase preserves exact segment interpolation and conca
   const segments = hydrology.rivers.flatMap(r => r.polyline.slice(1).map((b, i) => ({ a: r.polyline[i], b })));
   for (let x = -30; x < 50; x += 1.3) for (let z = -20; z < 40; z += 1.7) assert.equal(sample(x, z), waterSample({ lakes: hydrology.lakes, segments }, x, z).height);
   assert.equal(placementWaterAt({ lakes: [], rivers: [] })(0, 0), 0);
+});
+
+test("bounding-box water sampling exactly matches brute force across lakes and rivers", () => {
+  const hydrologyRegion = {
+    lakes: [
+      { name: "A", water_y: 10, outline: [[0, 0], [18, 0], [18, 12], [8, 5], [0, 12]] as [number, number][] },
+      { name: "B", water_y: 22, outline: [[35, -10], [52, -8], [50, 8], [38, 4]] as [number, number][] },
+    ],
+    segments: [
+      { a: [-20, 4, 15, 3], b: [4, 4, 14, 9] },
+      { a: [4, 4, 14, 9], b: [42, -4, 12, 5] },
+      { a: [60, 20, 9, 12], b: [70, 25, 8, 4] },
+    ],
+  };
+  const bounded = waterSampler(hydrologyRegion);
+  for (let x = -30; x <= 80; x += 1.37) for (let z = -25; z <= 35; z += 1.61) {
+    assert.deepEqual(bounded(x, z), waterSample(hydrologyRegion, x, z), `${x},${z}`);
+  }
+});
+
+test("row water sampling exactly matches brute force on a dense synthetic grid", () => {
+  const hydrologyRegion = {
+    lakes: [
+      { name: "A", water_y: 10, outline: [[0, 0], [18, 0], [18, 12], [8, 5], [0, 12]] as [number, number][] },
+      { name: "B", water_y: 22, outline: [[35, -10], [52, -8], [50, 8], [38, 4]] as [number, number][] },
+    ],
+    segments: [
+      { a: [-20, 4, 15, 3], b: [4, 4, 14, 9] },
+      { a: [4, 4, 14, 9], b: [42, -4, 12, 5] },
+      { a: [4, 4, 14, 9], b: [18, 20, 11, 5] },
+      { a: [60, 20, 9, 12], b: [70, 25, 8, 4] },
+    ],
+  };
+  const sampler = waterRowSampler(hydrologyRegion);
+  for (let z = -25; z <= 35; z += 0.83) {
+    const row = sampler.row(z);
+    for (let x = -30; x <= 80; x += 0.79) assert.deepStrictEqual(row(x), waterSample(hydrologyRegion, x, z), `${x},${z}`);
+  }
+});
+
+test("row water sampling exactly matches brute force on the production surface grid", () => {
+  const hydrology = JSON.parse(readFileSync(new URL("../../../world/hydrology.json", import.meta.url), "utf8")) as Hydrology;
+  const slice = JSON.parse(readFileSync(new URL("../../../world/slice.json", import.meta.url), "utf8")) as Slice;
+  const production = selectWater(hydrology, slice.bounds);
+  const b = production.bounds;
+  const width = Math.ceil((b.maxX - b.minX) / 4) + 1, height = Math.ceil((b.maxZ - b.minZ) / 4) + 1;
+  const sampler = waterRowSampler(production);
+  for (let j = 0; j < height; j++) {
+    const z = b.minZ + j / (height - 1) * (b.maxZ - b.minZ);
+    const row = sampler.row(z);
+    for (let i = 0; i < width; i++) {
+      const x = b.minX + i / (width - 1) * (b.maxX - b.minX);
+      assert.deepStrictEqual(row(x), waterSample(production, x, z), `${x},${z}`);
+    }
+  }
 });
 
 test("paths have a full-width centre and soft edges, and omitted/empty paths paint nothing", () => {

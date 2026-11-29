@@ -2,6 +2,18 @@
 
 Diese Datei reicht, damit eine neue Session nahtlos weitermacht. Nach jedem Arbeitspaket aktualisieren.
 
+## Ladezeit-Paket (29.11.2026, Branch `team/loadperf` → `main`) — BITTE LESEN
+
+Start bis sichtbare Welt war ~87 s (`__vr.ready` ~110 s). Jetzt: **kalt ~53 s / ready ~57 s, warm (Chrome-Shadercache gefüllt) ~21 s / ready ~24 s.** Messung: `node tools/qa/loadtime.mjs [--runs 1] [--userdir <profil>]` (eigener Vite auf :5197, Stage-Zeiten in `__vr.stats().load`). Warm-Messung braucht zwei getrennte Prozesse mit demselben `--userdir`.
+
+- **Pipeline-Sharing (`src/pipeline-sharing.ts`)**: three r186 legte für jedes InstancedMesh einen Uniform-Buffer `NodeBuffer_<nodeId>` an → 488 Pipelines/472 Vertexshader, jede Ladung neuer WGSL-Text, Dawn-Diskcache wirkungslos. Jetzt Instanzmatrizen per Vertex-Attribut (152 Pipelines/59 VS), Platzhalter-Matrizen (Gras-Slots, Landmark-Effekte, 1-Matrix-Puffer + positionNode) behalten den Uniform-Pfad mit festem Namen. **Neue InstancedMeshes mit 1-Matrix-Platzhalter, die mehr Instanzen zeichnen, funktionieren weiter; ein Attributpfad-Mesh mit zu kleinem `instanceMatrix` ergibt WebGPU-Validierungsfehler → komplett schwarzes Bild.** Bei schwarzen Captures zuerst die Konsole auf `GPUValidationError` prüfen.
+- **Deterministischer Shadertext ist jetzt Ladezeit-relevant**: keine node-id-/zufallsabhängigen Namen oder Konstanten in TSL einbauen, sonst entfällt der Chrome-Shadercache (warm 21 s → kalt 53 s).
+- Parallele GLB-Ladung mit einem geteilten KTX2Loader (`asset-gltf.ts`), farveg/Gras/Assets starten früh parallel (`main.ts`).
+- `surfaceData` 4,4 s → 0,35 s: exakter zeilenweiser `waterRowSampler` (`hydrology.ts`, Test vergleicht alle ~235k Produktionssamples bitgenau mit `waterSample`).
+- Serielle Kompilier-Queue (`warmQueue` in `scene-warmup.ts`): Himmel, Wasser, Landmarken, Assets, Farveg, Gras werden kompiliert, sobald sie existieren, parallel zum Laden; der finale `warmScene` bleibt.
+- Rest-Kosten kalt: GPU-Shaderkompilierung (Himmel-Hintergrund ~10 s wegen 28 `mx_noise_float`-Aufrufen, Wasser, ~50 Asset-Fragmentshader à ~250 ms). Warm: three-TSL-Nodebau auf dem Main-Thread (~10 s finaler Warmup).
+- Bench `loadperf-bench4` (high): ground 59.86 / 1 %-Low 52.91, flight 59.94 / 59.39 — Budget eingehalten. G1-Capture pixelgleich zu main (0,2 % Pixel >16, nur Farveg-LOD-Timing).
+
 ## Aktuell
 
 - Zweig: `main` (synchron mit `grafik/next-level`) — UTF-8-Gate-Fix, CI (`gate.yml` inkl. `web/explore`), Start-Skript (`VR_GATE_CACHE_MS=30000`), `high`-Gras-Sichtweite `>= 90 m`, Alt-Asset-/2K-Cleanup, Phase-4-Vegetation/Monument & Phase-5-Klippen/Himmelsschiffe vollständig umgesetzt und verifiziert.

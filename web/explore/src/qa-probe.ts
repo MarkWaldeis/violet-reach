@@ -42,6 +42,7 @@ export interface VRStats {
   grass: Record<string, number> | null;
   reflection: { passes: number; triangles: number; drawCalls: number };
   frozen: boolean;
+  load?: Record<string, number>;
 }
 export interface VRProbe {
   readonly ready: boolean;

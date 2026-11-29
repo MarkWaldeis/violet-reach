@@ -369,10 +369,12 @@ export class FarVegetation {
     const byVariant = new Map<FarvegVariant, FarvegInstanceData[]>();
       for (const variant of FARVEG_VARIANTS) byVariant.set(variant, []);
       for (const instance of payload.instances) byVariant.get(instance.variant)!.push(instance);
-      for (const variant of FARVEG_VARIANTS) {
+      const activeVariants = FARVEG_VARIANTS.filter((variant) => byVariant.get(variant)!.length > 0);
+      const loads = activeVariants.map((variant) => loadAssetGLB(variant, renderer));
+      for (let variantIndex = 0; variantIndex < activeVariants.length; variantIndex++) {
+        const variant = activeVariants[variantIndex];
         const sourceInstances = byVariant.get(variant)!;
-        if (!sourceInstances.length) continue;
-        const gltf = await loadAssetGLB(variant, renderer);
+        const gltf = await loads[variantIndex];
         gltf.scene.updateMatrixWorld(true);
         const targetLod = 3;
         const lodNodes: Mesh<BufferGeometry, Material | Material[]>[] = [];

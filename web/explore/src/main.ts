@@ -13,7 +13,7 @@ import { surfaceData } from "./surface-data.ts";
 import { waitForWaterTextures, waterSurface } from "./water.ts";
 import { bakeTerrainContacts } from "./terrain-contacts.ts";
 import { HorizontalMirrorFrustum } from "./planar-mirror.ts";
-import { warmScene } from "./scene-warmup.ts";
+import { warmQueue, warmScene } from "./scene-warmup.ts";
 import { parseQAParams, qaFlag } from "./qa-params.ts";
 import { FLY_CLEARANCE } from "./navigation.ts";
 import { adapterInfo, FrameHistory, FrameStability, STABLE_FRAMES, trackTextures, type FrameRecord, type VRProbe } from "./qa-probe.ts";
@@ -22,6 +22,7 @@ import { GrassMacroSampler } from "./grass-macro.ts";
 import { GRASS_QUALITY, GrassSystem, grassSectorSlotUpperBound } from "./grass-system.ts";
 import { FarVegetation, parseFarvegPayload, resolveFarvegOptions } from "./far-vegetation.ts";
 import { createLandmarkEffects, hasLandmarkEffects, validateSliceEffects } from "./landmark-effects.ts";
+import { shareInstancedPipelines } from "./pipeline-sharing.ts";
 
 const stage = document.querySelector<HTMLElement>("#stage")!;
 const status = document.querySelector<HTMLElement>("#status")!;
@@ -42,6 +43,11 @@ const controls = new Set([
   "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "ShiftLeft", "ShiftRight",
 ]);
 
+const loadStart = performance.now();
+const loadStages: Record<string, number> = {};
+let loadMark = loadStart;
+const mark = (name: string) => { const now = performance.now(); loadStages[name] = Math.round(now - loadMark); loadMark = now; };
+
 async function main() {
   const qa = parseQAParams(params);
   const { quality } = qa;
@@ -53,6 +59,9 @@ async function main() {
   });
   const textures = trackTextures(renderer.info);
   await renderer.init();
+  shareInstancedPipelines(renderer);
+  mark("rendererInit");
+
   const backend = renderer.coordinateSystem === WebGPUCoordinateSystem ? "WebGPU" : "WebGL2";
   const adapter = backend === "WebGPU" ? await adapterInfo(renderer.backend).catch(() => null) : null;
   const tone = resolveToneMapping(params);
@@ -71,6 +80,7 @@ async function main() {
   const scene = new Scene();
   const atmosphere = setupAtmosphere(scene, quality);
   const camera = new PerspectiveCamera(qa.fov, 1, 0.25, 10000);
+  const compileQueue = warmQueue(renderer, scene, camera, (name, ms) => { loadStages[`compile:${name}`] = ms; });
   let slice: Slice | undefined;
   if (!params.has("demo") && !params.has("terrain")) {
     const response = await fetch(new URL("./slice.json", location.href));
@@ -83,9 +93,12 @@ async function main() {
   document.querySelector("#phase")!.textContent = slice ? "PHASE 2 · SPIEGELSEE-AUSSCHNITT" : params.has("terrain") ? "GELÄNDEVORSCHAU" : "DEMO · TESTLANDSCHAFT";
   status.textContent = "Boden- und Wassertexturen werden geladen …";
   await Promise.all([waitForGroundTextures(), waitForWaterTextures()]);
+  mark("textures");
+  compileQueue.add(atmosphere.clouds, "sky");
   const groundMaterial = terrainMaterial();
   const reflTerrainMaterial = terrainReflectionMaterial();
   const terrain = await TerrainStream.open(new URL(manifest, location.href), groundMaterial);
+  mark("terrainOpen");
   scene.add(terrain.group);
   const reflectionStats = { passes: 0, triangles: 0, drawCalls: 0 };
   let reflectionSample: { triangles: number; drawCalls: number } | null = null;
@@ -103,20 +116,40 @@ async function main() {
     }
   };
   let reflectionPlaneY: number | undefined;
+  let assetsPromise: ReturnType<typeof sliceAssets> | undefined;
+  let farvegPayloadPromise: Promise<unknown> | undefined;
+  let grassSamplerPromise: ReturnType<typeof GrassMacroSampler.load> | undefined;
   if (slice) {
     status.textContent = "Ausschnitt und freigegebene Objekte werden geladen …";
     terrain.manifest.spawn = slice.spawn[params.has("walk") ? "walk" : "fly"];
+    const hydrologyPromise = readJSON<Hydrology>("./hydrology.json");
+    hydrologyPromise.catch(() => {});
+    const placementsPromise = readJSON<{ placements: Array<{ asset: string; x?: number; z?: number; yaw?: number; scale?: number }> }>("./placements.json");
+    placementsPromise.catch(() => {});
     await terrain.preloadSlice(slice.bounds);
-    const [hydrology, placementDocument] = await Promise.all([
-      readJSON<Hydrology>("./hydrology.json"),
-      readJSON<{ placements: Array<{ asset: string; x?: number; z?: number; yaw?: number; scale?: number }> }>("./placements.json"),
-    ]);
+    const [hydrology, placementDocument] = await Promise.all([hydrologyPromise, placementsPromise]);
+    mark("sliceData");
     const region = selectWater(hydrology, slice.bounds);
+    const surfaceHeightsPromise = terrain.preloadHeights(region.bounds, 16);
+    surfaceHeightsPromise.catch(() => {});
+    assetsPromise = !params.has("noassets") ? sliceAssets(slice, terrain, params, quality.assetDistanceScale, renderer) : undefined;
+    assetsPromise?.catch(() => {});
+    farvegPayloadPromise = !params.has("nofarveg") ? readJSON<unknown>("./farveg/farveg.json") : undefined;
+    farvegPayloadPromise?.catch(() => {});
+    grassSamplerPromise = !params.has("nograss") ? GrassMacroSampler.load(new URL("./ground/", location.href).href) : undefined;
+    grassSamplerPromise?.catch(() => {});
     reflectionPlaneY = (region.lakes[0]?.water_y ?? 180) + 0.03;
     status.textContent = "Gewässer und Ufermaterialien werden geladen …";
-    const surface = await surfaceData(region, slice, terrain);
+    const surface = await surfaceData(region, slice, terrain, surfaceHeightsPromise);
+    mark("surfaceData");
     groundMaterial.copy(terrainMaterial(surface, bakeTerrainContacts(placementDocument.placements, slice.bounds)));
-    if (!params.has("nowater")) scene.add(await waterSurface(region, surface, observeReflectionPass, !qaFlag(params.get("noreflection"))));
+    mark("terrainMaterial");
+    if (!params.has("nowater")) {
+      const water = await waterSurface(region, surface, observeReflectionPass, !qaFlag(params.get("noreflection")));
+      scene.add(water);
+      compileQueue.add(water, "water");
+    }
+    mark("water");
   }
   const landmarkEffects = slice && effectConfig && hasLandmarkEffects(effectConfig)
     ? createLandmarkEffects(effectConfig, {
@@ -125,24 +158,35 @@ async function main() {
       heightAt: (x, z) => terrain.fullHeightAt(x, z),
     })
     : undefined;
-  if (landmarkEffects) scene.add(landmarkEffects.group);
-  const assets = slice && !params.has("noassets") ? await sliceAssets(slice, terrain, params, quality.assetDistanceScale, renderer) : undefined;
-  if (assets) scene.add(assets.group);
+  if (landmarkEffects) {
+    scene.add(landmarkEffects.group);
+    compileQueue.add(landmarkEffects.group, "landmarks");
+  }
+  const assets = assetsPromise ? await assetsPromise : undefined;
+  if (assets) {
+    scene.add(assets.group);
+    compileQueue.add(assets.group, "assets");
+  }
+  mark("assets");
   let farveg: FarVegetation | undefined;
   if (slice && !params.has("nofarveg")) {
     status.textContent = "Fernvegetation wird geladen …";
-    const payload = parseFarvegPayload(await readJSON<unknown>("./farveg/farveg.json"));
+    const payload = parseFarvegPayload(await farvegPayloadPromise!);
     farveg = await FarVegetation.load(payload, resolveFarvegOptions(quality.assetDistanceScale), renderer);
     if (!params.has("nofarvegocclusion")) farveg.setHeightSampler((x, z) => terrain.heightAt(x, z));
     scene.add(farveg.group);
+    compileQueue.add(farveg.group, "farveg");
+    mark("farveg");
   }
   let grass: GrassSystem | undefined;
   if (slice && !params.has("nograss")) {
     status.textContent = "Gras-Makrokarten werden geladen …";
-    const sampler = await GrassMacroSampler.load(new URL("./ground/", location.href).href);
+    const sampler = await grassSamplerPromise!;
     const gq = GRASS_QUALITY[quality.name] ?? GRASS_QUALITY.high;
     grass = new GrassSystem(sampler, (x, z) => terrain.fullHeightAt(x, z) ?? terrain.heightAt(x, z), { ...gq, preallocateSlots: grassSectorSlotUpperBound(gq.viewDistance) }, (minX, minZ, maxX, maxZ) => terrain.maxHeightInRect(minX, minZ, maxX, maxZ));
     scene.add(grass.group);
+    compileQueue.add(grass.group, "grass");
+    mark("grass");
   }
   const mirrorFrustum = reflectionPlaneY !== undefined && !params.has("nowater") && !qaFlag(params.get("noreflection")) ? new HorizontalMirrorFrustum() : undefined;
   const nav = new Navigation(camera, terrain.manifest, (x, z) => terrain.heightAt(x, z));
@@ -234,7 +278,9 @@ async function main() {
   status.textContent = "Materialien werden vorbereitet …";
   terrain.update(position.x, position.z, performance.now());
   const post = createPostProcessing(renderer, scene, camera, quality, params);
+  mark("post");
   await waitForCloudAtlas();
+  mark("cloudAtlas");
   const warmPos = camera.position.clone();
   const warmQuat = camera.quaternion.clone();
   camera.position.set(500, 260, 1500);
@@ -242,11 +288,14 @@ async function main() {
   camera.updateMatrixWorld(true);
   atmosphere.update(camera);
   const advanceFrame = () => (renderer as unknown as { _nodes?: { nodeFrame?: { update?: () => void } } })._nodes?.nodeFrame?.update?.();
+  await compileQueue.idle();
+  mark("compileQueue");
   await warmScene(renderer, scene, camera, () => {
     post.render();
     advanceFrame();
     post.render();
   });
+  mark("warmup");
   camera.position.copy(warmPos);
   camera.quaternion.copy(warmQuat);
   camera.updateMatrixWorld(true);
@@ -279,7 +328,7 @@ async function main() {
         camera: { x: p.x, y: p.y, z: p.z, yaw: nav.yaw, pitch: nav.pitch, agl: ground === undefined ? null : p.y - ground, fov: camera.fov, mode: nav.mode },
         terrain: terrainStatus(), assets: assets ? { ...assets.stats } : null, grass: grass ? { ...grass.stats } : null,
         farveg: farveg ? { ...farveg.stats } : null,
-        reflection: { ...reflectionStats }, frozen: worldTimeFrozen(),
+        reflection: { ...reflectionStats }, frozen: worldTimeFrozen(), load: { ...loadStages },
       };
     },
     setCamera(x, y, z, yaw, pitch, options = {}) {
@@ -315,6 +364,7 @@ async function main() {
       if (ready) {
         status.hidden = true;
         reset.disabled = toggle.disabled = false;
+        loadStages.visibleTotal = Math.round(performance.now() - loadStart);
       } else if (terrain.failedAt(position.x, position.z)) {
         failed = true;
         status.textContent = "Startkachel fehlt. Prüfe die Höhenkartendateien und lade neu.";
