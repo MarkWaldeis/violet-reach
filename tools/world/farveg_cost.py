@@ -122,7 +122,7 @@ def farveg_cost(instances: list[dict], cam: np.ndarray, yaw: float, pitch: float
     tris = 0
     for i in np.flatnonzero(ok):
         bark, leaf = TREE_LOD_TRIS[variants[i]][3]
-        tris += leaf + (bark if dist[i] <= trunk_distance else 0)
+        tris += leaf + (bark if dist[i] <= trunk_distance and scale[i] >= 0.75 else 0)
     return int(ok.sum()), int(tris)
 
 
@@ -167,7 +167,7 @@ def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--farveg", type=Path, default=ROOT / "web/explore/public/farveg/farveg.json")
     ap.add_argument("--groves", type=Path, default=None, help="optional slice grove-fill payload")
-    ap.add_argument("--priority-cut", type=float, default=0.0)
+    ap.add_argument("--priority-cut", type=float, default=0.2)
     args = ap.parse_args(argv)
     env = fv.build_environment()
     slice_doc = json.loads((fv.WORLD_DIR / "slice.json").read_text(encoding="utf-8"))

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { readFileSync } from "node:fs";
 import { Color, DoubleSide, FrontSide, MeshStandardMaterial } from "three/webgpu";
-import { TerrainHorizon, cloneFarCanopyMaterial, farvegPriorityVisible, farvegShapeScale, parseFarvegPayload, resolveFarvegOptions } from "../src/far-vegetation.ts";
+import { FARVEG_UNDERSTORY_SCALE, TerrainHorizon, cloneFarCanopyMaterial, farvegPriorityVisible, farvegShapeScale, parseFarvegPayload, resolveFarvegOptions } from "../src/far-vegetation.ts";
 
 const validInstance = {
   x: 10.5, y: 200.25, z: -30.5, variant: "tree_oak_a", scale: 1.1, yaw: 0.25, priority: 0.8, embed: 1.2,
@@ -31,7 +32,7 @@ test("far vegetation quality distances and validation are conservative", () => {
   assert.deepEqual(resolveFarvegOptions(1), {
     maxDistance: 3800,
     trunkDistance: 1400,
-    distantPriorityCut: 0,
+    distantPriorityCut: 0.2,
     cellSize: 256,
     tintVariation: 0.08,
     canopyBrightness: 0.72,
@@ -116,4 +117,16 @@ test("terrain horizon occludes only crowns certainly behind a ridge and never wi
   while (!unknown.step(() => undefined, 64)) { /* march */ }
   assert.equal(unknown.occluded(2000, 0, 0), false);
   assert.throws(() => new TerrainHorizon({ maxDistance: 5, nearStep: 12 }), /horizon/);
+});
+
+test("shipped far vegetation separates canopy and grove-edge understory by scale", () => {
+  const payload = parseFarvegPayload(JSON.parse(readFileSync(new URL("../public/farveg/farveg.json", import.meta.url), "utf8")));
+  const understory = payload.instances.filter((p) => p.scale < FARVEG_UNDERSTORY_SCALE);
+  const canopy = payload.instances.filter((p) => p.scale >= FARVEG_UNDERSTORY_SCALE);
+  assert.ok(canopy.every((p) => p.scale >= 0.95), "canopy crowns keep their full-size scale ranges");
+  assert.ok(understory.every((p) => p.scale <= 0.62 + 1e-6 && (p.variant === "tree_oak_a" || p.variant === "tree_beech_a")));
+  assert.ok(understory.every((p) => p.priority < 0.2), "understory fades first under the distant priority cut");
+  assert.ok(canopy.length > 15000 && canopy.length < 25000, `canopy ${canopy.length}`);
+  assert.ok(understory.length > 4000 && understory.length < 12000, `understory ${understory.length}`);
+  assert.ok(payload.instance_count <= 32000);
 });

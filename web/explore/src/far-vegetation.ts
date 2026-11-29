@@ -13,6 +13,8 @@ export const FARVEG_FORMAT = "violet-reach-farveg-json";
 export const FARVEG_VERSION = 1;
 export const FARVEG_VARIANTS = ["tree_oak_a", "tree_beech_a", "tree_willow_a", "tree_ancient_a"] as const;
 export type FarvegVariant = typeof FARVEG_VARIANTS[number];
+/** Instances below this scale are grove-edge understory crowns (canopy trees start at 0.95). */
+export const FARVEG_UNDERSTORY_SCALE = 0.75;
 
 export interface FarvegInstanceData {
   x: number;
@@ -137,7 +139,9 @@ export function resolveFarvegOptions(assetDistanceScale = 1, options: FarvegOpti
   if (!Number.isFinite(assetDistanceScale) || assetDistanceScale <= 0) throw new Error("Invalid far vegetation distance settings");
   const maxDistance = options.maxDistance ?? 3800 * assetDistanceScale;
   const trunkDistance = options.trunkDistance ?? Math.min(1400, maxDistance * 0.75);
-  const distantPriorityCut = options.distantPriorityCut ?? 0;
+  // Understory crowns carry priorities 0.02-0.17 and fade out between ~2.3 and 3.5 km; only ~1.5 %
+  // of canopy crowns (priority < 0.2) are thinned in the last few hundred metres.
+  const distantPriorityCut = options.distantPriorityCut ?? 0.2;
   const cellSize = options.cellSize ?? 256;
   const tintVariation = options.tintVariation ?? 0.08;
   const canopyBrightness = options.canopyBrightness ?? 0.72;
@@ -283,12 +287,15 @@ interface FarvegPart {
 }
 
 interface VariantBatch {
-  id: FarvegVariant;
+  id: string;
   parts: FarvegPart[];
   instances: RuntimeInstance[];
   chunks: Chunk<RuntimeInstance>[];
   size: number;
   signature?: number;
+  /** last refresh time (ms); batches are refreshed round-robin, one per frame */
+  updated: number;
+  stats?: { visible: number; triangles: number; drawCalls: number; visibleChunks: number; occluded: number };
 }
 
 function meshTriangles(geometry: BufferGeometry): number {
@@ -313,7 +320,6 @@ export class FarVegetation {
   #projection = new Matrix4();
   #matrix = new Matrix4();
   #white = new Color(1, 1, 1);
-  #updated = -Infinity;
   #options: ResolvedFarvegOptions;
   #horizon: TerrainHorizon | undefined;
   #heightAt: HeightSampler | undefined;
@@ -384,58 +390,69 @@ export class FarVegetation {
         for (const node of lodNodes) bounds.expandByObject(node);
         const size = bounds.getSize(new Vector3()).length();
         const localSphere = bounds.getBoundingSphere(new Sphere());
-        const instances: RuntimeInstance[] = sourceInstances.map((p, order) => {
-          const rotation = new Quaternion().setFromAxisAngle(Y_AXIS, p.yaw);
-          const shapeScale = farvegShapeScale(p.x, p.z);
-          const matrix = new Matrix4().compose(
-            new Vector3(p.x, p.y, p.z),
-            rotation,
-            new Vector3(p.scale * shapeScale[0], p.scale * shapeScale[1], p.scale * shapeScale[2]),
-          );
-          const sphere = localSphere.clone().applyMatrix4(matrix);
-          return {
-            ...p,
-            order,
-            matrix,
-            sphere: { centre: sphere.center, radius: sphere.radius },
-            tint: new Color(...instanceTint(p.x, p.z, options.tintVariation)).multiplyScalar(options.canopyBrightness),
-          };
-        });
-
-        const parts: FarvegPart[] = [];
+        // Grove-edge understory (scale < FARVEG_UNDERSTORY_SCALE) gets its own batches: no bark part,
+        // and the round-robin refresh splits the two dominant oak/beech instance sets in half.
         const farMaterials = new Map<Material, Material>();
-        for (const source of lodNodes) {
-          const materials = Array.isArray(source.material) ? source.material : [source.material];
-          const groups = Array.isArray(source.material)
-            ? source.geometry.groups
-            : [{ start: 0, count: source.geometry.index?.count ?? source.geometry.attributes.position.count, materialIndex: 0 }];
-          for (const group of groups) {
-            const geometry = source.geometry.clone();
-            geometry.clearGroups();
-            geometry.setDrawRange(group.start, group.count);
-            const sourceMaterial = materials[group.materialIndex ?? 0];
-            if (!sourceMaterial) continue;
-            const bark = isBarkMaterial(sourceMaterial);
-            let material = sourceMaterial;
-            if (!bark) {
-              material = farMaterials.get(sourceMaterial) ?? cloneFarCanopyMaterial(sourceMaterial, options.canopyEmissionScale);
-              farMaterials.set(sourceMaterial, material);
+        const groups: Array<[boolean, FarvegInstanceData[]]> = [
+          [false, sourceInstances.filter((p) => p.scale >= FARVEG_UNDERSTORY_SCALE)],
+          [true, sourceInstances.filter((p) => p.scale < FARVEG_UNDERSTORY_SCALE)],
+        ];
+        for (const [understory, group] of groups) {
+          if (!group.length) continue;
+          const instances: RuntimeInstance[] = group.map((p, order) => {
+            const rotation = new Quaternion().setFromAxisAngle(Y_AXIS, p.yaw);
+            const shapeScale = farvegShapeScale(p.x, p.z);
+            const matrix = new Matrix4().compose(
+              new Vector3(p.x, p.y, p.z),
+              rotation,
+              new Vector3(p.scale * shapeScale[0], p.scale * shapeScale[1], p.scale * shapeScale[2]),
+            );
+            const sphere = localSphere.clone().applyMatrix4(matrix);
+            return {
+              ...p,
+              order,
+              matrix,
+              sphere: { centre: sphere.center, radius: sphere.radius },
+              tint: new Color(...instanceTint(p.x, p.z, options.tintVariation)).multiplyScalar(options.canopyBrightness),
+            };
+          });
+
+          const parts: FarvegPart[] = [];
+          for (const source of lodNodes) {
+            const materials = Array.isArray(source.material) ? source.material : [source.material];
+            const groups = Array.isArray(source.material)
+              ? source.geometry.groups
+              : [{ start: 0, count: source.geometry.index?.count ?? source.geometry.attributes.position.count, materialIndex: 0 }];
+            for (const group of groups) {
+              const geometry = source.geometry.clone();
+              geometry.clearGroups();
+              geometry.setDrawRange(group.start, group.count);
+              const sourceMaterial = materials[group.materialIndex ?? 0];
+              if (!sourceMaterial) continue;
+              const bark = isBarkMaterial(sourceMaterial);
+              // Understory crowns are sunk to their crown base; their trunks are never visible.
+              if (bark && understory) continue;
+              let material = sourceMaterial;
+              if (!bark) {
+                material = farMaterials.get(sourceMaterial) ?? cloneFarCanopyMaterial(sourceMaterial, options.canopyEmissionScale);
+                farMaterials.set(sourceMaterial, material);
+              }
+              const mesh = new InstancedMesh(geometry, material, instances.length);
+              mesh.name = `${variant}_far${understory ? "_understory" : ""}_LOD${bestLod}${bark ? "_bark" : "_canopy"}`;
+              mesh.count = 0;
+              mesh.setColorAt(0, new Color(1, 1, 1));
+              mesh.frustumCulled = false;
+              mesh.castShadow = false;
+              mesh.receiveShadow = false;
+              result.group.add(mesh);
+              parts.push({ mesh, local: source.matrixWorld.clone(), triangles: meshTriangles(geometry), bark });
             }
-            const mesh = new InstancedMesh(geometry, material, instances.length);
-            mesh.name = `${variant}_far_LOD${bestLod}${bark ? "_bark" : "_canopy"}`;
-            mesh.count = 0;
-            mesh.setColorAt(0, new Color(1, 1, 1));
-            mesh.frustumCulled = false;
-            mesh.castShadow = false;
-            mesh.receiveShadow = false;
-            result.group.add(mesh);
-            parts.push({ mesh, local: source.matrixWorld.clone(), triangles: meshTriangles(geometry), bark });
           }
+          if (!parts.length) throw new Error(`${variant}: keine renderbaren LOD-Materialgruppen`);
+          const conservativeRadius = localSphere.center.length() + localSphere.radius;
+          const chunks = spatialChunks(instances, (p) => conservativeRadius * p.scale, options.cellSize);
+          result.#batches.push({ id: understory ? `${variant}_understory` : variant, parts, instances, chunks, size, updated: -Infinity });
         }
-        if (!parts.length) throw new Error(`${variant}: keine renderbaren LOD-Materialgruppen`);
-        const conservativeRadius = localSphere.center.length() + localSphere.radius;
-        const chunks = spatialChunks(instances, (p) => conservativeRadius * p.scale, options.cellSize);
-        result.#batches.push({ id: variant, parts, instances, chunks, size });
       }
     result.stats.instances = payload.instance_count;
     result.stats.chunks = result.#batches.reduce((sum, batch) => sum + batch.chunks.length, 0);
@@ -444,84 +461,94 @@ export class FarVegetation {
 
   update(camera: PerspectiveCamera, now: number) {
     this.#stepHorizon(camera.position, now);
-    if (now - this.#updated < 100 && !this.#horizonSwapped) return;
-    this.#horizonSwapped = false;
-    this.#updated = now;
+    if (this.#horizonSwapped) {
+      this.#horizonSwapped = false;
+      for (const batch of this.#batches) batch.updated = -Infinity;
+    }
+    // Staggered refresh: at most one variant batch per frame, each at most every 100 ms. With the
+    // dense grove payload a full pass over all batches cost several milliseconds in one frame.
+    let pick: VariantBatch | undefined;
+    for (const batch of this.#batches) {
+      if (now - batch.updated < 100) continue;
+      if (!pick || batch.updated < pick.updated) pick = batch;
+    }
+    if (!pick) return;
+    pick.updated = now;
     camera.updateMatrixWorld();
     const horizon = this.#horizon?.ready ? this.#horizon : undefined;
     // Stale-centre margin: the active horizon may lag the camera by up to ~6 m plus the in-flight rebuild.
     const occlusionMargin = horizon ? 0.004 + horizon.centre.distanceTo(camera.position) / 400 : 0;
-    let occludedInstances = 0;
     this.#projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     this.#frustum.setFromProjectionMatrix(this.#projection, camera.coordinateSystem);
     const planes = this.#frustum.planes.map((p) => ({ ...p.normal, constant: p.constant }));
-    const options = this.#options;
-    let visibleInstances = 0, triangles = 0, drawCalls = 0, visibleChunks = 0;
-    const variants: Record<string, { total: number; visible: number; triangles: number }> = {};
+    this.#updateBatch(pick, camera.position, planes, horizon, occlusionMargin);
 
+    let visibleInstances = 0, triangles = 0, drawCalls = 0, visibleChunks = 0, occludedInstances = 0;
+    const variants: Record<string, { total: number; visible: number; triangles: number }> = {};
     for (const batch of this.#batches) {
-      const written = batch.parts.map(() => 0);
-      let batchVisible = 0, batchTriangles = 0;
-      let signature = 0;
-      for (const chunk of batch.chunks) {
-        if (!chunkVisible(chunk, camera.position, planes, options.maxDistance * 1.05)) continue;
-        visibleChunks++;
-        for (const instance of chunk.items) {
-          const distance = Math.hypot(instance.x - camera.position.x, instance.y - camera.position.y, instance.z - camera.position.z);
-          if (distance > options.maxDistance) continue;
-          if (!farvegPriorityVisible(instance.priority, distance, options.maxDistance, options.distantPriorityCut)) continue;
-          if (!chunkVisible(instance.sphere, camera.position, planes, Infinity)) continue;
-          if (horizon && horizon.occluded(instance.x, instance.sphere.centre.y + instance.sphere.radius, instance.z, occlusionMargin)) {
-            occludedInstances++;
-            continue;
-          }
-          const barkVisible = distance <= options.trunkDistance;
-          signature = Math.imul(signature ^ (instance.order + 1), 16777619) ^ (barkVisible ? 0x9e3779b9 : 0);
-          batchVisible++;
-          for (let partIndex = 0; partIndex < batch.parts.length; partIndex++) {
-            const part = batch.parts[partIndex];
-            if (part.bark && distance > options.trunkDistance) continue;
-            const index = written[partIndex]++;
-            this.#matrix.multiplyMatrices(instance.matrix, part.local);
-            part.mesh.setMatrixAt(index, this.#matrix);
-            part.mesh.setColorAt(index, part.bark ? this.#white : instance.tint);
-          }
+      const b = batch.stats;
+      if (!b) continue;
+      visibleInstances += b.visible;
+      triangles += b.triangles;
+      drawCalls += b.drawCalls;
+      visibleChunks += b.visibleChunks;
+      occludedInstances += b.occluded;
+      variants[batch.id] = { total: batch.instances.length, visible: b.visible, triangles: b.triangles };
+    }
+    this.stats = { ...this.stats, visibleInstances, triangles, drawCalls, visibleChunks, variants, occludedInstances };
+  }
+
+  #updateBatch(batch: VariantBatch, position: Vector3, planes: Array<{ x: number; y: number; z: number; constant: number }>, horizon: TerrainHorizon | undefined, occlusionMargin: number) {
+    const options = this.#options;
+    const written = batch.parts.map(() => 0);
+    let batchVisible = 0, batchTriangles = 0, drawCalls = 0, visibleChunks = 0, occluded = 0;
+    let signature = 0;
+    for (const chunk of batch.chunks) {
+      if (!chunkVisible(chunk, position, planes, options.maxDistance * 1.05)) continue;
+      visibleChunks++;
+      for (const instance of chunk.items) {
+        const distance = Math.hypot(instance.x - position.x, instance.y - position.y, instance.z - position.z);
+        if (distance > options.maxDistance) continue;
+        if (!farvegPriorityVisible(instance.priority, distance, options.maxDistance, options.distantPriorityCut)) continue;
+        if (!chunkVisible(instance.sphere, position, planes, Infinity)) continue;
+        if (horizon && horizon.occluded(instance.x, instance.sphere.centre.y + instance.sphere.radius, instance.z, occlusionMargin)) {
+          occluded++;
+          continue;
+        }
+        const barkVisible = distance <= options.trunkDistance;
+        signature = Math.imul(signature ^ (instance.order + 1), 16777619) ^ (barkVisible ? 0x9e3779b9 : 0);
+        batchVisible++;
+        for (let partIndex = 0; partIndex < batch.parts.length; partIndex++) {
+          const part = batch.parts[partIndex];
+          if (part.bark && !barkVisible) continue;
+          const index = written[partIndex]++;
+          this.#matrix.multiplyMatrices(instance.matrix, part.local);
+          part.mesh.setMatrixAt(index, this.#matrix);
+          part.mesh.setColorAt(index, part.bark ? this.#white : instance.tint);
         }
       }
-      for (const count of written) signature = Math.imul(signature ^ (count + 1), 16777619);
-      const unchanged = batch.signature === signature;
-      batch.signature = signature;
-      batch.parts.forEach((part, partIndex) => {
-        const count = written[partIndex];
-        part.mesh.count = count;
-        part.mesh.visible = count > 0;
-        if (count) {
-          drawCalls++;
-          batchTriangles += part.triangles * count;
-          if (!unchanged) {
-            const matrix = part.mesh.instanceMatrix, tint = part.mesh.instanceColor!;
-            matrix.clearUpdateRanges();
-            matrix.addUpdateRange(0, count * matrix.itemSize);
-            matrix.needsUpdate = true;
-            tint.clearUpdateRanges();
-            tint.addUpdateRange(0, count * tint.itemSize);
-            tint.needsUpdate = true;
-          }
-        }
-      });
-      visibleInstances += batchVisible;
-      triangles += batchTriangles;
-      variants[batch.id] = { total: batch.instances.length, visible: batchVisible, triangles: batchTriangles };
     }
-
-    this.stats = {
-      ...this.stats,
-      visibleInstances,
-      triangles,
-      drawCalls,
-      visibleChunks,
-      variants,
-      occludedInstances,
-    };
+    for (const count of written) signature = Math.imul(signature ^ (count + 1), 16777619);
+    const unchanged = batch.signature === signature;
+    batch.signature = signature;
+    batch.parts.forEach((part, partIndex) => {
+      const count = written[partIndex];
+      part.mesh.count = count;
+      part.mesh.visible = count > 0;
+      if (count) {
+        drawCalls++;
+        batchTriangles += part.triangles * count;
+        if (!unchanged) {
+          const matrix = part.mesh.instanceMatrix, tint = part.mesh.instanceColor!;
+          matrix.clearUpdateRanges();
+          matrix.addUpdateRange(0, count * matrix.itemSize);
+          matrix.needsUpdate = true;
+          tint.clearUpdateRanges();
+          tint.addUpdateRange(0, count * tint.itemSize);
+          tint.needsUpdate = true;
+        }
+      }
+    });
+    batch.stats = { visible: batchVisible, triangles: batchTriangles, drawCalls, visibleChunks, occluded };
   }
 }

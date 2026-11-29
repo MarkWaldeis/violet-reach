@@ -101,8 +101,8 @@ class FarvegParams:
     candidate_jitter_fraction: float = 0.42
     density_scale: float = 1.0
     savanna_floor: float = 0.022
-    target_instances: int = 10000
-    max_instances: int = 10000
+    target_instances: int = 32000
+    max_instances: int = 32000
     hard_slope_deg: float = 31.0
     tree_line_start_m: float = 430.0
     tree_line_end_m: float = 650.0
@@ -116,15 +116,24 @@ class FarvegParams:
     embed_min_m: float = 1.0
     embed_max_m: float = 2.0
     gradient_step_m: float = 2.0
-    core_spacing_min_m: float = 16.0
-    core_spacing_max_m: float = 28.0
-    edge_spacing_min_m: float = 40.0
-    edge_spacing_max_m: float = 65.0
+    # Grove cores at 9-13 m (x0.6 grove tightening) close the ~11-15 m crowns into a continuous
+    # canopy; the former 16-28 m read as isolated broccoli crowns from flight height (review r4).
+    core_spacing_min_m: float = 9.0
+    core_spacing_max_m: float = 13.0
+    edge_spacing_min_m: float = 20.0
+    edge_spacing_max_m: float = 32.0
     savanna_spacing_m: float = 120.0
     grove_strength: float = 1.0
     grove_spacing_tight: float = 0.6
     grove_spacing_open: float = 1.4
     grove_bias: float = -0.259
+    # Grove-edge understory: small-scale oak/beech crowns sunk into the terrain read as bushes and
+    # saplings around and inside canopy groves from flight height.  0 disables the pass.
+    understory_density: float = 0.25
+    understory_reach_cells: int = 1
+    understory_spacing_m: float = 6.5
+    understory_scale: tuple[float, float] = (0.42, 0.62)
+    understory_embed_m: tuple[float, float] = (0.6, 1.2)
 
 
 @dataclass
@@ -463,6 +472,116 @@ def choose_variant_indices(
     return choice.astype(np.uint8), riparian.astype(np.float32)
 
 
+def hard_valid_points(env: FarvegEnvironment, params: FarvegParams, x: np.ndarray, z: np.ndarray):
+    """Hard exclusion mask (slope, water, slice, paths, monuments, treeline) for arbitrary points."""
+    hf = env.heightfield
+    terrain_y = sample_grid_bilinear(hf, x, z)
+    if env.slope_override is not None:
+        slope_deg = sample_grid_bilinear(env.slope_override, x, z).astype(np.float32)
+    else:
+        slope_deg = finite_difference_slope_degrees(hf, x, z, params.gradient_step_m)
+    water_dist = sample_grid_bilinear(env.water_dist, x, z).astype(np.float32)
+    above_water = (terrain_y - sample_grid_bilinear(env.water_level, x, z)).astype(np.float32)
+    altitude = 1.0 - macro.smoothstep(float(params.tree_line_start_m), float(params.tree_line_end_m), terrain_y)
+    valid = (
+        (slope_deg < float(params.hard_slope_deg))
+        & (above_water >= float(params.min_above_water_m))
+        & (water_dist >= float(params.water_edge_buffer_m))
+        & (~rect_inside_mask(x, z, env.slice_bounds))
+        & (path_edge_distance_points(x, z, env.paths) >= float(params.path_clearance_m))
+        & (exclusion_circle_edge_distance(x, z, env.exclusion_circles) >= float(params.monument_clearance_m))
+        & (altitude > 0.05)
+    )
+    return valid, terrain_y
+
+
+def understory_instances(
+    env: FarvegEnvironment,
+    params: FarvegParams,
+    canopy_x: np.ndarray,
+    canopy_z: np.ndarray,
+    grid_shape: tuple[int, int],
+    cell: tuple[float, float],
+) -> tuple[list[dict], dict]:
+    """Small sunk oak/beech crowns in candidate cells within ``understory_reach_cells`` of a canopy
+    tree.  Positions use their own jitter salts, keep ``understory_spacing_m`` to every canopy and
+    understory crown and are deterministic.  Priorities stay below typical canopy priorities so
+    the runtime distance thinning and target truncation drop them first."""
+    density = float(np.clip(params.understory_density, 0.0, 1.0))
+    if density <= 0.0 or len(canopy_x) == 0:
+        return [], {"understory_candidates": 0, "understory_instances": 0}
+    nz, nx = grid_shape
+    cell_x, cell_z = cell
+    hf = env.heightfield
+    cix = np.clip(((canopy_x - hf.min_x) / cell_x).astype(np.int64), 0, nx - 1)
+    ciz = np.clip(((canopy_z - hf.min_z) / cell_z).astype(np.int64), 0, nz - 1)
+    occupied = np.zeros((nz, nx), dtype=bool)
+    occupied[ciz, cix] = True
+    near = occupied.copy()
+    reach = max(1, int(params.understory_reach_cells))
+    for oz in range(-reach, reach + 1):
+        for ox in range(-reach, reach + 1):
+            if ox == 0 and oz == 0 or ox * ox + oz * oz > reach * reach + 1:
+                continue
+            shifted = np.zeros_like(occupied)
+            shifted[max(0, oz):nz + min(0, oz), max(0, ox):nx + min(0, ox)] = occupied[max(0, -oz):nz - max(0, oz), max(0, -ox):nx - max(0, ox)]
+            near |= shifted
+    iz, ix = np.nonzero(near)
+    ix = ix.astype(np.int64)
+    iz = iz.astype(np.int64)
+    keep = hash01(ix, iz, params.seed, 33) < density
+    ix, iz = ix[keep], iz[keep]
+    jitter = 0.45
+    x = hf.min_x + (ix + 0.5 + (hash01(ix, iz, params.seed, 31) - 0.5) * 2 * jitter) * cell_x
+    z = hf.min_z + (iz + 0.5 + (hash01(ix, iz, params.seed, 32) - 0.5) * 2 * jitter) * cell_z
+    valid, terrain_y = hard_valid_points(env, params, x, z)
+    ix, iz, x, z, terrain_y = ix[valid], iz[valid], x[valid], z[valid], terrain_y[valid]
+    candidates = int(len(x))
+
+    spacing = float(params.understory_spacing_m)
+    grid: dict[tuple[int, int], list[tuple[float, float]]] = {}
+    for px, pz in zip(canopy_x.tolist(), canopy_z.tolist()):
+        grid.setdefault((math.floor(px / spacing), math.floor(pz / spacing)), []).append((px, pz))
+    order = np.argsort(hash01(ix, iz, params.seed, 34), kind="stable")
+    accepted: list[int] = []
+    for i in order.tolist():
+        px, pz = float(x[i]), float(z[i])
+        gx, gz = math.floor(px / spacing), math.floor(pz / spacing)
+        ok = True
+        for ox in (-1, 0, 1):
+            for oz in (-1, 0, 1):
+                for qx, qz in grid.get((gx + ox, gz + oz), ()):
+                    if (px - qx) ** 2 + (pz - qz) ** 2 < spacing * spacing:
+                        ok = False
+                        break
+                if not ok:
+                    break
+            if not ok:
+                break
+        if ok:
+            accepted.append(i)
+            grid.setdefault((gx, gz), []).append((px, pz))
+
+    lo, hi = params.understory_scale
+    elo, ehi = params.understory_embed_m
+    out: list[dict] = []
+    for i in sorted(accepted):
+        a, b = int(ix[i]), int(iz[i])
+        h = lambda salt: float(hash01(np.array([a]), np.array([b]), params.seed, salt)[0])  # noqa: E731
+        embed_i = round(elo + h(35) * (ehi - elo), 3)
+        out.append({
+            "x": round(float(x[i]), 3),
+            "y": round(float(terrain_y[i]) - embed_i, 3),
+            "z": round(float(z[i]), 3),
+            "variant": "tree_oak_a" if h(36) < 0.58 else "tree_beech_a",
+            "scale": round(lo + h(37) * (hi - lo), 4),
+            "yaw": round(h(38) * 2.0 * math.pi, 5),
+            "priority": round(0.02 + 0.15 * h(39), 4),
+            "embed": embed_i,
+        })
+    return out, {"understory_candidates": candidates, "understory_instances": len(out)}
+
+
 # ---------------------------------------------------------------------------
 # Generation
 # ---------------------------------------------------------------------------
@@ -671,9 +790,6 @@ def generate_instances(
     # runtime loader.  Dropping lower-priority members can only increase spacing,
     # never violate the already enforced minimum distances.
     priority_order = np.argsort(-priority, kind="stable")
-    limit = min(int(params.target_instances), int(params.max_instances), len(priority_order))
-    culled = max(0, len(priority_order) - limit)
-    priority_order = priority_order[:limit]
 
     instances: list[dict] = []
     for local_i in priority_order:
@@ -693,6 +809,15 @@ def generate_instances(
                 "embed": embed_i,
             }
         )
+
+    understory, understory_stats = understory_instances(env, params, kept_x, kept_z, (nz, nx), (cell_x, cell_z))
+    stats.update(understory_stats)
+    if understory:
+        # Stable merge: canopy keeps its order on priority ties, understory follows.
+        instances = sorted(instances + understory, key=lambda inst: -inst["priority"])
+    limit = min(int(params.target_instances), int(params.max_instances), len(instances))
+    culled = max(0, len(instances) - limit)
+    instances = instances[:limit]
 
     variant_counts = {name: 0 for name in VALID_VARIANTS}
     for inst in instances:
@@ -831,6 +956,13 @@ def build_payload(result: GenerationResult, env: FarvegEnvironment, params: Farv
                 "forest_core": [float(params.core_spacing_min_m), float(params.core_spacing_max_m)],
                 "forest_edge": [float(params.edge_spacing_min_m), float(params.edge_spacing_max_m)],
                 "savanna_accent": float(params.savanna_spacing_m),
+            },
+            "understory": {
+                "density": float(params.understory_density),
+                "reach_cells": int(params.understory_reach_cells),
+                "spacing_m": float(params.understory_spacing_m),
+                "scale": [float(v) for v in params.understory_scale],
+                "embed_m": [float(v) for v in params.understory_embed_m],
             },
             "grove": {
                 "strength": float(params.grove_strength),

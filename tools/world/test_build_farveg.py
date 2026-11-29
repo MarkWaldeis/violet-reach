@@ -58,6 +58,7 @@ def make_params(**overrides) -> farveg.FarvegParams:
         "gradient_step_m": GRID_SPACING,
         "core_spacing_min_m": 10.0,
         "core_spacing_max_m": 14.0,
+        "understory_density": 0.0,
         "edge_spacing_min_m": 16.0,
         "edge_spacing_max_m": 22.0,
         "savanna_spacing_m": 30.0,
@@ -354,6 +355,32 @@ class FarvegGeneratorTests(unittest.TestCase):
             lo, hi = farveg.VARIANT_SCALE_RANGES[inst["variant"]]
             self.assertGreaterEqual(inst["scale"], lo - 1e-4)
             self.assertLessEqual(inst["scale"], hi + 1e-4)
+
+    def test_grove_edge_understory_is_sparse_small_low_priority_and_spaced(self):
+        env = make_env(slice_bounds={"minX": -40.0, "minZ": -40.0, "maxX": 0.0, "maxZ": 0.0})
+        base = dense_result(env, make_params(target_instances=2000, max_instances=2000))
+        params = make_params(target_instances=2000, max_instances=2000, understory_density=0.6)
+        result = dense_result(env, params)
+        canopy = [i for i in result.instances if i["scale"] >= 0.75]
+        under = [i for i in result.instances if i["scale"] < 0.75]
+        self.assertEqual(canopy, base.instances, "the understory pass must not change the canopy set")
+        self.assertGreater(len(under), 10)
+        self.assertEqual(result.stats["understory_instances"], len(under))
+        self.assertEqual(result, dense_result(env, params), "deterministic")
+        lo, hi = params.understory_scale
+        pts = np.array([[i["x"], i["z"]] for i in result.instances])
+        for inst in under:
+            self.assertIn(inst["variant"], ("tree_oak_a", "tree_beech_a"))
+            self.assertTrue(lo - 1e-4 <= inst["scale"] <= hi + 1e-4)
+            self.assertLess(inst["priority"], min(c["priority"] for c in canopy) + 0.2)
+            self.assertFalse(-40.0 <= inst["x"] <= 0.0 and -40.0 <= inst["z"] <= 0.0, "slice stays excluded")
+            d = np.hypot(pts[:, 0] - inst["x"], pts[:, 1] - inst["z"])
+            d = d[d > 1e-9]
+            self.assertGreaterEqual(float(d.min()), params.understory_spacing_m - 1e-3)
+        priorities = [i["priority"] for i in result.instances]
+        self.assertEqual(priorities, sorted(priorities, reverse=True))
+        off = dense_result(env, make_params(target_instances=2000, max_instances=2000, understory_density=0.0))
+        self.assertEqual(off.instances, base.instances)
 
 
 if __name__ == "__main__":
