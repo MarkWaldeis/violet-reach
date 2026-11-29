@@ -36,17 +36,28 @@ export function medianLocalEmbed(instances: Array<Pick<InstancePlacement, "y_off
   return median === 0 ? 0 : median;
 }
 
+/** Contact band parameters: plane height and the below-plane range as a fraction of the fade. */
+export function contactBand(start: number, height: number) {
+  const contactStart = Math.max(0.02, start), fadeRange = Math.max(0.001, height);
+  return { contactStart, fadeRange, below: Math.min(contactStart, Math.max(0.12, fadeRange * 0.55)) / fadeRange };
+}
+
+/** Linear height above the contact plane in fade lengths; baked per vertex so every LOD interpolates it exactly. */
+export function contactBandHeight(y: number, start: number, height: number) {
+  const { contactStart, fadeRange } = contactBand(start, height);
+  return (y - contactStart) / fadeRange;
+}
+
+/** CPU mirror of the per-fragment two-sided band curve, peaking at the contact plane (h = 0). */
+export function contactBandCurve(h: number, below: number) {
+  const s = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  return s(-below, 0, h) * (1 - s(0, 1, h));
+}
+
 /** Smooth contact band centred on the visible terrain intersection plane. */
 export function contactBandMask(y: number, start: number, height: number): number {
   if (height <= 0) return 0;
-  const contactStart = Math.max(0.02, start);
-  const fadeRange = Math.max(0.001, height);
-  const belowRange = Math.min(contactStart, Math.max(0.12, fadeRange * 0.55));
-  const above = Math.min(1, Math.max(0, (y - contactStart) / fadeRange));
-  const aboveSmooth = above * above * (3 - 2 * above);
-  const below = Math.min(1, Math.max(0, (y - (contactStart - belowRange)) / belowRange));
-  const belowSmooth = below * below * (3 - 2 * below);
-  return belowSmooth * (1 - aboveSmooth);
+  return contactBandCurve(contactBandHeight(y, start, height), contactBand(start, height).below);
 }
 
 function addContactBaseAttribute(geometry: BufferGeometry, source: Mesh<BufferGeometry, Material | Material[]>, start: number, height: number) {
@@ -54,14 +65,13 @@ function addContactBaseAttribute(geometry: BufferGeometry, source: Mesh<BufferGe
   const position = geometry.attributes.position;
   const values = new Float32Array(position.count);
   const vertex = new Vector3();
-  const contactStart = Math.max(0.02, start);
   for (let i = 0; i < position.count; i++) {
     vertex.fromBufferAttribute(position, i).applyMatrix4(source.matrixWorld);
     // The exported assets are authored around a ground-origin pivot: y=0 is the placement base,
     // while negative y_offsets bury part of that geometry. The visible soil line is therefore the
     // median embedded plane, not the GLB bottom. Use a narrow band around that plane: keeping full
     // strength everywhere below it paints entire downhill cliff faces on sloped placements.
-    values[i] = contactBandMask(vertex.y, contactStart, height);
+    values[i] = contactBandHeight(vertex.y, start, height);
   }
   geometry.setAttribute("contactBase", new BufferAttribute(values, 1));
 }
@@ -166,7 +176,7 @@ export class InstanceAssets {
               // Culling their backfaces nearly halves the fill cost of bridge/gate/cliff interiors;
               // alpha-tested leaf cards and translucent materials deliberately keep DoubleSide.
               if (baseMat?.side === DoubleSide && baseMat.alphaTest === 0 && !baseMat.transparent) baseMat.side = FrontSide;
-              const mat = detailMaps && baseMat ? applyAssetDetailMap(baseMat, id, baseFade > 0) : baseMat;
+              const mat = detailMaps && baseMat ? applyAssetDetailMap(baseMat, id, baseFade > 0 ? contactBand(contactStart, baseFade).below : undefined) : baseMat;
               const mesh = new InstancedMesh(geometry, mat, instances.length);
               mesh.name = `${id}_LOD${level}`;
               mesh.count = 0;

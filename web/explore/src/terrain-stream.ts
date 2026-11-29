@@ -3,7 +3,7 @@ import {
   chooseLOD, decodeTile, parseManifest, sampleTile, selectTiles, tileKey, worldTile,
   type HeightTile, type TerrainManifest, type TileCoords,
 } from "./heightfield.ts";
-import { buildTerrainMesh, lodStride, stitchedHeight } from "./terrain-mesh.ts";
+import { buildTerrainMesh, lodStride, reflectionTileLOD, reflectsTile, stitchedHeight } from "./terrain-mesh.ts";
 import { REFLECTION_LAYER } from "./quality.ts";
 import { type Bounds } from "./slice.ts";
 
@@ -205,19 +205,6 @@ export class TerrainStream {
     }
   }
 
-  #canReflect(tx: number, tz: number, data: HeightTile) {
-    if (!this.#slice) return true;
-    const m = this.manifest;
-    const half = m.tileSize * 0.5;
-    const cx = m.originX + tx * m.tileSize + half;
-    const cz = m.originZ + tz * m.tileSize + half;
-    if (Math.hypot(cx - 812, cz - 2025) > 2800) return false;
-    for (let i = 0; i < data.length; i++) {
-      if (data[i] > 178) return true;
-    }
-    return false;
-  }
-
   #build(tile: Tile) {
     const m = this.manifest;
     const geometry = buildTerrainMesh(m, tile.coords, tile.data!, tile.wantedLOD);
@@ -225,13 +212,13 @@ export class TerrainStream {
       tile.mesh.geometry.dispose();
       tile.mesh.geometry = geometry;
     } else {
-      tile.reflected = this.#canReflect(tile.coords.x, tile.coords.z, tile.data!);
+      tile.reflected = !this.#slice || reflectsTile(m, tile.coords, tile.data!);
       tile.mesh = new Mesh(geometry, this.#material);
       tile.mesh.receiveShadow = tile.mesh.castShadow = true;
       tile.mesh.position.set(m.originX + tile.coords.x * m.tileSize, 0, m.originZ + tile.coords.z * m.tileSize);
       this.group.add(tile.mesh);
       if (tile.reflected) {
-        const reflectionGeometry = buildTerrainMesh(m, tile.coords, tile.data!, 3);
+        const reflectionGeometry = buildTerrainMesh(m, tile.coords, tile.data!, this.#slice ? reflectionTileLOD(m, tile.coords, tile.data!) : 3);
         tile.reflectionMesh = new Mesh(reflectionGeometry, this.#material);
         tile.reflectionMesh.castShadow = tile.reflectionMesh.receiveShadow = false;
         tile.reflectionMesh.layers.set(REFLECTION_LAYER);

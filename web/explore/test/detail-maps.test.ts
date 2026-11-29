@@ -7,7 +7,7 @@ import {
 import { float, vec3, vec4 } from "three/tsl";
 import {
   applyAssetDetailMap, DETAIL_CLASS_TUNING, detailClassForMaterial, detailMapsTestHooks, detailTuningForAsset,
-  prepareDetailMapsForAssets,
+  MINERAL_WEATHERING, mineralWeathering, prepareDetailMapsForAssets,
 } from "../src/detail-maps.ts";
 
 function detailTexture(rgba: [number, number, number, number]): DataTexture {
@@ -274,4 +274,47 @@ test("per-class detail tuning stays bounded, subtle on organic materials and str
   assert.ok(DETAIL_CLASS_TUNING.foliage.albedoMicro <= 0.008);
   assert.ok(DETAIL_CLASS_TUNING.bark.albedoMicro <= 0.012);
   assert.ok(DETAIL_CLASS_TUNING.crystal.roughness <= 0.025);
+});
+
+test("mineral weathering uses the configured fine period plus a ~20 m broad phase on all stone classes", () => {
+  const { warps, fine, broad, broadRatio } = MINERAL_WEATHERING;
+  const length = (d: readonly number[]) => Math.hypot(d[0], d[1], d[2]);
+  for (const d of [...warps, ...fine, broad]) assert.ok(Math.abs(length(d) - 1) < 2e-3, "unit wave directions keep the intended periods");
+  assert.ok(Math.abs(fine[0][3] + fine[1][3] + broad[3] - 1) < 1e-9);
+  assert.ok(Math.abs(DETAIL_CLASS_TUNING.stone_white.noiseTileM * broadRatio - 20) < 1e-9);
+  for (const cls of ["stone_white", "rock_chalk", "sandstone"]) assert.ok(DETAIL_CLASS_TUNING[cls].albedoNoise > 0);
+  const tileM = DETAIL_CLASS_TUNING.stone_white.noiseTileM;
+  // Structure function: the field must decorrelate within half a 7 m period, not over ~50 m.
+  let seed = 7;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const structure = (r: number) => {
+    let sum = 0;
+    for (let i = 0; i < 4000; i++) {
+      const x = rnd() * 2000, y = 150 + rnd() * 120, z = rnd() * 2000;
+      const u = rnd() * 2 - 1, a = rnd() * Math.PI * 2, s = Math.sqrt(1 - u * u);
+      const f = mineralWeathering(x, y, z, tileM);
+      assert.ok(Math.abs(f) <= 1);
+      sum += (mineralWeathering(x + r * s * Math.cos(a), y + r * u, z + r * s * Math.sin(a), tileM) - f) ** 2;
+    }
+    return sum / 4000;
+  };
+  const far = structure(200), half = structure(tileM / 2), broadHalf = structure(10), tiny = structure(0.25);
+  assert.ok(half > 0.45 * far, `fine phase decorrelates within ${tileM / 2} m: ${half} vs ${far}`);
+  assert.ok(broadHalf > half, `broad phase adds variation beyond the fine period: ${broadHalf} vs ${half}`);
+  assert.ok(tiny < 0.05 * far, `field stays smooth below a metre: ${tiny}`);
+});
+
+test("chalk and sandstone receive the cheap weathering field without full 3D noise", () => {
+  detailMapsTestHooks.reset();
+  detailMapsTestHooks.registerAssetClass("unit_chalk", "rock_chalk");
+  detailMapsTestHooks.registerDetailClass("rock_chalk", makeLoadedDetail(0.5, 0.78));
+  const base = new MeshStandardMaterial({ roughness: 0.66 });
+  const plain = applyAssetDetailMap(base, "unit_chalk") as MeshStandardNodeMaterial;
+  const based = applyAssetDetailMap(base, "unit_chalk", 0.55) as MeshStandardNodeMaterial;
+  assert.notEqual(plain, based);
+  assert.equal(applyAssetDetailMap(base, "unit_chalk", 0.55), based);
+  const methods = (root: unknown) => nodeGraphNodes(root).map((node) => (node as { method?: string }).method);
+  assert.ok(methods(plain.colorNode).includes("sin"), "chalk colour carries the trig weathering field");
+  assert.ok(!methods(base.colorNode).includes("sin"));
+  detailMapsTestHooks.reset();
 });

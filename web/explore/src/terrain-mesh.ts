@@ -1,8 +1,44 @@
 import { BufferAttribute, BufferGeometry } from "three/webgpu";
-import type { HeightTile, TerrainManifest, TileCoords } from "./heightfield.ts";
+import { sampleTile, type HeightTile, type TerrainManifest, type TileCoords } from "./heightfield.ts";
+
+/** Planar-mirror LOD: angular error budget (rad) seen for a shore viewer `view` m from the lake centre. */
+export const REFLECTION_LOD = { x: 900, z: 1900, waterY: 178, tolerance: 0.0045, view: 600, lod1Radius: 1200 };
 
 export function lodStride(m: TerrainManifest, lod: number) {
   return Math.max(1, (m.samples - 1) / 128) * 2 ** lod;
+}
+
+/** Slice tiles near the lake that rise above the water line enter the planar-mirror pass. */
+export function reflectsTile(m: TerrainManifest, tile: TileCoords, heights: HeightTile) {
+  const cx = m.originX + (tile.x + 0.5) * m.tileSize, cz = m.originZ + (tile.z + 0.5) * m.tileSize;
+  return Math.hypot(cx - 812, cz - 2025) <= 2800 && heights.some((h) => h > REFLECTION_LOD.waterY);
+}
+
+/** Max vertical error (m) of LOD 1..3 against full-res samples above the water line; index = LOD. */
+export function reflectionErrors(m: TerrainManifest, heights: HeightTile, waterY: number) {
+  const n = m.samples, step = Math.max(1, (n - 1) / 128), errors = [0, 0, 0, 0];
+  for (let lod = 1; lod <= 3; lod++) {
+    const stride = lodStride(m, lod);
+    for (let z = 0; z < n; z += step) for (let x = 0; x < n; x += step) {
+      const h = heights[z * n + x];
+      if (h > waterY) errors[lod] = Math.max(errors[lod], Math.abs(h - sampleTile(heights, n, stride, x / (n - 1), z / (n - 1))));
+    }
+  }
+  return errors;
+}
+
+/** Coarsest reflection LOD whose error stays within the angular budget; cliffs no LOD can fix stay LOD3. */
+export function reflectionLOD(errors: readonly number[], lakeDistance: number, p = REFLECTION_LOD) {
+  const limit = p.tolerance * (lakeDistance + p.view), floor = lakeDistance <= p.lod1Radius ? 1 : 2;
+  let lod = 3;
+  if (errors[1] <= limit) while (lod > floor && errors[lod] > limit) lod--;
+  return lod;
+}
+
+export function reflectionTileLOD(m: TerrainManifest, tile: TileCoords, heights: HeightTile, p = REFLECTION_LOD) {
+  const x0 = m.originX + tile.x * m.tileSize, z0 = m.originZ + tile.z * m.tileSize;
+  const dx = Math.max(x0 - p.x, 0, p.x - x0 - m.tileSize), dz = Math.max(z0 - p.z, 0, p.z - z0 - m.tileSize);
+  return reflectionLOD(reflectionErrors(m, heights, p.waterY), Math.hypot(dx, dz), p);
 }
 
 export function buildTerrainMesh(m: TerrainManifest, tile: TileCoords, heights: HeightTile, lod: number) {
