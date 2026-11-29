@@ -4,6 +4,24 @@ import { sampleTile, type HeightTile, type TerrainManifest, type TileCoords } fr
 /** Planar-mirror LOD: angular error budget (rad) seen for a shore viewer `view` m from the lake centre. */
 export const REFLECTION_LOD = { x: 900, z: 1900, waterY: 178, tolerance: 0.0045, view: 600, lod1Radius: 1200 };
 
+/**
+ * Bounded direct-view relief refinement. The 8 km backdrop is deliberately LOD3, but a 32 m grid
+ * aliases the authored 30-80 m escarpment transitions into single vertical curtain planes. Tiles
+ * whose full-res height field cannot be represented by LOD3 within `minErrorM` are refined one step
+ * to a 16 m grid inside `maxDistanceM`. The deliberately high error gate keeps the package small:
+ * only the extreme escarpment/rim tiles visible from the QA bookmarks qualify (about 6-8 tiles,
+ * +1472 triangles each or roughly +8.8-11.8k total before shadowing/frustum culling), while ordinary
+ * rough hills remain coarse.
+ * `?reliefrefine=0` is the clean A/B switch.
+ */
+export const TERRAIN_RELIEF_REFINE = Object.freeze({
+  errorLOD: 3,
+  minErrorM: 60,
+  maxDistanceM: 2800,
+  hysteresisM: 160,
+  targetLOD: 2,
+});
+
 export function lodStride(m: TerrainManifest, lod: number) {
   return Math.max(1, (m.samples - 1) / 128) * 2 ** lod;
 }
@@ -25,6 +43,35 @@ export function reflectionErrors(m: TerrainManifest, heights: HeightTile, waterY
     }
   }
   return errors;
+}
+
+/** Max vertical error (m) of one render LOD against full-res samples, regardless of water height. */
+export function heightLODError(m: TerrainManifest, heights: HeightTile, lod: number) {
+  const n = m.samples, step = Math.max(1, (n - 1) / 128), stride = lodStride(m, lod);
+  let error = 0;
+  for (let z = 0; z < n; z += step) for (let x = 0; x < n; x += step) {
+    const h = heights[z * n + x];
+    error = Math.max(error, Math.abs(h - sampleTile(heights, n, stride, x / (n - 1), z / (n - 1))));
+  }
+  return error;
+}
+
+/**
+ * One-step direct-view refinement for coarse tiles with unrepresentable high relief. The hysteresis
+ * only applies while a tile is already refined, so the boundary cannot oscillate every streaming tick.
+ */
+export function reliefRefinedLOD(
+  baseLOD: number,
+  errorM: number,
+  distanceM: number,
+  currentLOD?: number,
+  tuning = TERRAIN_RELIEF_REFINE,
+) {
+  if (baseLOD !== tuning.errorLOD) return baseLOD;
+  const distanceHysteresis = currentLOD === tuning.targetLOD ? tuning.hysteresisM : 0;
+  return errorM >= tuning.minErrorM && distanceM <= tuning.maxDistanceM + distanceHysteresis
+    ? tuning.targetLOD
+    : baseLOD;
 }
 
 /** Coarsest reflection LOD whose error stays within the angular budget; cliffs no LOD can fix stay LOD3. */

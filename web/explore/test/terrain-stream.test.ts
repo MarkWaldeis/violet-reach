@@ -68,6 +68,34 @@ test("slice tiles preload at full resolution, are prioritised and leave backdrop
   terrain.dispose(); material.dispose();
 });
 
+test("high-relief backdrop tiles build one step finer and reliefrefine=off keeps uniform LOD3", async (t) => {
+  const m = { version: 1 as const, tilesX: 8, tilesZ: 8, tileSize: 512, samples: 257, originX: 0, originZ: 0, minHeight: 0, maxHeight: 1000 };
+  t.mock.method(globalThis, "fetch", async (url: URL) => {
+    const data = new Uint16Array(m.samples ** 2);
+    if (url.pathname.endsWith("/0_0.r16")) {
+      for (let z = 0; z < m.samples; z++) for (let x = 128; x < m.samples; x++) data[z * m.samples + x] = 10000;
+    }
+    return new Response(data.buffer);
+  });
+
+  const buildFirstBackdrop = async (reliefRefine?: boolean) => {
+    const material = new MeshBasicMaterial();
+    const terrain = new TerrainStream(m, new URL("https://terrain.test/manifest.json"), material, reliefRefine === undefined ? {} : { reliefRefine });
+    await terrain.preloadSlice({ minX: 1024, minZ: 1024, maxX: 1100, maxZ: 1100 });
+    terrain.update(0, 0, 0);
+    await setImmediate();
+    for (let i = 1; i <= 3; i++) terrain.update(0, 0, i);
+    const mesh = terrain.group.children.find((child) => child.position.x === 0 && child.position.z === 0) as Mesh | undefined;
+    assert.ok(mesh, "nahe Kulissenkachel 0_0 wurde gebaut");
+    const count = mesh.geometry.attributes.position.count;
+    terrain.dispose(); material.dispose();
+    return count;
+  };
+
+  assert.equal(await buildFirstBackdrop(), 33 ** 2 + 257 * 4, "hohes Relief wird LOD2 statt LOD3");
+  assert.equal(await buildFirstBackdrop(false), 17 ** 2 + 257 * 4, "diagnostisch abgeschaltet bleibt die alte LOD3-Kulisse");
+});
+
 test("stream readiness includes unfinished LOD refinement and clears after all geometry is built", async (t) => {
   const m = { version: 1 as const, tilesX: 2, tilesZ: 2, tileSize: 512, samples: 17, originX: 0, originZ: 0, minHeight: 0, maxHeight: 10 };
   t.mock.method(globalThis, "fetch", async () => new Response(new ArrayBuffer(m.samples ** 2 * 2)));
