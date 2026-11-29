@@ -45,6 +45,8 @@ export interface FarvegOptions {
   tintVariation?: number;
   canopyBrightness?: number;
   canopyEmissionScale?: number;
+  /** CPU terrain-horizon occlusion culling (needs setHeightSampler); default on */
+  occlusion?: boolean;
 }
 
 export interface ResolvedFarvegOptions {
@@ -55,6 +57,7 @@ export interface ResolvedFarvegOptions {
   tintVariation: number;
   canopyBrightness: number;
   canopyEmissionScale: number;
+  occlusion: boolean;
 }
 
 const VARIANT_SET = new Set<string>(FARVEG_VARIANTS);
@@ -144,7 +147,7 @@ export function resolveFarvegOptions(assetDistanceScale = 1, options: FarvegOpti
   }
   if (!Number.isFinite(distantPriorityCut) || distantPriorityCut < 0 || distantPriorityCut > 1) throw new Error("Invalid far vegetation priority thinning");
   if (!Number.isFinite(tintVariation) || tintVariation < 0 || tintVariation > 1 || !Number.isFinite(canopyBrightness) || canopyBrightness < 0.4 || canopyBrightness > 1 || !Number.isFinite(canopyEmissionScale) || canopyEmissionScale < 0 || canopyEmissionScale > 1) throw new Error("Invalid far vegetation tint variation");
-  return { maxDistance, trunkDistance, distantPriorityCut, cellSize, tintVariation, canopyBrightness, canopyEmissionScale };
+  return { maxDistance, trunkDistance, distantPriorityCut, cellSize, tintVariation, canopyBrightness, canopyEmissionScale, occlusion: options.occlusion ?? true };
 }
 
 /**
@@ -157,6 +160,112 @@ export function farvegPriorityVisible(priority: number, distance: number, maxDis
   if (thinning <= 0 || distance <= maxDistance * 0.55) return true;
   const t = Math.min(1, Math.max(0, (distance - maxDistance * 0.55) / (maxDistance * 0.45)));
   return priority >= t * thinning;
+}
+
+export type HeightSampler = (x: number, z: number) => number | undefined;
+
+export interface TerrainHorizonOptions {
+  /** metres; farthest horizon sample (normally the far-vegetation maxDistance) */
+  maxDistance: number;
+  /** azimuth bins over 360 degrees */
+  bins?: number;
+  /** metres; first radial sample step */
+  nearStep?: number;
+  /** fractional step growth with distance: step(r) = nearStep + growth * r */
+  growth?: number;
+  /** metres; instances closer than this are never occlusion-culled */
+  minDistance?: number;
+  /** metres; occluder samples must lie at least this far in front of the tested instance */
+  safety?: number;
+}
+
+/**
+ * Conservative CPU terrain-horizon occlusion for far vegetation. From one camera position it
+ * marches every azimuth bin outwards and stores the running maximum terrain elevation tangent
+ * (h - cameraY) / r per radial sample. An instance is occluded only when the tangent to its crown
+ * top lies below the horizon of its own and both neighbouring bins at a sample that is clearly in
+ * front of it. Missing terrain (unloaded tile) never occludes. The march is resumable so rebuilds
+ * are spread over frames; the previous complete horizon stays active meanwhile.
+ */
+export class TerrainHorizon {
+  readonly bins: number;
+  readonly radii: Float32Array;
+  readonly minDistance: number;
+  readonly safety: number;
+  #ready: Float32Array | undefined;
+  #readyCentre = new Vector3();
+  #build: { data: Float32Array; bin: number; centre: Vector3 } | undefined;
+  builtAt = -Infinity;
+
+  constructor(options: TerrainHorizonOptions) {
+    const bins = options.bins ?? 360, nearStep = options.nearStep ?? 12, growth = options.growth ?? 0.03;
+    if (!Number.isSafeInteger(bins) || bins < 8 || !(nearStep > 0) || !(growth >= 0) || !(options.maxDistance > nearStep)) throw new Error("Invalid terrain horizon settings");
+    this.bins = bins;
+    this.minDistance = options.minDistance ?? 350;
+    this.safety = options.safety ?? 30;
+    const radii: number[] = [];
+    for (let r = nearStep; r <= options.maxDistance; r += nearStep + growth * r) radii.push(r);
+    this.radii = Float32Array.from(radii);
+  }
+
+  get ready() { return this.#ready !== undefined; }
+  get building() { return this.#build !== undefined; }
+  /** camera position of the active (complete) horizon */
+  get centre(): Readonly<Vector3> { return this.#readyCentre; }
+
+  start(x: number, y: number, z: number) {
+    this.#build = { data: new Float32Array(this.bins * this.radii.length), bin: 0, centre: new Vector3(x, y, z) };
+  }
+
+  /** Continue the current rebuild for at most ``maxBins`` azimuth bins; returns true when it completed. */
+  step(heightAt: HeightSampler, maxBins = Infinity, now = 0): boolean {
+    const build = this.#build;
+    if (!build) return false;
+    const { data, centre } = build, steps = this.radii.length;
+    const end = Math.min(this.bins, build.bin + Math.max(1, Math.floor(maxBins)));
+    for (let b = build.bin; b < end; b++) {
+      const a = (b + 0.5) / this.bins * Math.PI * 2, cx = Math.cos(a), cz = Math.sin(a);
+      let best = -Infinity;
+      for (let k = 0; k < steps; k++) {
+        const r = this.radii[k];
+        const h = heightAt(centre.x + cx * r, centre.z + cz * r);
+        if (h !== undefined && Number.isFinite(h)) {
+          const t = (h - centre.y) / r;
+          if (t > best) best = t;
+        }
+        data[b * steps + k] = best;
+      }
+    }
+    build.bin = end;
+    if (end < this.bins) return false;
+    this.#ready = data;
+    this.#readyCentre.copy(centre);
+    this.#build = undefined;
+    this.builtAt = now;
+    return true;
+  }
+
+  /** True when the point (x, yTop, z) is certainly hidden behind terrain from the horizon centre. */
+  occluded(x: number, yTop: number, z: number, margin = 0.004): boolean {
+    const data = this.#ready;
+    if (!data) return false;
+    const c = this.#readyCentre, dx = x - c.x, dz = z - c.z, d = Math.hypot(dx, dz);
+    if (d < this.minDistance) return false;
+    // last radial sample at least ``safety`` metres in front of the instance
+    const limit = d - this.safety;
+    let lo = 0, hi = this.radii.length - 1, k = -1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (this.radii[mid] <= limit) { k = mid; lo = mid + 1; } else hi = mid - 1;
+    }
+    if (k < 0) return false;
+    let a = Math.atan2(dz, dx) / (Math.PI * 2);
+    a -= Math.floor(a);
+    const bin = Math.min(this.bins - 1, Math.floor(a * this.bins)), steps = this.radii.length;
+    let horizon = Infinity;
+    for (let o = -1; o <= 1; o++) horizon = Math.min(horizon, data[((bin + o + this.bins) % this.bins) * steps + k]);
+    return (yTop - c.y) / d < horizon - margin;
+  }
 }
 
 interface RuntimeInstance extends FarvegInstanceData {
@@ -206,8 +315,12 @@ export class FarVegetation {
   #white = new Color(1, 1, 1);
   #updated = -Infinity;
   #options: ResolvedFarvegOptions;
+  #horizon: TerrainHorizon | undefined;
+  #heightAt: HeightSampler | undefined;
+  #horizonSwapped = false;
   stats = {
     instances: 0,
+    occludedInstances: 0,
     visibleInstances: 0,
     triangles: 0,
     drawCalls: 0,
@@ -219,6 +332,26 @@ export class FarVegetation {
   private constructor(options: ResolvedFarvegOptions) {
     this.#options = options;
     this.group.name = "far_vegetation";
+  }
+
+  /** Enables terrain-horizon occlusion culling with the rendered terrain height (undefined = unknown). */
+  setHeightSampler(heightAt: HeightSampler | undefined) {
+    this.#heightAt = heightAt;
+    this.#horizon = heightAt && this.#options.occlusion ? new TerrainHorizon({ maxDistance: this.#options.maxDistance }) : undefined;
+  }
+
+  /** Resumable horizon rebuild: restarts after 6 m of camera movement or 2 s; ~0.5 ms per frame. */
+  #stepHorizon(position: Vector3, now: number) {
+    const horizon = this.#horizon, heightAt = this.#heightAt;
+    if (!horizon || !heightAt) return;
+    if (!horizon.building && (!horizon.ready || horizon.centre.distanceTo(position) > 6 || now - horizon.builtAt > 2000)) {
+      horizon.start(position.x, position.y, position.z);
+    }
+    // Time-sliced: at most ~0.5 ms of terrain sampling per frame, in 8-bin slices.
+    const start = performance.now();
+    while (horizon.building && performance.now() - start < 0.5) {
+      if (horizon.step(heightAt, 8, now)) this.#horizonSwapped = true;
+    }
   }
 
   static async load(
@@ -310,9 +443,15 @@ export class FarVegetation {
   }
 
   update(camera: PerspectiveCamera, now: number) {
-    if (now - this.#updated < 100) return;
+    this.#stepHorizon(camera.position, now);
+    if (now - this.#updated < 100 && !this.#horizonSwapped) return;
+    this.#horizonSwapped = false;
     this.#updated = now;
     camera.updateMatrixWorld();
+    const horizon = this.#horizon?.ready ? this.#horizon : undefined;
+    // Stale-centre margin: the active horizon may lag the camera by up to ~6 m plus the in-flight rebuild.
+    const occlusionMargin = horizon ? 0.004 + horizon.centre.distanceTo(camera.position) / 400 : 0;
+    let occludedInstances = 0;
     this.#projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     this.#frustum.setFromProjectionMatrix(this.#projection, camera.coordinateSystem);
     const planes = this.#frustum.planes.map((p) => ({ ...p.normal, constant: p.constant }));
@@ -332,6 +471,10 @@ export class FarVegetation {
           if (distance > options.maxDistance) continue;
           if (!farvegPriorityVisible(instance.priority, distance, options.maxDistance, options.distantPriorityCut)) continue;
           if (!chunkVisible(instance.sphere, camera.position, planes, Infinity)) continue;
+          if (horizon && horizon.occluded(instance.x, instance.sphere.centre.y + instance.sphere.radius, instance.z, occlusionMargin)) {
+            occludedInstances++;
+            continue;
+          }
           const barkVisible = distance <= options.trunkDistance;
           signature = Math.imul(signature ^ (instance.order + 1), 16777619) ^ (barkVisible ? 0x9e3779b9 : 0);
           batchVisible++;
@@ -378,6 +521,7 @@ export class FarVegetation {
       drawCalls,
       visibleChunks,
       variants,
+      occludedInstances,
     };
   }
 }

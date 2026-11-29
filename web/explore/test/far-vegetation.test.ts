@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Color, DoubleSide, FrontSide, MeshStandardMaterial } from "three/webgpu";
-import { cloneFarCanopyMaterial, farvegPriorityVisible, farvegShapeScale, parseFarvegPayload, resolveFarvegOptions } from "../src/far-vegetation.ts";
+import { TerrainHorizon, cloneFarCanopyMaterial, farvegPriorityVisible, farvegShapeScale, parseFarvegPayload, resolveFarvegOptions } from "../src/far-vegetation.ts";
 
 const validInstance = {
   x: 10.5, y: 200.25, z: -30.5, variant: "tree_oak_a", scale: 1.1, yaw: 0.25, priority: 0.8, embed: 1.2,
@@ -36,6 +36,7 @@ test("far vegetation quality distances and validation are conservative", () => {
     tintVariation: 0.08,
     canopyBrightness: 0.72,
     canopyEmissionScale: 0.45,
+    occlusion: true,
   });
   assert.equal(resolveFarvegOptions(0.5).maxDistance, 1900);
   assert.equal(resolveFarvegOptions(1.25).maxDistance, 4750);
@@ -87,4 +88,32 @@ test("far canopy clone reduces emission without mutating the shared asset materi
   assert.equal(clone.side, FrontSide, "distant simplified canopy shells are front-side rasterized to halve alpha fill cost");
   assert.equal(source.side, DoubleSide, "shared source material remains unchanged");
   assert.throws(() => cloneFarCanopyMaterial(source, 1.1), /emission/);
+});
+
+test("terrain horizon occludes only crowns certainly behind a ridge and never with missing terrain", () => {
+  // Ridge 60 m high at x in [900, 1000] east of the camera; flat 0 elsewhere. Camera at y = 2.
+  const ridge = (x: number, z: number) => (x >= 900 && x <= 1000 && Math.abs(z) < 400 ? 60 : 0);
+  const horizon = new TerrainHorizon({ maxDistance: 3800 });
+  assert.equal(horizon.occluded(2000, 10, 0), false, "no horizon yet: nothing is culled");
+  horizon.start(0, 2, 0);
+  let done = false;
+  for (let i = 0; i < 1000 && !done; i++) done = horizon.step(ridge, 16, 5);
+  assert.ok(done && horizon.ready && !horizon.building);
+  assert.equal(horizon.builtAt, 5);
+  // Behind the ridge, low crown: tangent (12-2)/2000 far below ridge tangent 58/1000.
+  assert.equal(horizon.occluded(2000, 12, 0), true);
+  // Tall enough to clear the ridge line: (200-2)/2000 = 0.099 > 0.058.
+  assert.equal(horizon.occluded(2000, 200, 0), false);
+  // In front of the ridge, on the ridge (within safety) and close to the camera: never culled.
+  assert.equal(horizon.occluded(800, 5, 0), false);
+  assert.equal(horizon.occluded(930, 70, 0), false, "crown on top of the ridge");
+  assert.equal(horizon.occluded(1010, 5, 0), true, "low point right behind the wall");
+  assert.equal(horizon.occluded(-2000, 5, 0), false, "opposite direction has no ridge");
+  assert.equal(horizon.occluded(2000, 12, 1500), false, "beside the finite ridge");
+  // Missing terrain never occludes.
+  const unknown = new TerrainHorizon({ maxDistance: 3800 });
+  unknown.start(0, 2, 0);
+  while (!unknown.step(() => undefined, 64)) { /* march */ }
+  assert.equal(unknown.occluded(2000, 0, 0), false);
+  assert.throws(() => new TerrainHorizon({ maxDistance: 5, nearStep: 12 }), /horizon/);
 });

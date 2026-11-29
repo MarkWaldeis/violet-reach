@@ -133,6 +133,7 @@ async function main() {
     status.textContent = "Fernvegetation wird geladen …";
     const payload = parseFarvegPayload(await readJSON<unknown>("./farveg/farveg.json"));
     farveg = await FarVegetation.load(payload, resolveFarvegOptions(quality.assetDistanceScale), renderer);
+    if (!params.has("nofarvegocclusion")) farveg.setHeightSampler((x, z) => terrain.heightAt(x, z));
     scene.add(farveg.group);
   }
   let grass: GrassSystem | undefined;
