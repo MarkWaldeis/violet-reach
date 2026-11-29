@@ -128,6 +128,27 @@ const MEADOW_RELIEF_NEAR_END = 30;
 const MEADOW_RELIEF_PHASE_MACRO = 4.0;
 const MEADOW_RELIEF_PHASE_MOSAIC = 3.0;
 
+// Distant mountains: break the clay/paper look with cheap hue structure from existing signals only —
+// sun aspect (warm sun-facing vs. cool greener shaded scree), macro AO as ridge/gully proxy (AO ~0.43..0.89
+// on rock, 5-95 %), alpine-scale lichen/ochre weathering from alias-free trig fields and pale scree fans.
+const MOUNTAIN_TINT_DIST_START = 180;
+const MOUNTAIN_TINT_DIST_END = 520;
+const MOUNTAIN_ASPECT_GAIN = 2.4; // |n.xz| ~0.4 on 25 deg slopes reaches full warm/cool
+const MOUNTAIN_VEG_ASPECT_SHARE = 0.35;
+const MOUNTAIN_RIDGE_AO_START = 0.80;
+const MOUNTAIN_RIDGE_AO_END = 0.93;
+const MOUNTAIN_GULLY_AO_START = 0.68;
+const MOUNTAIN_GULLY_AO_END = 0.45;
+export const MOUNTAIN_TINTS = {
+  sunWarm: [1.07, 1.01, 0.89],
+  shadeCool: [0.88, 0.95, 0.93],
+  ridge: [1.09, 1.06, 0.99],
+  gully: [0.80, 0.87, 0.84],
+  lichen: [0.88, 0.93, 0.82],
+  ochre: [1.06, 0.96, 0.82],
+} as const;
+const FAR_SCREE_MAX = 0.6;
+
 function clampNumber(value: number, min = 0, max = 1): number {
   return Math.min(max, Math.max(min, value));
 }
@@ -281,6 +302,46 @@ export function evaluateMeadowReliefGradient(x: number, z: number, macro55 = 0.5
     gz += c * w.dir[1];
   }
   return [gx, gz];
+}
+
+export interface MountainTintInputs {
+  /** dot(normal.xz, sunDir.xz normalised): + sun-facing, - shaded. */
+  aspect: number;
+  /** Macro sky/cavity AO (macro_color_ao alpha). */
+  macroAo: number;
+  /** 0 = meadow, 1 = exposed rock (cliff mask). */
+  rock: number;
+  distanceM: number;
+  lichen?: number;
+  ochre?: number;
+}
+
+/** Numeric mirror of the distant mountain colour multiplier (linear RGB). Identity in close/mid views. */
+export function evaluateMountainTint(i: MountainTintInputs): [number, number, number] {
+  const far = smoothstepNumber(MOUNTAIN_TINT_DIST_START, MOUNTAIN_TINT_DIST_END, i.distanceM);
+  const rock = clampNumber(i.rock);
+  const aspectT = clampNumber(i.aspect * MOUNTAIN_ASPECT_GAIN, -1, 1) * 0.5 + 0.5;
+  const aspectAmt = far * (MOUNTAIN_VEG_ASPECT_SHARE + (1 - MOUNTAIN_VEG_ASPECT_SHARE) * rock);
+  const ridge = smoothstepNumber(MOUNTAIN_RIDGE_AO_START, MOUNTAIN_RIDGE_AO_END, i.macroAo) * far * rock;
+  const gully = (1 - smoothstepNumber(MOUNTAIN_GULLY_AO_END, MOUNTAIN_GULLY_AO_START, i.macroAo)) * far * (0.4 + 0.6 * rock);
+  const lichen = clampNumber(i.lichen ?? 0) * far * rock;
+  const ochre = clampNumber(i.ochre ?? 0) * far * rock;
+  const t = MOUNTAIN_TINTS;
+  return [0, 1, 2].map((c) => {
+    const aspect = t.shadeCool[c] + (t.sunWarm[c] - t.shadeCool[c]) * aspectT;
+    return (1 + (aspect - 1) * aspectAmt) * (1 + (t.ridge[c] - 1) * ridge) * (1 + (t.gully[c] - 1) * gully)
+      * (1 + (t.lichen[c] - 1) * lichen) * (1 + (t.ochre[c] - 1) * ochre);
+  }) as [number, number, number];
+}
+
+/**
+ * Pale limestone scree fans at the foot of distant rock: needs a nearby macro rock hint, moderate slope,
+ * little own exposure (not the cliff itself) and is concentrated in AO gullies. Far-only (farLod).
+ */
+export function evaluateFarScreeFan(slope01: number, geologicalRock: number, farRockHint: number, macroAo: number, farLod: number, breakup01 = 1): number {
+  const gully = 1 - smoothstepNumber(MOUNTAIN_GULLY_AO_END, MOUNTAIN_GULLY_AO_START, macroAo);
+  return clampNumber(farLod) * smoothstepNumber(0.08, 0.30, farRockHint) * (1 - smoothstepNumber(0.15, 0.6, geologicalRock))
+    * smoothstepNumber(0.04, 0.10, slope01) * (0.55 + 0.45 * gully) * clampNumber(breakup01) * FAR_SCREE_MAX;
 }
 
 export interface RockProjectionWeights { x: number; y: number; z: number }
@@ -1131,7 +1192,32 @@ export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContact
   const mosaicTintFade = smoothstep(MEADOW_TINT_NEAR_START, MEADOW_TINT_NEAR_END, dist)
     .mul(smoothstep(MEADOW_TINT_FAR_START, MEADOW_TINT_FAR_END, dist).oneMinus());
   const mosaicTint = vec3(1, 1, 1).add(mosaicTintDelta.mul(vegetationCover.mul(cliffMask.oneMinus()).mul(mosaicGuard).mul(mosaicTintFade)));
-  const finalColor = mix(landscapeAlbedo, farMacroAlbedo, macroGroundBlend).mul(mosaicTint).mul(microAO).mul(macroAO).mul(shoreDampMul).mul(meadowLift).mul(contactShade);
+  // Distant mountains (see evaluateMountainTint / evaluateFarScreeFan): aspect, ridge/gully, weathering, scree.
+  const sunXZLen = Math.hypot(sunDirection.x, sunDirection.z);
+  const mountainFar = smoothstep(MOUNTAIN_TINT_DIST_START, MOUNTAIN_TINT_DIST_END, dist);
+  const mountainAspect = normal.x.mul(sunDirection.x / sunXZLen).add(normal.z.mul(sunDirection.z / sunXZLen))
+    .mul(MOUNTAIN_ASPECT_GAIN).clamp(-1, 1).mul(0.5).add(0.5);
+  const tintC = (t: readonly number[]) => vec3(t[0], t[1], t[2]);
+  const oneV = vec3(1, 1, 1);
+  const aspectAmt = mountainFar.mul(cliffMask.mul(1 - MOUNTAIN_VEG_ASPECT_SHARE).add(MOUNTAIN_VEG_ASPECT_SHARE));
+  const mountainRidge = smoothstep(MOUNTAIN_RIDGE_AO_START, MOUNTAIN_RIDGE_AO_END, macroColorAo.a).mul(mountainFar).mul(cliffMask);
+  const gullyAo = smoothstep(MOUNTAIN_GULLY_AO_END, MOUNTAIN_GULLY_AO_START, macroColorAo.a).oneMinus();
+  const mountainGully = gullyAo.mul(mountainFar).mul(cliffMask.mul(0.6).add(0.4));
+  const lichenPatch = smoothstep(0.58, 0.74, earthWaveA.mul(0.55).add(sweepB.mul(0.45))).mul(mountainFar).mul(cliffMask);
+  const ochrePatch = smoothstep(0.60, 0.76, earthWaveB.mul(0.60).add(sweepA.mul(0.40))).mul(lichenPatch.oneMinus())
+    .mul(mountainFar).mul(cliffMask);
+  const mountainTint = mix(oneV, mix(tintC(MOUNTAIN_TINTS.shadeCool), tintC(MOUNTAIN_TINTS.sunWarm), mountainAspect), aspectAmt)
+    .mul(mix(oneV, tintC(MOUNTAIN_TINTS.ridge), mountainRidge))
+    .mul(mix(oneV, tintC(MOUNTAIN_TINTS.gully), mountainGully))
+    .mul(mix(oneV, tintC(MOUNTAIN_TINTS.lichen), lichenPatch))
+    .mul(mix(oneV, tintC(MOUNTAIN_TINTS.ochre), ochrePatch));
+  const screeBreakup = smoothstep(0.30, 0.62, earthWaveA.mul(0.5).add(sweepB.mul(0.3)).add(macro55.mul(0.2)));
+  const farScree = farLod.mul(smoothstep(0.08, 0.30, farRockHint)).mul(smoothstep(0.15, 0.6, geologicalRock).oneMinus())
+    .mul(smoothstep(0.04, 0.10, geomSlope)).mul(gullyAo.mul(0.45).add(0.55)).mul(screeBreakup).mul(FAR_SCREE_MAX);
+  const screeAlbedo = distantRockTone.mul(mix(float(0.84), float(1.02), sweepA));
+  const groundAlbedo = mix(mix(landscapeAlbedo, farMacroAlbedo, macroGroundBlend).mul(mosaicTint), screeAlbedo, farScree)
+    .mul(mountainTint);
+  const finalColor = groundAlbedo.mul(microAO).mul(macroAO).mul(shoreDampMul).mul(meadowLift).mul(contactShade);
 
   const dryRough = mix(planarOrh.g.max(0.91), cliffOrh.g.max(0.95), cliffMask);
   const wetGlossRough = mix(dryRough, float(0.42), bw4.mul(cliffMask.oneMinus()));

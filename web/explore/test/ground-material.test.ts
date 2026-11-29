@@ -17,11 +17,13 @@ const {
   evaluateDistantCliffCalm,
   evaluateEdgeBreak,
   evaluateFarRockMask,
+  evaluateFarScreeFan,
   evaluateMacroGroundBlend,
   evaluateMeadowMosaic,
   evaluateMeadowReliefGradient,
   evaluateMeadowReliefHeight,
   evaluateMeadowTintFade,
+  evaluateMountainTint,
   MEADOW_MOSAIC_TINTS,
   evaluatePathEdgeWarp,
   evaluateRockProjectionWeights,
@@ -333,4 +335,36 @@ test("midfield meadow relief is an analytic, bounded 14-37 m undulation that sta
   // The finest octave is gone by 220 m: beyond that only the 23/37 m waves remain.
   const far = evaluateMeadowReliefGradient(5, 9, 0.5, 0.5, 250);
   assert.ok(Number.isFinite(far[0]) && Math.hypot(...far) < 0.35);
+});
+
+test("distant mountain tint is identity up close and gives warm sun faces, cool shaded scree, ridges and gullies", () => {
+  const base = { aspect: 0, macroAo: 0.72, rock: 1 };
+  for (const d of [0, 60, 180]) {
+    for (const aspect of [-0.5, 0.5]) for (const macroAo of [0.3, 0.95]) {
+      assert.deepEqual(evaluateMountainTint({ aspect, macroAo, rock: 1, distanceM: d, lichen: 1, ochre: 1 }), [1, 1, 1]);
+    }
+  }
+  const sun = evaluateMountainTint({ ...base, aspect: 0.5, distanceM: 1500 });
+  const shade = evaluateMountainTint({ ...base, aspect: -0.5, distanceM: 1500 });
+  assert.ok(sun[0] / sun[2] > 1.15, "sun-facing rock is warm");
+  assert.ok(shade[1] > shade[0] && shade[2] > shade[0], "shaded rock is cooler/greener");
+  const ridge = evaluateMountainTint({ ...base, macroAo: 0.95, distanceM: 1500 });
+  const gully = evaluateMountainTint({ ...base, macroAo: 0.40, distanceM: 1500 });
+  const lum = (c: number[]) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  const mid = evaluateMountainTint({ ...base, distanceM: 1500 });
+  assert.ok(lum(ridge) > lum(mid) * 1.04 && lum(gully) < lum(mid) * 0.9);
+  // Vegetated far slopes only get a reduced aspect share, no ridge highlight or rock weathering.
+  const veg = evaluateMountainTint({ aspect: 0.5, macroAo: 0.95, rock: 0, distanceM: 1500, lichen: 1, ochre: 1 });
+  assert.ok(Math.abs(veg[0] - 1) < Math.abs(sun[0] - 1) * 0.5);
+  for (const c of [sun, shade, ridge, gully, veg]) for (const v of c) assert.ok(v > 0.6 && v < 1.25);
+});
+
+test("far scree fans sit at moderate-slope rock feet, never on flat lowland or on the cliff itself", () => {
+  assert.ok(evaluateFarScreeFan(0.12, 0.05, 0.5, 0.5, 1) > 0.5);
+  assert.equal(evaluateFarScreeFan(0.02, 0.0, 0.5, 0.5, 1), 0, "flat ground");
+  assert.equal(evaluateFarScreeFan(0.12, 0.05, 0.02, 0.5, 1), 0, "no rock nearby");
+  assert.equal(evaluateFarScreeFan(0.30, 0.9, 0.8, 0.5, 1), 0, "the exposed cliff keeps its rock material");
+  assert.equal(evaluateFarScreeFan(0.12, 0.05, 0.5, 0.5, 0), 0, "near views keep the authored screeBand");
+  assert.ok(evaluateFarScreeFan(0.12, 0.05, 0.5, 0.40, 1) > evaluateFarScreeFan(0.12, 0.05, 0.5, 0.85, 1), "gully-led");
+  for (let s = 0; s <= 0.5; s += 0.05) assert.ok(evaluateFarScreeFan(s, 0, 1, 0.3, 1) <= 0.6 + 1e-12);
 });
