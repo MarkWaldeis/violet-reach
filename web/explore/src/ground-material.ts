@@ -79,6 +79,14 @@ const RIVER_EDGE_WARP_M = 0.9;
 const SHORE_LAND_WET_DARKEN = 0.10;
 const SHORE_LAND_WET_REACH_MIN_M = 1.6;
 const SHORE_LAND_WET_REACH_MAX_M = 3.2;
+// Slope-aware far rock projection: |normal.y| above ~0.79 (< 38 deg) uses the top projection, below
+// ~0.56 (> 56 deg) the vertical X/Z walls, so fall-line texel stretch stays <= ~1.4x instead of 1/sin(slope).
+// Distance-gated: near cliffs keep the exact X/Z wall projection and never see a slot-switch mip seam.
+const ROCK_TOP_PROJECTION_NY_START = 0.56;
+const ROCK_TOP_PROJECTION_NY_END = 0.79;
+const ROCK_TOP_PROJECTION_JITTER = 0.06;
+const ROCK_TOP_PROJECTION_DIST_START = 120;
+const ROCK_TOP_PROJECTION_DIST_END = 260;
 
 function clampNumber(value: number, min = 0, max = 1): number {
   return Math.min(max, Math.max(min, value));
@@ -170,6 +178,41 @@ export function evaluateShoreLandWetDarken(aboveWaterM: number, slopeTan: number
   const reachH = clampNumber(tan * reachM, 0.03, 0.5);
   const edgeAbove = aboveWaterM + evaluateShoreEdgeHeightWarp(edgeBreak, slopeTan);
   return (1 - smoothstepNumber(0, reachH, edgeAbove)) * smoothstepNumber(-0.12, 0, aboveWaterM) * clampNumber(waterGuard) * SHORE_LAND_WET_DARKEN;
+}
+
+export interface RockProjectionWeights { x: number; y: number; z: number }
+
+/**
+ * Numeric mirror of the biplanar slope-aware rock projection. The wall X/Z split keeps the existing
+ * dominant-axis blend; the top share rises as the face flattens (beyond ~120-260 m). Only the two strongest
+ * projections are sampled (same fetches as the old X/Z pair); subtracting the weakest weight keeps the
+ * colour continuous when a slot switches projection.
+ */
+export function evaluateRockProjectionWeights(
+  nx: number,
+  ny: number,
+  nz: number,
+  axisNoise01 = 0.5,
+  topNoise01 = 0.5,
+  distanceM = 10000,
+): RockProjectionWeights {
+  const wx = smoothstepNumber(-0.12, 0.12, Math.abs(nx) - Math.abs(nz) + (axisNoise01 - 0.5) * 0.075);
+  const top = smoothstepNumber(ROCK_TOP_PROJECTION_NY_START, ROCK_TOP_PROJECTION_NY_END,
+    Math.abs(ny) + (topNoise01 - 0.5) * ROCK_TOP_PROJECTION_JITTER)
+    * smoothstepNumber(ROCK_TOP_PROJECTION_DIST_START, ROCK_TOP_PROJECTION_DIST_END, distanceM);
+  const ax = wx * (1 - top);
+  const az = (1 - wx) * (1 - top);
+  const minW = Math.min(ax, az, top);
+  const aTop = ax <= top && ax <= az ? 1 : 0;
+  const bTop = (1 - aTop) * (az <= top ? 1 : 0);
+  const wA = (aTop ? top : ax) - minW;
+  const wB = (bTop ? top : az) - minW;
+  const sum = Math.max(wA + wB, 0.0001);
+  return {
+    x: aTop ? 0 : wA / sum,
+    y: ((aTop ? wA : 0) + (bTop ? wB : 0)) / sum,
+    z: bTop ? 0 : wB / sum,
+  };
 }
 
 function configureArrayTexture(tex: DataArrayTexture, colorSpace: typeof SRGBColorSpace | typeof LinearSRGBColorSpace): DataArrayTexture {
@@ -570,6 +613,21 @@ export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContact
   const axisBias = hAx.sub(hAz).add(macro18.sub(0.5).mul(0.075));
   const wx = smoothstep(-0.12, 0.12, axisBias);
   const wz = wx.oneMinus();
+  // Biplanar slope-aware reweighting (see evaluateRockProjectionWeights): moderate far slopes take the
+  // top projection instead of fall-line-stretched wall texels. Slot A holds X or top, slot B Z or top.
+  const rockTop = smoothstep(ROCK_TOP_PROJECTION_NY_START, ROCK_TOP_PROJECTION_NY_END,
+    geomNormal.y.abs().add(macro55.sub(0.5).mul(ROCK_TOP_PROJECTION_JITTER)))
+    .mul(smoothstep(ROCK_TOP_PROJECTION_DIST_START, ROCK_TOP_PROJECTION_DIST_END, dist));
+  const rockAx = wx.mul(rockTop.oneMinus());
+  const rockAz = wz.mul(rockTop.oneMinus());
+  const rockMin = rockAx.min(rockAz).min(rockTop);
+  const rockATop = float(rockAx.lessThanEqual(rockTop).and(rockAx.lessThanEqual(rockAz)));
+  const rockBTop = rockATop.oneMinus().mul(float(rockAz.lessThanEqual(rockTop)));
+  const rockWA0 = mix(rockAx, rockTop, rockATop).sub(rockMin);
+  const rockWB0 = mix(rockAz, rockTop, rockBTop).sub(rockMin);
+  const rockWSum = rockWA0.add(rockWB0).max(0.0001);
+  const rockWA = rockWA0.div(rockWSum);
+  const rockWB = rockWB0.div(rockWSum);
 
   // Reuse the existing organic noise fields as a domain warp: sediment bands bend around local
   // relief and changes in steepness instead of running as world-horizontal/vertical texture columns.
@@ -592,16 +650,20 @@ export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContact
     const uvX = vec2(p.z.add(horizontalWarp).mul(inv), p.y.negate().add(verticalWarp).mul(inv));
     const uvZ = vec2(p.x.add(horizontalWarp).mul(inv), p.y.negate().add(verticalWarp).mul(inv));
 
-    const alb = texture(albedoArray, uvX).depth(idx).rgb.mul(wx)
-      .add(texture(albedoArray, uvZ).depth(idx).rgb.mul(wz));
+    const uvY = vec2(p.x.add(horizontalWarp).mul(inv), p.z.sub(verticalWarp).mul(inv));
+    // Plain samples: a quad straddling a far-only slot switch may pick a coarser mip for one quad (accepted).
+    const uvA = mix(uvX, uvY, rockATop);
+    const uvB = mix(uvZ, uvY, rockBTop);
+    const alb = texture(albedoArray, uvA).depth(idx).rgb.mul(rockWA)
+      .add(texture(albedoArray, uvB).depth(idx).rgb.mul(rockWB));
 
-    const nX = texture(normalArray, uvX).depth(idx).xy.mul(2).sub(1);
-    const nZ = texture(normalArray, uvZ).depth(idx).xy.mul(2).sub(1);
-    const deltaWorld = vec3(0, nX.y.negate(), nX.x).mul(wx)
-      .add(vec3(nZ.x, nZ.y.negate(), 0).mul(wz));
+    const nA = texture(normalArray, uvA).depth(idx).xy.mul(2).sub(1);
+    const nB = texture(normalArray, uvB).depth(idx).xy.mul(2).sub(1);
+    const deltaWorld = mix(vec3(0, nA.y.negate(), nA.x), vec3(nA.x, 0, nA.y), rockATop).mul(rockWA)
+      .add(mix(vec3(nB.x, nB.y.negate(), 0), vec3(nB.x, 0, nB.y), rockBTop).mul(rockWB));
 
     const orh = includeOrh
-      ? texture(orhArray, uvX).depth(idx).rgb.mul(wx).add(texture(orhArray, uvZ).depth(idx).rgb.mul(wz))
+      ? texture(orhArray, uvA).depth(idx).rgb.mul(rockWA).add(texture(orhArray, uvB).depth(idx).rgb.mul(rockWB))
       : vec3(1, 0.84, 0.5);
     return { albedo: alb, deltaWorld, orh };
   };
