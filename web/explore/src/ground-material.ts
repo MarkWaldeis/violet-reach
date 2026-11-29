@@ -5,7 +5,7 @@ import {
 } from "three/webgpu";
 import {
   abs, cameraPosition, color, cos, dot, float, int, max, mix, mx_noise_float, normalWorldGeometry,
-  positionWorld, sin, smoothstep, texture, transformNormalToView, vec2, vec3,
+  positionWorld, select, sin, smoothstep, texture, transformNormalToView, vec2, vec3,
 } from "three/tsl";
 import { sunDirection } from "./atmosphere.ts";
 import { swatch } from "./palette.ts";
@@ -64,6 +64,8 @@ const MACRO_GROUND_BLEND_END = 1050;
 const MACRO_GROUND_BLEND_STRENGTH = 0.68;
 const MACRO_GROUND_ALPINE_BOOST = 0.18;
 const MACRO_GROUND_COLOR_MIX = 0.44;
+export const PATH_INFLUENCE_M = 4.5; // > shoulder reach 3.0 m + max edge jitter
+const PATH_CHUNK_SEGMENTS = 4;
 
 function clampNumber(value: number, min = 0, max = 1): number {
   return Math.min(max, Math.max(min, value));
@@ -345,8 +347,9 @@ export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContact
   let surfaceBorder: Node<"float"> = float(0);
 
   if (surface && field) {
-    const dx = surface.sample(planar.add(vec2(3, 0))).r.sub(surface.sample(planar.sub(vec2(3, 0))).r).div(6);
-    const dz = surface.sample(planar.add(vec2(0, 3))).r.sub(surface.sample(planar.sub(vec2(0, 3))).r).div(6);
+    // One-cell (4 m grid) forward differences against the centre sample: 2 fetches instead of 4 central ones.
+    const dx = surface.sample(planar.add(vec2(4, 0))).r.sub(field.r).mul(0.25);
+    const dz = surface.sample(planar.add(vec2(0, 4))).r.sub(field.r).mul(0.25);
     const uv = planar.sub(surface.origin).div(surface.size);
     surfaceBorder = smoothstep(0, 0.02, uv.x)
       .mul(smoothstep(0, 0.02, uv.y))
@@ -382,7 +385,6 @@ export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContact
   const microAoFade = smoothstep(18, 95, dist).oneMinus();
   const microNormalFade = smoothstep(8, 42, dist).oneMinus();
   const closeTileFade = smoothstep(12.0, 48.0, dist);
-  const midNormalFade = smoothstep(22, 88, dist).mul(smoothstep(380, 1300, dist).oneMinus().mul(0.65).add(0.35));
   const cliffNormalFade = smoothstep(60, 1200, dist).oneMinus().mul(0.60).add(0.40);
 
   // Lean 4-noise budget (3 planar + 1 cliff strata, matching p2-r14 ALU) with pure-trig domain warp (+-48 m):
@@ -431,24 +433,22 @@ export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContact
     const aAlb = texture(albedoArray, uvA).depth(idx).rgb;
     const aNrm = texture(normalArray, uvA).depth(idx).xy.mul(2).sub(1);
     const aOrh = texture(orhArray, uvA).depth(idx).rgb;
-    if (mode === "single") return { albedo: aAlb, reliefXZ: aNrm, midReliefXZ: aNrm.mul(0), orh: aOrh, macroGrain: float(0.5) };
+    if (mode === "single") return { albedo: aAlb, reliefXZ: aNrm, orh: aOrh, macroGrain: float(0.5) };
 
     const uvB = uvBBase.mul(invTile / 3.77);
     const bAlb = texture(albedoArray, uvB).depth(idx).rgb;
     const bMix = mix(antiMix, float(1.0), closeTileFade);
     const closeAlb = mix(aAlb, bAlb, bMix);
-    if (mode === "dual") return { albedo: closeAlb, reliefXZ: aNrm, midReliefXZ: aNrm.mul(0), orh: aOrh, macroGrain: float(0.5) };
+    if (mode === "dual") return { albedo: closeAlb, reliefXZ: aNrm, orh: aOrh, macroGrain: float(0.5) };
 
     // Domain-warped 36m organic soil clump grain for dappled ref_09 hills across mid/aerial distances
     const uvM = warpedMacro.mul(1 / 36.0);
     const mSoilAlb = texture(albedoArray, uvM).depth(int(2)).rgb;
     const mLuma = mSoilAlb.r.mul(0.40).add(mSoilAlb.g.mul(0.40)).add(mSoilAlb.b.mul(0.20));
     const mContrast = smoothstep(0.18, 0.70, mLuma);
-    const mNrm = texture(normalArray, uvM).depth(int(2)).xy.mul(2).sub(1);
     return {
       albedo: closeAlb,
       reliefXZ: aNrm,
-      midReliefXZ: mNrm,
       orh: aOrh,
       macroGrain: mContrast,
     };
@@ -699,15 +699,33 @@ export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContact
     wMoss = wMoss.add(riverBank.mul(0.32));
     wGrass = wGrass.mul(riverBank.mul(0.55).oneMinus());
 
+    // Segment distances run only inside padded per-path / per-chunk boxes (dynamic, texture-free branches).
+    // Beyond PATH_INFLUENCE_M every path smoothstep below is saturated, so the culling is output-identical.
+    const inBox = (minX: number, minZ: number, maxX: number, maxZ: number) =>
+      planar.x.greaterThanEqual(minX).and(planar.x.lessThanEqual(maxX)).and(planar.y.greaterThanEqual(minZ)).and(planar.y.lessThanEqual(maxZ));
     let pathDistance: Node<"float"> = float(10000);
     for (const path of surface.paths) {
-      for (let i = 1; i < path.polyline.length; i++) {
-        const a = vec2(...path.polyline[i - 1]);
-        const b = vec2(...path.polyline[i]);
-        const delta = b.sub(a);
-        const t = planar.sub(a).dot(delta).div(delta.dot(delta).max(0.0001)).clamp();
-        pathDistance = pathDistance.min(planar.sub(a.add(delta.mul(t))).length().sub(path.width / 2));
+      const pad = path.width / 2 + PATH_INFLUENCE_M;
+      const pts = path.polyline;
+      let pathMin: Node<"float"> = float(10000);
+      for (let start = 1; start < pts.length; start += PATH_CHUNK_SEGMENTS) {
+        const end = Math.min(start + PATH_CHUNK_SEGMENTS, pts.length);
+        let chunkMin: Node<"float"> = float(10000);
+        for (let i = start; i < end; i++) {
+          const [ax, az] = pts[i - 1];
+          const ddx = pts[i][0] - ax, ddz = pts[i][1] - az;
+          const rel = planar.sub(vec2(ax, az));
+          const t = rel.dot(vec2(ddx, ddz)).mul(1 / Math.max(ddx * ddx + ddz * ddz, 0.0001)).clamp();
+          chunkMin = chunkMin.min(rel.sub(vec2(ddx, ddz).mul(t)).length().sub(path.width / 2));
+        }
+        const chunk = pts.slice(start - 1, end);
+        const box = [Math.min(...chunk.map((q) => q[0])) - pad, Math.min(...chunk.map((q) => q[1])) - pad,
+          Math.max(...chunk.map((q) => q[0])) + pad, Math.max(...chunk.map((q) => q[1])) + pad] as const;
+        pathMin = pathMin.min(select(inBox(...box), chunkMin, float(10000)));
       }
+      const pathBox = [Math.min(...pts.map((q) => q[0])) - pad, Math.min(...pts.map((q) => q[1])) - pad,
+        Math.max(...pts.map((q) => q[0])) + pad, Math.max(...pts.map((q) => q[1])) + pad] as const;
+      pathDistance = pathDistance.min(select(inBox(...pathBox), pathMin, float(10000)));
     }
     // Cohesive, continuous earthy hiking trail with soft grass-tuft shoulders (never breaks in G1, never bright cream)
     const pathJitter = macro18.sub(0.5).mul(0.70).add(smallNoise.sub(0.5).mul(0.52));
@@ -779,8 +797,6 @@ export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContact
     .add(lGravel.reliefXZ.mul(bw5))
     .add(lMoss.reliefXZ.mul(bw6));
 
-  const planarMidReliefXZ = lGrass.midReliefXZ.mul(bw0.add(bw1).add(bw2).add(bw6).clamp(0, 1));
-
   const planarOrh = lGrass.orh.mul(bw0)
     .add(lDry.orh.mul(bw1))
     .add(lSoil.orh.mul(bw2))
@@ -793,7 +809,9 @@ export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContact
   // The vertical phase shares the wall UV terrain warp, so ledges undulate around ridges, shoulders
   // and hollows rather than locking to a single world-horizontal elevation or a directional sine axis.
   const strataY = p.y.sub(strataWarpForScale(64.0, 0.9));
-  const bandBroad = mx_noise_float(vec3(p.x.mul(0.008), strataY.mul(0.11), p.z.mul(0.008))).mul(0.5).add(0.5);
+  // The 3D ledge noise only feeds cliff colour/normal terms that are mixed in by cliffMask: skip it where that is 0.
+  const bandBroad = select(cliffMask.greaterThan(0),
+    mx_noise_float(vec3(p.x.mul(0.008), strataY.mul(0.11), p.z.mul(0.008))).mul(0.5).add(0.5), float(0.5));
   const ledgeStep = smoothstep(0.28, 0.72, bandBroad);
   const bandShift = ledgeStep.mul(0.68).add(cChalkFine.orh.b.mul(0.32));
 
@@ -858,8 +876,7 @@ export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContact
   const microNormalStrength = bw0.add(bw1).add(bw6).mul(0.32)
     .add(bw3.add(bw4).mul(0.32))
     .add(bw2.add(bw5).mul(0.65));
-  const planarDeltaWorld = vec3(planarReliefXZ.x, 0, planarReliefXZ.y).mul(microNormalFade.mul(microNormalStrength))
-    .add(vec3(planarMidReliefXZ.x, 0, planarMidReliefXZ.y).mul(midNormalFade.mul(0.85)));
+  const planarDeltaWorld = vec3(planarReliefXZ.x, 0, planarReliefXZ.y).mul(microNormalFade.mul(microNormalStrength));
   const fineDelta = mix(planarDeltaWorld, cliffDeltaWorld.mul(cliffNormalFade.mul(1.15)), cliffMask);
   const tangentFine = fineDelta.sub(normal.mul(fineDelta.dot(normal)));
   const finalNormal = normal.add(tangentFine).normalize();

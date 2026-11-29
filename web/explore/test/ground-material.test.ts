@@ -18,6 +18,7 @@ const {
   evaluateFarRockMask,
   evaluateMacroGroundBlend,
   evaluateWallStrataWarp,
+  PATH_INFLUENCE_M,
   terrainMaterial,
   terrainReflectionMaterial,
   waitForGroundTextures,
@@ -131,4 +132,11 @@ test("Phase 6 macro ground colour stays out of close views and carries distant l
   assert.equal(evaluateMacroGroundBlend(1050, 220), 0.68);
   assert.ok(evaluateMacroGroundBlend(1250, 420) > evaluateMacroGroundBlend(1250, 220));
   assert.ok(evaluateMacroGroundBlend(2400, 700) <= 0.9);
+});
+
+test("path segment culling pad covers the full shoulder reach plus edge jitter", () => {
+  const shoulderReachM = 3.0; // pathShoulder = smoothstep(3.0, -0.25, noisyPathDist)
+  const jitterM = 0.5 * 0.70 + 0.5 * 0.52; // |pathJitter| max
+  const edgeWarpM = 0.45; // organic edge warp budget
+  assert.ok(PATH_INFLUENCE_M > shoulderReachM + jitterM + edgeWarpM);
 });
