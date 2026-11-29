@@ -22,6 +22,7 @@ const {
   waterReflectionTargetSize,
   WATER_SHORE_TUNING,
   WATER_DEPTH_TINT,
+  WATER_FOAM_LINE,
   WATER_SPECULAR,
   WATER_CONTACT_SHELF,
   waterContactShelfDepth,
@@ -248,6 +249,22 @@ test("sun specular has a broad path lobe plus tight sparkles and a steeper Fresn
   const constants = shaderScalarConstants(water.emissiveNode);
   for (const expected of [WATER_SPECULAR.sparklePower, WATER_SPECULAR.pathPower, WATER_SPECULAR.pathGain, WATER_SPECULAR.reflMax]) {
     assert.ok(constants.has(expected), `Emissive-Graph enthält ${expected}`);
+  }
+  water.dispose();
+  surface.map.dispose();
+});
+
+test("waterline foam line is thin, broken, pixel-aware and the contact foam band is narrowed", async () => {
+  assert.ok(WATER_FOAM_LINE.contactBandM <= 2.0, "Kontakt-Schaum kein 4 m breiter Milchring mehr");
+  assert.ok(WATER_FOAM_LINE.minDepthM < WATER_FOAM_LINE.maxDepthM && WATER_FOAM_LINE.maxDepthM <= 0.6);
+  assert.ok(WATER_FOAM_LINE.breakupLow > 0 && WATER_FOAM_LINE.gapLow > 0, "Linie bricht wirklich auf (echte Nullbereiche)");
+  assert.ok(WATER_FOAM_LINE.farFloor < 0.5, "Luftbild: Linie gedämpft, keine Vektor-Kontur");
+  assert.ok(WATER_FOAM_LINE.lakeStrength <= WATER_SHORE_TUNING.foamMax + 0.1);
+  const surface = await testSurface();
+  const water = waterMaterial(surface, undefined, 10.03);
+  const constants = shaderScalarConstants(water.colorNode);
+  for (const expected of [WATER_FOAM_LINE.pixelWidth, WATER_FOAM_LINE.swashHz, WATER_FOAM_LINE.breakupHigh]) {
+    assert.ok(constants.has(expected), `Farb-Graph enthält Schaumlinien-Konstante ${expected}`);
   }
   water.dispose();
   surface.map.dispose();

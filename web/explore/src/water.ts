@@ -4,7 +4,7 @@ import {
   TextureLoader, UnsignedByteType, Group, Vector3, type Node, type PerspectiveCamera,
 } from "three/webgpu";
 import {
-  abs, attribute, cameraPosition, color, cos, dot, float, floor, Fn, fract, If, mix, mx_noise_float,
+  abs, attribute, cameraPosition, color, cos, dot, float, floor, Fn, fract, fwidth, If, mix, mx_noise_float,
   positionWorld, reflect, reflector, screenSize, screenUV, sin, smoothstep, sqrt, step, texture,
   transformNormalToView, vec2, vec3,
 } from "three/tsl";
@@ -158,6 +158,25 @@ export const WATER_SPECULAR = Object.freeze({
   sparkleGain: 3.4,
   pathPower: 26,
   pathGain: 0.30,
+});
+
+/** Thin waterline foam line (depth band, pixel-width aware) and narrowed object-contact foam. */
+export const WATER_FOAM_LINE = Object.freeze({
+  pixelWidth: 1.6,
+  minDepthM: 0.035,
+  maxDepthM: 0.6,
+  swashHz: 0.55,
+  swashAmount: 0.30,
+  breakupLow: 0.30,
+  breakupHigh: 0.60,
+  gapLow: 0.14,
+  gapHigh: 0.42,
+  fadeStartM: 120,
+  fadeEndM: 460,
+  farFloor: 0.35,
+  lakeStrength: 0.82,
+  riverStrength: 0.55,
+  contactBandM: 1.8,
 });
 
 /** Shoreline/foam tuning shared by the shader and the pure Node test probes. */
@@ -517,12 +536,28 @@ export function waterMaterial(surface: SurfaceData, reflection?: ReturnType<type
   const foamBreakupMask = smoothstep(float(WATER_SHORE_TUNING.foamBreakupLow), float(WATER_SHORE_TUNING.foamBreakupHigh), foamBreakup);
   const foamPatchMask = smoothstep(float(WATER_SHORE_TUNING.foamPatchLow), float(WATER_SHORE_TUNING.foamPatchHigh), foamCluster);
   const foamDistFade = smoothstep(95, 210, dist).oneMinus();
-  const contactFoam = smoothstep(0.06, 4.2, contactDistance).oneMinus()
+  const contactFoam = smoothstep(float(0.05), float(WATER_FOAM_LINE.contactBandM), contactDistance).oneMinus()
     .mul(contactStrength)
     .mul(foamBreakupMask.mul(0.70).add(0.30))
     .mul(foamPatchMask.mul(0.75).add(0.25))
     .mul(foamDistFade)
     .mul(0.95);
+  // Thin, broken waterline foam keyed to the real (shelf-adjusted) bed depth. The old depth foam is
+  // multiplied by waterEdgeFade, which is ~0 exactly at the waterline, so no line ever survived.
+  // fwidth keeps the band >= ~1-2 px on steep banks/far shores and a few decimetres on flat beaches;
+  // the swash breathes with world time only (frozen time => frozen line).
+  const lineWidth = fwidth(depth).mul(float(WATER_FOAM_LINE.pixelWidth)).max(float(WATER_FOAM_LINE.minDepthM)).min(float(WATER_FOAM_LINE.maxDepthM));
+  const lineSwash = sin(time.mul(float(WATER_FOAM_LINE.swashHz)).add(foamCluster.mul(6.2832)).add(along.mul(0.07)))
+    .mul(float(WATER_FOAM_LINE.swashAmount)).add(1);
+  const lineOuter = lineWidth.mul(lineSwash);
+  const lineBand = smoothstep(float(0.0), lineWidth.mul(0.35), depth)
+    .mul(smoothstep(lineOuter.mul(0.6), lineOuter.mul(1.8), depth).oneMinus());
+  const lineBreakup = smoothstep(float(WATER_FOAM_LINE.breakupLow), float(WATER_FOAM_LINE.breakupHigh), foamBreakup)
+    .mul(smoothstep(float(WATER_FOAM_LINE.gapLow), float(WATER_FOAM_LINE.gapHigh), foamCluster));
+  const lineDistFade = smoothstep(float(WATER_FOAM_LINE.fadeStartM), float(WATER_FOAM_LINE.fadeEndM), dist)
+    .mul(float(1 - WATER_FOAM_LINE.farFloor)).oneMinus();
+  const foamLine = lineBand.mul(lineBreakup).mul(lineDistFade).mul(surfEdgeFade)
+    .mul(mix(float(WATER_FOAM_LINE.riverStrength), float(WATER_FOAM_LINE.lakeStrength), lake));
   const foamFactor = foamBreakupMask
     .mul(foamShape)
     .mul(foamPatchMask)
@@ -532,6 +567,7 @@ export function waterMaterial(surface: SurfaceData, reflection?: ReturnType<type
     .mul(foamDistFade)
     .mul(float(WATER_SHORE_TUNING.foamStrength))
     .max(contactFoam)
+    .max(foamLine)
     .clamp(0, float(WATER_SHORE_TUNING.foamMax));
 
   // Daylight Voronoi shallow-water caustics (ported from shader_reference/water.gdshader caustics_lod)
