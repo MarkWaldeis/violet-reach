@@ -25,7 +25,17 @@ const {
   grassPaletteProbe,
   GRASS_ACROSS_SHADE_BASE,
   GRASS_ACROSS_SHADE_STRENGTH,
+  GRASS_BACKLIGHT_CONTRE_JOUR,
+  GRASS_BLADE_HEIGHT_VARIATION,
+  GRASS_CANOPY_AO_HEIGHT,
+  GRASS_CANOPY_AO_MIN,
   GRASS_COLOR_INSTANCE_MIX,
+  GRASS_SEED_HEAD_DESATURATION,
+  GRASS_STEM_ARCHETYPE_SHARE,
+  GRASS_STEM_HEIGHT,
+  GRASS_STEM_ROLE,
+  GRASS_STEM_TUFT_HEIGHT,
+  GRASS_TIP_DESATURATION,
   GRASS_ROOT_SHADE,
   GRASS_WIDTH_FADE_DECOUPLE,
   GRASS_WIDTH_BOOST_FAR,
@@ -341,7 +351,7 @@ test("grass material tuning softens fins and decorrelates colour variation per i
   const source = readFileSync(new URL("../src/grass-material.ts", import.meta.url), "utf8");
   assert.ok(source.includes("mix(bladeHash, aInfo.w, float(GRASS_COLOR_INSTANCE_MIX))"), "Farbvariation nutzt bladeHash und aInfo.w gemeinsam");
   assert.ok(source.includes("float(GRASS_WIDTH_BOOST_FAR)"), "Width-Boost-Maximum ist an die Testkonstante gebunden");
-  assert.equal(GRASS_WIDTH_FADE_DECOUPLE, 0.25, "nur ein moderater Anteil der vollen sqrt-Breitenkompensation");
+  assert.equal(GRASS_WIDTH_FADE_DECOUPLE, 0.45, "knapp die Hälfte der vollen sqrt-Breitenkompensation (Fill-Budget nach günstigerem Terrain)");
   assert.ok(source.includes("mix(distFade, sqrt(distFade.max(0)), float(GRASS_WIDTH_FADE_DECOUPLE))"), "Breitenfade ist von der Höhenrampe entkoppelt und vermeidet doppelte Cutoff-Verdünnung");
   assert.ok(source.includes("fract(aInfo.w.mul(7.173))"), "Büschelform erhält eine instanzabhängige Asymmetrie");
   assert.ok(source.includes("mirrorSign"), "Büschel-Chiralität wird pro Instanz gespiegelt");
@@ -736,6 +746,44 @@ test("main keeps nograss mode and optional grass update wiring intact", () => {
   assert.ok(main.includes("preallocateSlots: grassSectorSlotUpperBound"), "Produktionsgras allokiert seine Streaming-Slots vor dem Warm-up");
   assert.ok(main.includes("GRASS_QUALITY[quality.name] ?? GRASS_QUALITY.high"), "main wählt die exportierte Gras-Qualitätstabelle");
   assert.ok(GRASS_QUALITY.high.viewDistance >= 90, `high grass viewDistance must be >= 90 m, got ${GRASS_QUALITY.high.viewDistance}`);
+});
+
+test("clump blade roles are low-discrepancy so stem archetypes spread around the fan", () => {
+  const g = buildBladeClump({ ...GRASS_CLUMP_SHAPE, curved: true });
+  const col = g.getAttribute("color");
+  const roles = Array.from({ length: GRASS_CLUMP_SHAPE.blades }, (_, b) => col.getZ(b * 5));
+  for (let b = 0; b < GRASS_CLUMP_SHAPE.blades; b++) {
+    for (let v = 0; v < 5; v++) assert.equal(col.getZ(b * 5 + v), roles[b], "Rolle ist pro Halm konstant");
+  }
+  const stems = roles.map((r, b) => [r, b] as const).filter(([r]) => r < GRASS_STEM_ROLE).map(([, b]) => b);
+  assert.deepEqual(stems, [0, 3, 6], "3 von 8 Halmen werden Stängel, gleichmäßig über den Fächer verteilt");
+  g.dispose();
+});
+
+test("grass archetypes, canopy depth and backlight tuning stay bounded and wired", () => {
+  assert.equal(GRASS_BLADE_HEIGHT_VARIATION, 0.22);
+  assert.equal(GRASS_STEM_ARCHETYPE_SHARE, 0.30);
+  assert.equal(GRASS_STEM_ROLE, 0.35);
+  assert.equal(GRASS_STEM_HEIGHT, 1.40);
+  assert.equal(GRASS_STEM_TUFT_HEIGHT, 0.72);
+  assert.equal(GRASS_CANOPY_AO_MIN, 0.84);
+  assert.equal(GRASS_CANOPY_AO_HEIGHT, 0.30);
+  assert.equal(GRASS_TIP_DESATURATION, 0.14);
+  assert.equal(GRASS_SEED_HEAD_DESATURATION, 0.38);
+  assert.equal(GRASS_BACKLIGHT_CONTRE_JOUR, 1.2);
+  // Mean archetype height stays close to 1 so the meadow neither shrinks nor towers on average.
+  const stemShare = 3 / 8;
+  const stemMean = stemShare * GRASS_STEM_HEIGHT + (1 - stemShare) * GRASS_STEM_TUFT_HEIGHT;
+  const mean = GRASS_STEM_ARCHETYPE_SHARE * stemMean + (1 - GRASS_STEM_ARCHETYPE_SHARE);
+  assert.ok(Math.abs(mean - 1) < 0.03, `mittlere Halmhöhe bleibt erhalten: ${mean}`);
+  // Tallest blade must stay inside the analytic sector bounds (maxY + 2 m): base 0.52 m × 1.17 shape
+  // × 1.75 max instance height × stem × re-roll.
+  const tallest = 0.52 * 1.17 * 1.75 * GRASS_STEM_HEIGHT * (1 + GRASS_BLADE_HEIGHT_VARIATION);
+  assert.ok(tallest < 2.0, `höchster Stängel innerhalb der Sektorbounds: ${tallest.toFixed(2)} m`);
+  const source = readFileSync(new URL("../src/grass-material.ts", import.meta.url), "utf8");
+  assert.ok(source.includes(".mul(distFade).mul(archetypeHeight).mul(bladeReroll)"), "Archetyp/Re-roll skalieren nur die Höhe, Wurzeln bleiben am Boden");
+  assert.ok(source.includes("smoothstep(0.0, GRASS_CANOPY_AO_HEIGHT, vertexStage(ly))"), "Canopy-AO nutzt die absolute Halmhöhe als Vertex-Varying");
+  assert.ok(source.includes("contreJour.mul(GRASS_BACKLIGHT_CONTRE_JOUR).add(1)"), "Gegenlicht verstärkt nur die bestehende Transluzenz");
 });
 
 test("high-tier grass budget: G7-like meadow stays within +60% triangles of the 6-blade 5.5/m² baseline", () => {

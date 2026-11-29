@@ -4,6 +4,7 @@
 //   uv.y          height fraction along the blade (0 = root, 1 = tip)
 //   color.r       per-blade hash 0..1 (wind flutter phase / colour variation)
 //   color.g       blade flexibility multiplier (outer blades bend more)
+//   color.b       low-discrepancy blade role 0..1 (stem/tuft archetype selection in the shader)
 //   uv.x          horizontal position across the blade (0..1, for midrib shading)
 // No textures — blades are narrow enough that shading is fully procedural (zero alpha overdraw).
 import { BufferAttribute, BufferGeometry } from "three/webgpu";
@@ -69,6 +70,8 @@ export function buildBladeClump(options: ClumpOptions = {}): BufferGeometry {
     const lean = Math.sin(tilt);
     const rise = Math.cos(tilt);
     const flex = 0.65 + h2 * 0.55;
+    // Golden-ratio role sequence: any role threshold selects blades spread evenly around the fan.
+    const role = (b * 0.618034 + 0.3) % 1;
 
     // rows: root (h=0), mid (h=0.55), tip (h=1). The arc pushes upper rows outward.
     // Distance LODs skip the mid row: the tip keeps the same endpoint, but the blade becomes
@@ -87,7 +90,7 @@ export function buildBladeClump(options: ClumpOptions = {}): BufferGeometry {
         const off = (side - 0.5) * 2 * row.halfW;
         positions.push(cx + ox + px * off, Math.max(0, y), cz + oz + pz * off);
         uvs.push(side, row.h);
-        colors.push(h1, flex, 0, 1);
+        colors.push(h1, flex, role, 1);
       }
     }
     // curved: root->mid quad (2), mid->tip fan (1); simple: one tapered root->tip triangle.
