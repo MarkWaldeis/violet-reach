@@ -40,6 +40,9 @@ export const shatteredMoonARadius = 0.102;
 export const shatteredMoonBRadius = 0.056;
 export const shatteredMoonCRadius = 0.021;
 
+/** Sky-colour veil over celestial bodies: `horizon` at direction.y <= 0.10, `zenith` at >= 0.50. */
+export const SKY_BODY_VEIL = { horizon: 0.46, zenith: 0.20 } as const;
+
 interface CloudCellMeta {
   name: string;
   cell_uv: [number, number, number, number];
@@ -398,6 +401,9 @@ export function createCloudBillboards(sunDir: Vector3): InstancedMesh {
  */
 export function buildCelestialBodiesNode(direction: Node<"vec3">, skyColor: Node<"vec3">, sunDir: Vector3) {
   let result: Node<"vec3"> = skyColor;
+  // Airmass veil: daytime scattering in front of the bodies grows toward the horizon, so low
+  // bodies sink into the haze instead of reading as pasted-on high-contrast decals.
+  const airVeil = mix(float(SKY_BODY_VEIL.horizon), float(SKY_BODY_VEIL.zenith), smoothstep(0.10, 0.50, direction.y));
 
   // 1. Monumental Striped Giant Planet (crisp atmospheric bands, opaque sunlit crescent, sky-merged terminator)
   {
@@ -409,7 +415,7 @@ export function buildCelestialBodiesNode(direction: Node<"vec3">, skyColor: Node
     const py = dot(direction, V).div(radius);
     const pzSky = dot(direction, P);
     const d2 = px.mul(px).add(py.mul(py));
-    const disk = smoothstep(1.0, 0.965, d2).mul(smoothstep(0.0, 0.05, pzSky));
+    const disk = smoothstep(1.0, 0.945, d2).mul(smoothstep(0.0, 0.05, pzSky));
     const nz = sqrt(float(1.0).sub(d2.min(1.0)));
 
     const tilt = 0.48;
@@ -428,7 +434,7 @@ export function buildCelestialBodiesNode(direction: Node<"vec3">, skyColor: Node
     const violetSlate = color(new Color("#7B7E91"));
 
     let albedo = mix(ivory, sand, smoothstep(0.2, 0.8, band1));
-    albedo = mix(albedo, violetSlate, smoothstep(0.3, 0.8, band2).mul(0.62));
+    albedo = mix(albedo, violetSlate, smoothstep(0.3, 0.8, band2).mul(0.48));
 
     const sunProjected = normalize(vec3(sunDir).add(U.mul(-0.72)).add(V.mul(0.48)));
     const normalWorld = normalize(U.mul(px).add(V.mul(py)).sub(P.mul(nz)));
@@ -438,7 +444,7 @@ export function buildCelestialBodiesNode(direction: Node<"vec3">, skyColor: Node
     const rim = smoothstep(0.38, 0.0, nz).mul(smoothstep(0.0, 0.40, nDotL)).mul(0.16);
 
     const litSurface = albedo.mul(limb).add(color(swatch("cloud_cream")).mul(rim));
-    const sunlitPlanet = mix(litSurface, skyColor, float(0.24));
+    const sunlitPlanet = mix(litSurface, skyColor, airVeil);
     const planetComposite = mix(skyColor, sunlitPlanet, phase);
     const aboveHorizon = smoothstep(0.02, 0.13, direction.y);
     result = mix(result, planetComposite, disk.mul(aboveHorizon));
@@ -516,7 +522,7 @@ export function buildCelestialBodiesNode(direction: Node<"vec3">, skyColor: Node
 
     const cliffBevel = smoothstep(0.56, 0.74, biteDist).oneMinus().mul(intactMask);
     const dustLight = color(new Color("#ECE6DA"));
-    const fractureShade = color(new Color("#3B4250"));
+    const fractureShade = color(new Color("#566074"));
     const rockAlbedo = mix(dustLight, fractureShade, craterTex.mul(0.76).add(cliffBevel.mul(0.52)).clamp(0, 1));
 
     const sunProjected = normalize(vec3(sunDir).add(U.mul(sunU)).add(V.mul(sunV)));
@@ -529,7 +535,7 @@ export function buildCelestialBodiesNode(direction: Node<"vec3">, skyColor: Node
     const sunlitMask = shadowVisibility > 0
       ? max(phase.max(chunkMask.mul(0.78)), float(shadowVisibility))
       : phase.max(chunkMask.mul(0.78));
-    const veiledMoon = mix(skyColor, mix(moonLit, skyColor, float(skyBlend)), sunlitMask);
+    const veiledMoon = mix(skyColor, mix(moonLit, skyColor, airVeil.max(skyBlend)), sunlitMask);
 
     const aboveHorizon = smoothstep(0.02, 0.13, direction.y);
     result = mix(result, veiledMoon, totalMask.mul(aboveHorizon));
