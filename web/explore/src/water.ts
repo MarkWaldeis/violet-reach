@@ -4,8 +4,8 @@ import {
   TextureLoader, UnsignedByteType, Group, Vector3, type Node, type PerspectiveCamera,
 } from "three/webgpu";
 import {
-  abs, attribute, cameraPosition, color, cos, dot, float, floor, Fn, fract, If, mix, mx_noise_float,
-  positionWorld, reflect, reflector, screenSize, screenUV, sin, smoothstep, sqrt, step, texture,
+  abs, attribute, cameraPosition, color, cos, dot, float, floor, Fn, fract, fwidth, If, interleavedGradientNoise, mix, mx_noise_float,
+  positionWorld, reflect, reflector, screenCoordinate, screenSize, screenUV, sin, smoothstep, sqrt, step, texture,
   transformNormalToView, vec2, vec3,
 } from "three/tsl";
 import { sunDirection } from "./atmosphere.ts";
@@ -61,9 +61,10 @@ export const WATER_REFLECTION_MAX_SCALE = 0.33;
 /**
  * 5-tap colour prefilter over the planar target: centre + 4 cross taps at `texelOffset`
  * reflected texels. At 0.20 scale one texel is 5 screen px, so 0.66 texel ≈ 3.3 px
- * (legacy 0.78 × 6.7 px ≈ 5.2 px) — still bridges bilinear texel edges with less blur.
+ * (legacy 0.78 × 6.7 px ≈ 5.2 px). The cross is rotated per pixel (IGN) and the centre tap is
+ * dithered by `centreJitter` texels so aliased low-res silhouettes do not read as staircases.
  */
-export const WATER_REFLECTION_PREFILTER = Object.freeze({ texelOffset: 0.66, centerWeight: 0.40 });
+export const WATER_REFLECTION_PREFILTER = Object.freeze({ texelOffset: 0.66, centerWeight: 0.34, rotationJitter: 1, centreJitter: 0.30 });
 
 /** Planar reflection render-target size for a drawing buffer (mirrors ReflectorNode._updateResolution). */
 export function waterReflectionTargetSize(width: number, height: number, scale = WATER_REFLECTION_PASS.resolutionScale) {
@@ -103,6 +104,89 @@ export const WATER_REFLECTION_COVERAGE = Object.freeze({
   objectBlendBreeze: 0.62,
   objectBrightnessBoost: 1.12,
 });
+
+/** Depth colour ramp (sRGB hex) and its Beer-Lambert absorb thresholds. */
+export const WATER_DEPTH_TINT = Object.freeze({
+  shallowHex: "#74BDB2",
+  midHex: "#3A8A92",
+  deepHex: "#215668",
+  absorbPerM: 0.56,
+  midAbsorbLow: 0.05,
+  midAbsorbHigh: 0.48,
+  deepAbsorbLow: 0.40,
+  deepAbsorbHigh: 0.92,
+  shallowScatter: 0.13,
+});
+
+/** CPU mirror of the body-colour ramp weights: [shallow→mid, mid→deep] for a bed depth in metres. */
+export function waterDepthTintWeights(depthM: number, tuning = WATER_DEPTH_TINT) {
+  const absorb = 1 - Math.exp(-Math.max(0, depthM) * tuning.absorbPerM);
+  return [
+    smoothstepCpu(tuning.midAbsorbLow, tuning.midAbsorbHigh, absorb),
+    smoothstepCpu(tuning.deepAbsorbLow, tuning.deepAbsorbHigh, absorb),
+  ] as const;
+}
+
+/** Submerged hero-shoal bed estimate from the waterline contact SDF (only strong contacts). */
+export const WATER_CONTACT_SHELF = Object.freeze({
+  strengthLow: 0.80,
+  strengthHigh: 0.98,
+  baseDepthM: 0.10,
+  slope: 0.22,
+  fadeStartM: 7.0,
+  fadeEndM: 11.5,
+});
+
+/** CPU mirror of the shelf-adjusted bed depth used by colour, alpha, foam and caustics. */
+export function waterContactShelfDepth(terrainDepthM: number, contactDistanceM: number, contactStrength: number, tuning = WATER_CONTACT_SHELF) {
+  const weight = smoothstepCpu(tuning.strengthLow, tuning.strengthHigh, contactStrength)
+    * (1 - smoothstepCpu(tuning.fadeStartM, tuning.fadeEndM, contactDistanceM));
+  const shelf = Math.min(terrainDepthM, tuning.baseDepthM + contactDistanceM * tuning.slope);
+  return terrainDepthM + (shelf - terrainDepthM) * weight;
+}
+
+/** Sun specular / Fresnel / small-wave tuning. */
+export const WATER_SPECULAR = Object.freeze({
+  rippleA1: 0.056,
+  rippleA2: 0.042,
+  fresnelGainCalm: 0.72,
+  fresnelGainBreeze: 0.56,
+  reflMax: 0.62,
+  sparkleScaleM: 6.5,
+  sparkleSlopeCalm: 0.07,
+  sparkleSlopeBreeze: 0.13,
+  sparklePower: 220,
+  sparkleGain: 3.4,
+  pathPower: 26,
+  pathGain: 0.30,
+});
+
+/** Thin waterline foam line (depth band, pixel-width aware) and narrowed object-contact foam. */
+export const WATER_FOAM_LINE = Object.freeze({
+  pixelWidth: 1.6,
+  minDepthM: 0.035,
+  maxDepthM: 0.6,
+  swashHz: 0.55,
+  swashAmount: 0.30,
+  breakupLow: 0.30,
+  breakupHigh: 0.60,
+  gapLow: 0.14,
+  gapHigh: 0.42,
+  fadeStartM: 120,
+  fadeEndM: 460,
+  farFloor: 0.35,
+  lakeStrength: 0.82,
+  riverStrength: 0.55,
+  contactBandM: 1.8,
+});
+
+/** Received-shadow softening on the water surface. */
+export const WATER_SHADOW = Object.freeze({ floor: 0.55, waveOffsetM: 5.0 });
+
+/** CPU mirror of the received-shadow remap (0 = full umbra, 1 = lit). */
+export function waterReceivedShadow(shadow: number, tuning = WATER_SHADOW) {
+  return tuning.floor + (1 - tuning.floor) * clamp01Cpu(shadow);
+}
 
 /** Shoreline/foam tuning shared by the shader and the pure Node test probes. */
 export const WATER_SHORE_TUNING = Object.freeze({
@@ -228,7 +312,7 @@ export function waterMaterial(surface: SurfaceData, reflection?: ReturnType<type
     .mul(smoothstep(0.0, 0.025, surfUv.y))
     .mul(smoothstep(0.0, 0.025, surfUv.x.oneMinus()))
     .mul(smoothstep(0.0, 0.025, surfUv.y.oneMinus()));
-  const depth = p.y.sub(field.r).max(0);
+  const terrainDepth = p.y.sub(field.r).max(0);
   const lake = attribute("lake", "float");
   // field.b is zero at the visible waterline and negative inside both lakes and rivers.
   // This narrow world-space coverage fade is shared by body alpha and foam: even where
@@ -260,6 +344,16 @@ export function waterMaterial(surface: SurfaceData, reflection?: ReturnType<type
     contactStrength = contactSample.a.mul(contactBounds);
     contactOutward = vec2(contactSample.g.mul(2).sub(1), contactSample.b.mul(2).sub(1));
   }
+
+  // Hero shoals (island_shoal_a, monument base, wet shore rocks) carry submerged stone terraces that
+  // the terrain heightfield does not know about. Using terrain depth (3-6 m) there gave ~87 % alpha
+  // of dark water over a pale tread 0.2 m below the surface: a desaturated, milky stepped halo.
+  // Estimate the real bed from the baked waterline SDF so the shelf reads as clear turquoise
+  // shallows (ref_10) and darkens continuously to the terrain depth beyond the terrace.
+  const shelfWeight = smoothstep(float(WATER_CONTACT_SHELF.strengthLow), float(WATER_CONTACT_SHELF.strengthHigh), contactStrength)
+    .mul(smoothstep(float(WATER_CONTACT_SHELF.fadeStartM), float(WATER_CONTACT_SHELF.fadeEndM), contactDistance).oneMinus());
+  const shelfDepth = contactDistance.mul(float(WATER_CONTACT_SHELF.slope)).add(float(WATER_CONTACT_SHELF.baseDepthM));
+  const depth = mix(terrainDepth, terrainDepth.min(shelfDepth), shelfWeight);
 
   // Broad isotropic domain-warped wind-slick vs wind-ruffled breeze field (70-240 m scale, zero straight stripes, 2 noise calls)
   const windWarp = vec2(
@@ -312,8 +406,8 @@ export function waterMaterial(surface: SurfaceData, reflection?: ReturnType<type
   const r1 = texture(waterNormalATex, uvA1).xy.mul(2).sub(1);
   const r2 = texture(waterNormalATex, uvA2).xy.mul(2).sub(1);
   const rMicro = texture(waterNormalATex, uvMicro).xy.mul(2).sub(1);
-  const nA1 = vec2(r1.x.mul(c1).add(r1.y.mul(s1)), r1.x.mul(-s1).add(r1.y.mul(c1))).mul(texFade1.mul(0.044));
-  const nA2 = vec2(r2.x.mul(c2).add(r2.y.mul(s2)), r2.x.mul(-s2).add(r2.y.mul(c2))).mul(texFade2.mul(0.034));
+  const nA1 = vec2(r1.x.mul(c1).add(r1.y.mul(s1)), r1.x.mul(-s1).add(r1.y.mul(c1))).mul(texFade1.mul(float(WATER_SPECULAR.rippleA1)));
+  const nA2 = vec2(r2.x.mul(c2).add(r2.y.mul(s2)), r2.x.mul(-s2).add(r2.y.mul(c2))).mul(texFade2.mul(float(WATER_SPECULAR.rippleA2)));
   const nLakeClose = nA1.add(nA2).mul(mix(float(0.55), float(1.30), breeze))
     .add(vec2(rMicro.x.mul(0.82).add(rMicro.y.mul(0.57)), rMicro.x.mul(-0.57).add(rMicro.y.mul(0.82))).mul(microDetail.mul(0.026)));
 
@@ -396,6 +490,12 @@ export function waterMaterial(surface: SurfaceData, reflection?: ReturnType<type
   const normal = vec3(normalXZ.x, 1, normalXZ.y).normalize();
   material.normalNode = transformNormalToView(normal);
 
+  // Water does not hold a crisp cast shadow: in-scattering lifts the umbra and the moving surface
+  // smears the penumbra. Lift the received shadow floor and look the shadow map up through a
+  // wave-displaced position so hard arch/monument edges soften and wobble (zero extra fetches).
+  material.receivedShadowPositionNode = p.add(vec3(normalXZ.x, 0, normalXZ.y).mul(float(WATER_SHADOW.waveOffsetM)));
+  material.receivedShadowNode = Fn(([shadow]: [Node<"float">]) => mix(float(WATER_SHADOW.floor), float(1), shadow)) as unknown as () => Node;
+
   // Calm sky-reflecting slicks (0.04) vs wind-ruffled darker patches (0.24)
   material.roughnessNode = mix(float(0.04), float(0.24), breeze.mul(0.84).add(windMed.mul(0.16))).clamp(0.04, 0.25);
 
@@ -407,12 +507,18 @@ export function waterMaterial(surface: SurfaceData, reflection?: ReturnType<type
   const shallowClear = smoothstep(0.04, 0.90, depth);
   const shallowTrans = smoothstep(0.0, 0.85, depth);
   const depthMod = depth.add(closeRipple.mul(0.04)).max(0);
-  const absorb = float(1).sub(depthMod.mul(0.56).negate().exp());
+  const absorb = float(1).sub(depthMod.mul(float(WATER_DEPTH_TINT.absorbPerM)).negate().exp());
   const effAbsorb = absorb.max(lake.oneMinus().mul(smoothstep(0.15, 1.2, depth).mul(0.52)));
-  const shallowCol = color(new Color("#6A9391"));
-  const midCol = color(new Color("#356B70"));
-  const deepCol = color(new Color("#204A52"));
-  const waterBodyBase = mix(mix(shallowCol, midCol, smoothstep(0.05, 0.44, effAbsorb)), deepCol, smoothstep(0.36, 0.90, effAbsorb));
+  // ref_10 depth ramp: luminous (but not neon) turquoise over pale sand in the first metre,
+  // teal through the shelf, then a cooler blue body. Driven by the same Beer-Lambert absorb.
+  const shallowCol = color(new Color(WATER_DEPTH_TINT.shallowHex));
+  const midCol = color(new Color(WATER_DEPTH_TINT.midHex));
+  const deepCol = color(new Color(WATER_DEPTH_TINT.deepHex));
+  const waterBodyBase = mix(
+    mix(shallowCol, midCol, smoothstep(float(WATER_DEPTH_TINT.midAbsorbLow), float(WATER_DEPTH_TINT.midAbsorbHigh), effAbsorb)),
+    deepCol,
+    smoothstep(float(WATER_DEPTH_TINT.deepAbsorbLow), float(WATER_DEPTH_TINT.deepAbsorbHigh), effAbsorb),
+  );
   // Visible +-14% wind-slick vs wind-ruffled luminance modulation for natural windswept depth from H1/H2/F1/F2
   const windLuma = mix(float(1.14), float(0.86), breeze.mul(effAbsorb.mul(0.80).add(0.20)));
   const macroTone = mix(float(0.95), float(1.05), windMed);
@@ -445,12 +551,28 @@ export function waterMaterial(surface: SurfaceData, reflection?: ReturnType<type
   const foamBreakupMask = smoothstep(float(WATER_SHORE_TUNING.foamBreakupLow), float(WATER_SHORE_TUNING.foamBreakupHigh), foamBreakup);
   const foamPatchMask = smoothstep(float(WATER_SHORE_TUNING.foamPatchLow), float(WATER_SHORE_TUNING.foamPatchHigh), foamCluster);
   const foamDistFade = smoothstep(95, 210, dist).oneMinus();
-  const contactFoam = smoothstep(0.06, 4.2, contactDistance).oneMinus()
+  const contactFoam = smoothstep(float(0.05), float(WATER_FOAM_LINE.contactBandM), contactDistance).oneMinus()
     .mul(contactStrength)
     .mul(foamBreakupMask.mul(0.70).add(0.30))
     .mul(foamPatchMask.mul(0.75).add(0.25))
     .mul(foamDistFade)
     .mul(0.95);
+  // Thin, broken waterline foam keyed to the real (shelf-adjusted) bed depth. The old depth foam is
+  // multiplied by waterEdgeFade, which is ~0 exactly at the waterline, so no line ever survived.
+  // fwidth keeps the band >= ~1-2 px on steep banks/far shores and a few decimetres on flat beaches;
+  // the swash breathes with world time only (frozen time => frozen line).
+  const lineWidth = fwidth(depth).mul(float(WATER_FOAM_LINE.pixelWidth)).max(float(WATER_FOAM_LINE.minDepthM)).min(float(WATER_FOAM_LINE.maxDepthM));
+  const lineSwash = sin(time.mul(float(WATER_FOAM_LINE.swashHz)).add(foamCluster.mul(6.2832)).add(along.mul(0.07)))
+    .mul(float(WATER_FOAM_LINE.swashAmount)).add(1);
+  const lineOuter = lineWidth.mul(lineSwash);
+  const lineBand = smoothstep(float(0.0), lineWidth.mul(0.35), depth)
+    .mul(smoothstep(lineOuter.mul(0.6), lineOuter.mul(1.8), depth).oneMinus());
+  const lineBreakup = smoothstep(float(WATER_FOAM_LINE.breakupLow), float(WATER_FOAM_LINE.breakupHigh), foamBreakup)
+    .mul(smoothstep(float(WATER_FOAM_LINE.gapLow), float(WATER_FOAM_LINE.gapHigh), foamCluster));
+  const lineDistFade = smoothstep(float(WATER_FOAM_LINE.fadeStartM), float(WATER_FOAM_LINE.fadeEndM), dist)
+    .mul(float(1 - WATER_FOAM_LINE.farFloor)).oneMinus();
+  const foamLine = lineBand.mul(lineBreakup).mul(lineDistFade).mul(surfEdgeFade)
+    .mul(mix(float(WATER_FOAM_LINE.riverStrength), float(WATER_FOAM_LINE.lakeStrength), lake));
   const foamFactor = foamBreakupMask
     .mul(foamShape)
     .mul(foamPatchMask)
@@ -460,6 +582,7 @@ export function waterMaterial(surface: SurfaceData, reflection?: ReturnType<type
     .mul(foamDistFade)
     .mul(float(WATER_SHORE_TUNING.foamStrength))
     .max(contactFoam)
+    .max(foamLine)
     .clamp(0, float(WATER_SHORE_TUNING.foamMax));
 
   // Daylight Voronoi shallow-water caustics (ported from shader_reference/water.gdshader caustics_lod)
@@ -568,14 +691,26 @@ export function waterMaterial(surface: SurfaceData, reflection?: ReturnType<type
     // The planar target is a quarter of screen resolution. Filter its colour over ~2/3 of a reflected
     // texel so magnification cannot read as hard vector facets; the depth sample remains
     // single-tap so object/sky coverage does not bleed across silhouettes.
-    const reflectionTexel = vec2(1).div(screenSize.mul(float(WATER_REFLECTION_PASS.resolutionScale))).mul(float(WATER_REFLECTION_PREFILTER.texelOffset));
+    const reflectionTexel = vec2(1).div(screenSize.mul(float(WATER_REFLECTION_PASS.resolutionScale)));
+    // Stair steps at 0.20 come from the aliased low-res target, not from bilinear filtering. Rotate the
+    // 4-tap cross per pixel (interleaved gradient noise, screen-space => deterministic under frozen time)
+    // and dither the centre by a fraction of a texel: aliased silhouette steps dissolve into a soft,
+    // fine-grained edge at the same 5 fetches instead of a regular staircase.
+    const ign = interleavedGradientNoise(screenCoordinate);
+    const tapAngle = ign.mul(float(Math.PI * 2 * WATER_REFLECTION_PREFILTER.rotationJitter));
+    const tapC = cos(tapAngle).mul(float(WATER_REFLECTION_PREFILTER.texelOffset));
+    const tapS = sin(tapAngle).mul(float(WATER_REFLECTION_PREFILTER.texelOffset));
+    const tapA = vec2(tapC, tapS).mul(reflectionTexel);
+    const tapB = vec2(tapS.negate(), tapC).mul(reflectionTexel);
+    const centreJitter = vec2(tapS, tapC.negate()).mul(reflectionTexel)
+      .mul(float(WATER_REFLECTION_PREFILTER.centreJitter / WATER_REFLECTION_PREFILTER.texelOffset));
     const sampleReflection = (uv: Node<"vec2">) => reflection.sample(uv).rgb;
     const crossWeight = float((1 - WATER_REFLECTION_PREFILTER.centerWeight) / 4);
-    const filteredReflection = sampleReflection(reflectionUV).mul(float(WATER_REFLECTION_PREFILTER.centerWeight))
-      .add(sampleReflection(reflectionUV.add(vec2(reflectionTexel.x, 0))).mul(crossWeight))
-      .add(sampleReflection(reflectionUV.sub(vec2(reflectionTexel.x, 0))).mul(crossWeight))
-      .add(sampleReflection(reflectionUV.add(vec2(0, reflectionTexel.y))).mul(crossWeight))
-      .add(sampleReflection(reflectionUV.sub(vec2(0, reflectionTexel.y))).mul(crossWeight));
+    const filteredReflection = sampleReflection(reflectionUV.add(centreJitter)).mul(float(WATER_REFLECTION_PREFILTER.centerWeight))
+      .add(sampleReflection(reflectionUV.add(tapA)).mul(crossWeight))
+      .add(sampleReflection(reflectionUV.sub(tapA)).mul(crossWeight))
+      .add(sampleReflection(reflectionUV.add(tapB)).mul(crossWeight))
+      .add(sampleReflection(reflectionUV.sub(tapB)).mul(crossWeight));
 
     const flatLake = smoothstep(0.35, 3.2, p.y.sub(lakeY).abs()).oneMinus();
     const skyRefl = analyticSky.mul(0.58);
@@ -595,8 +730,10 @@ export function waterMaterial(surface: SurfaceData, reflection?: ReturnType<type
   const shoreAlpha = smoothstep(float(0.0), float(WATER_SHORE_TUNING.depthFadeWidthM), depth).mul(waterEdgeFade).mul(surfEdgeFade);
   const riverOrDeep = shallowClear.max(lake.oneMinus().mul(0.80));
   const reflFloor = mix(float(0.03), mix(float(0.07), float(0.18), slick), shallowClear.max(lake.oneMinus().mul(0.45)));
-  const reflRaw = fresnel.mul(mix(float(0.38), float(0.50), slick)).add(mix(float(0.025), float(0.12), slick));
-  const reflMix = reflRaw.mul(riverOrDeep.mul(0.82).add(0.18)).mul(foamFactor.oneMinus()).clamp(reflFloor, 0.46);
+  // Steeper Schlick response: looking down shows the depth ramp, grazing water turns into a mirror.
+  const reflRaw = fresnel.mul(mix(float(WATER_SPECULAR.fresnelGainBreeze), float(WATER_SPECULAR.fresnelGainCalm), slick))
+    .add(mix(float(0.02), float(0.08), slick));
+  const reflMix = reflRaw.mul(riverOrDeep.mul(0.82).add(0.18)).mul(foamFactor.oneMinus()).clamp(reflFloor, float(WATER_SPECULAR.reflMax));
 
   // Energy-conserving split: desaturated coastal underwater diffuse + restrained subsurface scatter + tempered reflection
   const contactMeniscus = smoothstep(0.02, 2.60, contactDistance).oneMinus()
@@ -607,17 +744,27 @@ export function waterMaterial(surface: SurfaceData, reflection?: ReturnType<type
   material.colorNode = mix(bodyDiffuse, color(swatch("cloud_cream")), foamFactor);
 
   const shallowBand = smoothstep(0.05, 0.45, depth).mul(smoothstep(0.65, 2.8, depth).oneMinus());
-  const waterScatter = waterBody.mul(mix(float(0.035), float(0.070), shallowBand.mul(lake))).mul(foamFactor.oneMinus());
+  // Shallow-band single scattering keeps the turquoise shelf luminous under any sun angle.
+  const waterScatter = waterBody.mul(mix(float(0.035), float(WATER_DEPTH_TINT.shallowScatter), shallowBand.mul(lake.mul(0.7).add(0.3)))).mul(foamFactor.oneMinus());
   const depthAlpha = mix(float(0.06), float(0.94), effAbsorb.mul(shallowTrans.mul(0.55).add(0.45))).max(fresnel.mul(0.20).mul(shallowClear));
   const foamOpacity = foamFactor.mul(smoothstep(0.0, 0.015, depth)).mul(surfEdgeFade);
   material.opacityNode = shoreAlpha.mul(depthAlpha).max(foamOpacity).clamp(0, 0.98);
   material.specularIntensityNode = mix(float(0.14), float(0.34), slick).mul(shallowClear).mul(shoreAlpha);
 
   // Crisp ref_10 directional golden sun-glint shimmer + sunlit wavelet crest catch + warm shallow caustics
-  const glintNormal = vec3(normalXZ.x.mul(2.2), 1, normalXZ.y.mul(2.2)).normalize();
+  // Two-lobe sun specular: a broad, smooth sun path from the macro normal plus tight sparkles
+  // from a dedicated small-wave fetch (glint-only, so its tiling never reaches reflections or
+  // diffuse lighting; mipmaps flatten it smoothly with distance).
   const half = toEye.add(vec3(sunDirection)).normalize();
+  const glintUv = vec2(p.x.mul(0.6428).sub(p.z.mul(0.7660)), p.x.mul(0.7660).add(p.z.mul(0.6428)))
+    .div(float(WATER_SPECULAR.sparkleScaleM)).add(vec2(time.mul(0.11), time.mul(-0.13)));
+  const glintDetail = texture(waterNormalATex, glintUv).xy.mul(2).sub(1)
+    .mul(mix(float(WATER_SPECULAR.sparkleSlopeCalm), float(WATER_SPECULAR.sparkleSlopeBreeze), breeze));
+  const glintNormal = vec3(normalXZ.x.mul(2.2).add(glintDetail.x), 1, normalXZ.y.mul(2.2).add(glintDetail.y)).normalize();
   const ndoth = glintNormal.dot(half).max(0.0001);
-  const sunGlint = ndoth.pow(140).mul(2.4);
+  const pathNormal = vec3(normalXZ.x.mul(1.4), 1, normalXZ.y.mul(1.4)).normalize();
+  const sunPath = pathNormal.dot(half).max(0.0001).pow(float(WATER_SPECULAR.pathPower)).mul(float(WATER_SPECULAR.pathGain));
+  const sunGlint = ndoth.pow(float(WATER_SPECULAR.sparklePower)).mul(float(WATER_SPECULAR.sparkleGain)).add(sunPath);
   const waveSlope = normalXZ.length();
   const sunFace = glintNormal.dot(vec3(sunDirection)).clamp(0, 1);
   const grazing = ndotv.oneMinus().clamp(0, 1);

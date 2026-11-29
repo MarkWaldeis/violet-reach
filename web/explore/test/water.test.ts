@@ -21,6 +21,14 @@ const {
   WATER_REFLECTION_PREFILTER,
   waterReflectionTargetSize,
   WATER_SHORE_TUNING,
+  WATER_DEPTH_TINT,
+  WATER_SHADOW,
+  waterReceivedShadow,
+  WATER_FOAM_LINE,
+  WATER_SPECULAR,
+  WATER_CONTACT_SHELF,
+  waterContactShelfDepth,
+  waterDepthTintWeights,
   waterDepthFade,
   waterEdgeFade,
   waterFoamBreakupGate,
@@ -78,6 +86,8 @@ test("planar reflection pass stays single, bounded and mipmapped; tuning ranges 
   assert.ok(texelOffset >= 0.5 && texelOffset < 0.78);
   assert.ok(texelOffset / WATER_REFLECTION_PASS.resolutionScale < 0.78 / 0.15, "weniger Bildschirm-Blur als vorher");
   assert.ok(centerWeight > 0.2 && centerWeight < 0.6);
+  assert.equal(WATER_REFLECTION_PREFILTER.rotationJitter, 1, "Kreuz rotiert pro Pixel über den vollen Winkel");
+  assert.ok(WATER_REFLECTION_PREFILTER.centreJitter > 0 && WATER_REFLECTION_PREFILTER.centreJitter < 0.5, "Zentrums-Dither bleibt unter einem halben Texel");
   assert.ok(WATER_REFLECTION_DISTORTION.distanceFarM > WATER_REFLECTION_DISTORTION.distanceNearM);
   assert.ok(WATER_REFLECTION_DISTORTION.steepViewEnd > WATER_REFLECTION_DISTORTION.steepViewStart);
   assert.ok(WATER_REFLECTION_DISTORTION.shoreFadeDepthM > WATER_REFLECTION_DISTORTION.shoreFullDepthM);
@@ -198,6 +208,81 @@ test("water material with planar reflection constructs a clamped distortion UV n
     WATER_REFLECTION_COVERAGE.objectBrightnessBoost,
   ]) assert.ok(reflectionConstants.has(expected), `Reflexionsmischung enthält Coverage-Konstante ${expected}`);
 
+  water.dispose();
+  surface.map.dispose();
+});
+
+test("depth tint ramps from luminous shallow turquoise to a cooler, darker blue body", async () => {
+  const { Color, SRGBColorSpace } = await import("three/webgpu");
+  const hsl = (hex: string) => new Color(hex).getHSL({ h: 0, s: 0, l: 0 }, SRGBColorSpace);
+  const shallow = hsl(WATER_DEPTH_TINT.shallowHex), mid = hsl(WATER_DEPTH_TINT.midHex), deep = hsl(WATER_DEPTH_TINT.deepHex);
+  assert.ok(shallow.l > mid.l && mid.l > deep.l, "Helligkeit nimmt mit der Tiefe ab");
+  assert.ok(deep.h > shallow.h, "Tiefe kippt von Türkis Richtung Blau");
+  assert.ok(shallow.s < 0.45, "kein karibisches Neon");
+  const [m0, d0] = waterDepthTintWeights(0.1);
+  const [m1] = waterDepthTintWeights(1.0);
+  const [m4, d4] = waterDepthTintWeights(4.0);
+  assert.ok(m0 < 0.1 && d0 === 0, "Flachwasser bleibt türkis");
+  assert.ok(m1 > m0 && m1 < 1, "Schelf geht kontinuierlich in Petrol über");
+  assert.ok(m4 === 1 && d4 > 0.8, "tiefer See erreicht den blauen Körper");
+});
+
+test("hero shoal contact shelf replaces the 4-6 m terrain depth near the island waterline", () => {
+  // Island (strength 1.0) over 4.6 m terrain: tread zone becomes clear shallows, then rejoins terrain depth.
+  const atContour = waterContactShelfDepth(4.6, 0.2, 1.0);
+  const onTread = waterContactShelfDepth(4.6, 4.0, 1.0);
+  const beyond = waterContactShelfDepth(4.6, WATER_CONTACT_SHELF.fadeEndM, 1.0);
+  assert.ok(atContour < 0.2, `Kontaktlinie flach (${atContour})`);
+  assert.ok(onTread > atContour && onTread < 1.2, `Terrasse bleibt Flachwasser (${onTread})`);
+  assert.equal(beyond, 4.6, "ausserhalb des Schelfs gilt wieder die Terrain-Tiefe");
+  // Weak contacts (bridge 0.68, gate 0.72) and absent contacts keep the terrain depth.
+  assert.equal(waterContactShelfDepth(4.6, 1.0, 0.68), 4.6);
+  assert.equal(waterContactShelfDepth(4.6, 1.0, 0), 4.6);
+  // Never deeper than the terrain.
+  assert.equal(waterContactShelfDepth(0.05, 3.0, 1.0), 0.05);
+});
+
+test("sun specular has a broad path lobe plus tight sparkles and a steeper Fresnel ceiling", async () => {
+  assert.ok(WATER_SPECULAR.sparklePower > WATER_SPECULAR.pathPower * 4, "Glitzer deutlich enger als der Sonnenpfad");
+  assert.ok(WATER_SPECULAR.pathGain < WATER_SPECULAR.sparkleGain / 4, "breiter Pfad bleibt gedämpft (kein Bloom-Teppich)");
+  assert.ok(WATER_SPECULAR.reflMax > 0.46 && WATER_SPECULAR.reflMax <= 0.7, "Grazing-Spiegel stärker als vorher, aber begrenzt");
+  assert.ok(WATER_SPECULAR.fresnelGainCalm > WATER_SPECULAR.fresnelGainBreeze);
+  assert.ok(WATER_SPECULAR.rippleA1 <= 0.06 && WATER_SPECULAR.rippleA2 <= 0.045, "Kleinwellen bleiben unterhalb der Kachel-Sichtbarkeit");
+  const surface = await testSurface();
+  const water = waterMaterial(surface, undefined, 10.03);
+  const constants = shaderScalarConstants(water.emissiveNode);
+  for (const expected of [WATER_SPECULAR.sparklePower, WATER_SPECULAR.pathPower, WATER_SPECULAR.pathGain, WATER_SPECULAR.reflMax]) {
+    assert.ok(constants.has(expected), `Emissive-Graph enthält ${expected}`);
+  }
+  water.dispose();
+  surface.map.dispose();
+});
+
+test("waterline foam line is thin, broken, pixel-aware and the contact foam band is narrowed", async () => {
+  assert.ok(WATER_FOAM_LINE.contactBandM <= 2.0, "Kontakt-Schaum kein 4 m breiter Milchring mehr");
+  assert.ok(WATER_FOAM_LINE.minDepthM < WATER_FOAM_LINE.maxDepthM && WATER_FOAM_LINE.maxDepthM <= 0.6);
+  assert.ok(WATER_FOAM_LINE.breakupLow > 0 && WATER_FOAM_LINE.gapLow > 0, "Linie bricht wirklich auf (echte Nullbereiche)");
+  assert.ok(WATER_FOAM_LINE.farFloor < 0.5, "Luftbild: Linie gedämpft, keine Vektor-Kontur");
+  assert.ok(WATER_FOAM_LINE.lakeStrength <= WATER_SHORE_TUNING.foamMax + 0.1);
+  const surface = await testSurface();
+  const water = waterMaterial(surface, undefined, 10.03);
+  const constants = shaderScalarConstants(water.colorNode);
+  for (const expected of [WATER_FOAM_LINE.pixelWidth, WATER_FOAM_LINE.swashHz, WATER_FOAM_LINE.breakupHigh]) {
+    assert.ok(constants.has(expected), `Farb-Graph enthält Schaumlinien-Konstante ${expected}`);
+  }
+  water.dispose();
+  surface.map.dispose();
+});
+
+test("water softens received shadows: lifted umbra and wave-displaced shadow lookup", async () => {
+  assert.equal(waterReceivedShadow(1), 1);
+  assert.equal(waterReceivedShadow(0), WATER_SHADOW.floor);
+  assert.ok(WATER_SHADOW.floor >= 0.4 && WATER_SHADOW.floor <= 0.7, "Schatten bleibt lesbar, aber nicht hart schwarz");
+  assert.ok(WATER_SHADOW.waveOffsetM > 0 && WATER_SHADOW.waveOffsetM <= 8, "Wellen-Versatz bleibt im Dezimeterbereich (normalXZ ~0.05)");
+  const surface = await testSurface();
+  const water = waterMaterial(surface, undefined, 10.03);
+  assert.ok(water.receivedShadowNode, "receivedShadowNode gesetzt");
+  assert.ok(water.receivedShadowPositionNode, "receivedShadowPositionNode gesetzt");
   water.dispose();
   surface.map.dispose();
 });
