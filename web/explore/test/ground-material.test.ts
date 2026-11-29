@@ -17,7 +17,14 @@ const {
   evaluateDistantCliffCalm,
   evaluateEdgeBreak,
   evaluateFarRockMask,
+  evaluateFarScreeFan,
   evaluateMacroGroundBlend,
+  evaluateMeadowMosaic,
+  evaluateMeadowReliefGradient,
+  evaluateMeadowReliefHeight,
+  evaluateMeadowTintFade,
+  evaluateMountainTint,
+  MEADOW_MOSAIC_TINTS,
   evaluatePathEdgeWarp,
   evaluateRockProjectionWeights,
   evaluateShoreEdgeHeightWarp,
@@ -248,4 +255,116 @@ test("rock projection weights stay continuous across biplanar slot swaps", () =>
   }
   assert.ok(bad.length / samples < 0.004, `${bad.length} jumps`);
   for (const [slope, az] of bad) assert.ok(Math.abs(az - 45) < 6 && slope > 44 && slope < 54, `jump at ${slope}/${az}`);
+});
+
+test("meadow mosaic splits open meadow into exclusive, crisp ground families with a neutral band", () => {
+  const counts = { dry: 0, lush: 0, moss: 0, flower: 0, soil: 0, base: 0 };
+  let n = 0;
+  for (let a = 0.15; a <= 0.85; a += 0.02) {
+    for (let b = 0.15; b <= 0.85; b += 0.02) {
+      for (const [m18, sm] of [[0.3, 0.4], [0.5, 0.5], [0.7, 0.6], [0.85, 0.8]]) {
+        const f = evaluateMeadowMosaic(a, b, m18, sm);
+        const sum = f.dry + f.lush + f.moss + f.flower + f.soil;
+        assert.ok(sum <= 1 + 1e-9, `families overlap at ${a},${b}`);
+        for (const v of Object.values(f)) assert.ok(v >= 0 && v <= 1);
+        const top = (Object.entries(f) as [keyof typeof counts, number][]).find(([, v]) => v > 0.5)?.[0] ?? "base";
+        counts[top]++;
+        n++;
+      }
+    }
+  }
+  // Every family is present, base grass keeps a real share; no family swallows the meadow.
+  for (const [k, c] of Object.entries(counts)) {
+    assert.ok(c / n > 0.01, `${k} missing`);
+    assert.ok(c / n < 0.5, `${k} dominates`);
+  }
+  // Crisp: across the hi threshold the dry family goes 0 -> 1 within one 0.055 noise step (~4 m).
+  assert.ok(evaluateMeadowMosaic(0.575, 0.7, 0.5, 0.5).dry < 0.01);
+  assert.ok(evaluateMeadowMosaic(0.64, 0.7, 0.5, 0.5).dry > 0.99);
+  // Moisture (hollow/north/damp) tilts high-B patches from dry/moss towards flower/lush, never creates new area.
+  const dryFlat = evaluateMeadowMosaic(0.7, 0.53, 0.5, 0.5, 0);
+  const dryHollow = evaluateMeadowMosaic(0.7, 0.53, 0.5, 0.5, 1);
+  assert.ok(dryHollow.dry < dryFlat.dry);
+  assert.ok(Math.abs(dryHollow.dry + dryHollow.flower - dryFlat.dry - dryFlat.flower) < 1e-9);
+  assert.ok(evaluateMeadowMosaic(0.3, 0.53, 0.5, 0.5, 1).lush > evaluateMeadowMosaic(0.3, 0.53, 0.5, 0.5, 0).lush);
+});
+
+test("meadow mosaic tints are distinct hue/value families and stay out of close and far views", () => {
+  const grass = [0.143, 0.158, 0.059]; // linear grass_green-ish olive
+  const hue = (c: readonly number[]) => {
+    const [r, g, b] = c; const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+    const h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    return (h * 60 + 360) % 360;
+  };
+  const tinted = Object.fromEntries(Object.entries(MEADOW_MOSAIC_TINTS).map(([k, t]) => [k, grass.map((v, i) => v * t[i])]));
+  const luma = (c: number[]) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  assert.ok(luma(tinted.lush) < luma(grass) * 0.88, "clover-dark lush is clearly darker");
+  assert.ok(hue(tinted.lush) > hue(grass) + 2, "lush is cooler/greener");
+  assert.ok(hue(tinted.dry) < hue(grass) - 2, "dry is warmer/straw");
+  assert.ok(luma(tinted.moss) < luma(grass) && hue(tinted.moss) < hue(tinted.lush));
+  for (const t of Object.values(MEADOW_MOSAIC_TINTS)) for (const v of t) assert.ok(v > 0.6 && v < 1.15, "no garish multipliers");
+  assert.equal(evaluateMeadowTintFade(10), 0);
+  assert.equal(evaluateMeadowTintFade(60), 1);
+  assert.equal(evaluateMeadowTintFade(400), 1);
+  assert.equal(evaluateMeadowTintFade(950), 0);
+});
+
+test("midfield meadow relief is an analytic, bounded 14-37 m undulation that stays out of close and far views", () => {
+  let maxSlope = 0, sumX = 0, sumZ = 0;
+  for (let x = -200; x <= 200; x += 3.7) {
+    for (let z = -200; z <= 200; z += 4.1) {
+      const m55 = 0.5 + 0.3 * Math.sin(x * 0.01), mos = 0.5 + 0.3 * Math.cos(z * 0.012);
+      const [gx, gz] = evaluateMeadowReliefGradient(x, z, m55, mos, 100);
+      maxSlope = Math.max(maxSlope, Math.hypot(gx, gz));
+      sumX += gx * gx; sumZ += gz * gz;
+    }
+  }
+  assert.ok(maxSlope < 0.35, `max tilt ${maxSlope}`);
+  assert.ok(maxSlope > 0.12, "visible light/dark rhythm");
+  assert.ok(Math.min(sumX, sumZ) / Math.max(sumX, sumZ) > 0.35, "no single-axis corduroy");
+  // Gradient is the true derivative of the mirrored height (consistent shading for fixed phase noise).
+  const e = 0.01;
+  for (const [x, z] of [[3, 7], [41, -12], [-88, 130]]) {
+    const [gx, gz] = evaluateMeadowReliefGradient(x, z, 0.4, 0.6, 100);
+    const fx = (evaluateMeadowReliefHeight(x + e, z, 0.4, 0.6) - evaluateMeadowReliefHeight(x - e, z, 0.4, 0.6)) / (2 * e);
+    const fz = (evaluateMeadowReliefHeight(x, z + e, 0.4, 0.6) - evaluateMeadowReliefHeight(x, z - e, 0.4, 0.6)) / (2 * e);
+    assert.ok(Math.abs(gx - fx) < 1e-5 && Math.abs(gz - fz) < 1e-5);
+  }
+  for (const d of [0, 8, 12]) assert.deepEqual(evaluateMeadowReliefGradient(5, 9, 0.5, 0.5, d).map(Math.abs), [0, 0]);
+  assert.deepEqual(evaluateMeadowReliefGradient(5, 9, 0.5, 0.5, 600).map(Math.abs), [0, 0]);
+  // The finest octave is gone by 220 m: beyond that only the 23/37 m waves remain.
+  const far = evaluateMeadowReliefGradient(5, 9, 0.5, 0.5, 250);
+  assert.ok(Number.isFinite(far[0]) && Math.hypot(...far) < 0.35);
+});
+
+test("distant mountain tint is identity up close and gives warm sun faces, cool shaded scree, ridges and gullies", () => {
+  const base = { aspect: 0, macroAo: 0.72, rock: 1 };
+  for (const d of [0, 60, 180]) {
+    for (const aspect of [-0.5, 0.5]) for (const macroAo of [0.3, 0.95]) {
+      assert.deepEqual(evaluateMountainTint({ aspect, macroAo, rock: 1, distanceM: d, lichen: 1, ochre: 1 }), [1, 1, 1]);
+    }
+  }
+  const sun = evaluateMountainTint({ ...base, aspect: 0.5, distanceM: 1500 });
+  const shade = evaluateMountainTint({ ...base, aspect: -0.5, distanceM: 1500 });
+  assert.ok(sun[0] / sun[2] > 1.15, "sun-facing rock is warm");
+  assert.ok(shade[1] > shade[0] && shade[2] > shade[0], "shaded rock is cooler/greener");
+  const ridge = evaluateMountainTint({ ...base, macroAo: 0.95, distanceM: 1500 });
+  const gully = evaluateMountainTint({ ...base, macroAo: 0.40, distanceM: 1500 });
+  const lum = (c: number[]) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  const mid = evaluateMountainTint({ ...base, distanceM: 1500 });
+  assert.ok(lum(ridge) > lum(mid) * 1.04 && lum(gully) < lum(mid) * 0.9);
+  // Vegetated far slopes only get a reduced aspect share, no ridge highlight or rock weathering.
+  const veg = evaluateMountainTint({ aspect: 0.5, macroAo: 0.95, rock: 0, distanceM: 1500, lichen: 1, ochre: 1 });
+  assert.ok(Math.abs(veg[0] - 1) < Math.abs(sun[0] - 1) * 0.5);
+  for (const c of [sun, shade, ridge, gully, veg]) for (const v of c) assert.ok(v > 0.6 && v < 1.25);
+});
+
+test("far scree fans sit at moderate-slope rock feet, never on flat lowland or on the cliff itself", () => {
+  assert.ok(evaluateFarScreeFan(0.12, 0.05, 0.5, 0.5, 1) > 0.5);
+  assert.equal(evaluateFarScreeFan(0.02, 0.0, 0.5, 0.5, 1), 0, "flat ground");
+  assert.equal(evaluateFarScreeFan(0.12, 0.05, 0.02, 0.5, 1), 0, "no rock nearby");
+  assert.equal(evaluateFarScreeFan(0.30, 0.9, 0.8, 0.5, 1), 0, "the exposed cliff keeps its rock material");
+  assert.equal(evaluateFarScreeFan(0.12, 0.05, 0.5, 0.5, 0), 0, "near views keep the authored screeBand");
+  assert.ok(evaluateFarScreeFan(0.12, 0.05, 0.5, 0.40, 1) > evaluateFarScreeFan(0.12, 0.05, 0.5, 0.85, 1), "gully-led");
+  for (let s = 0; s <= 0.5; s += 0.05) assert.ok(evaluateFarScreeFan(s, 0, 1, 0.3, 1) <= 0.6 + 1e-12);
 });
