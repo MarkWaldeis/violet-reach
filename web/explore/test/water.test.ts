@@ -21,6 +21,8 @@ const {
   WATER_REFLECTION_PREFILTER,
   waterReflectionTargetSize,
   WATER_SHORE_TUNING,
+  WATER_DEPTH_TINT,
+  waterDepthTintWeights,
   waterDepthFade,
   waterEdgeFade,
   waterFoamBreakupGate,
@@ -200,4 +202,19 @@ test("water material with planar reflection constructs a clamped distortion UV n
 
   water.dispose();
   surface.map.dispose();
+});
+
+test("depth tint ramps from luminous shallow turquoise to a cooler, darker blue body", async () => {
+  const { Color, SRGBColorSpace } = await import("three/webgpu");
+  const hsl = (hex: string) => new Color(hex).getHSL({ h: 0, s: 0, l: 0 }, SRGBColorSpace);
+  const shallow = hsl(WATER_DEPTH_TINT.shallowHex), mid = hsl(WATER_DEPTH_TINT.midHex), deep = hsl(WATER_DEPTH_TINT.deepHex);
+  assert.ok(shallow.l > mid.l && mid.l > deep.l, "Helligkeit nimmt mit der Tiefe ab");
+  assert.ok(deep.h > shallow.h, "Tiefe kippt von Türkis Richtung Blau");
+  assert.ok(shallow.s < 0.45, "kein karibisches Neon");
+  const [m0, d0] = waterDepthTintWeights(0.1);
+  const [m1] = waterDepthTintWeights(1.0);
+  const [m4, d4] = waterDepthTintWeights(4.0);
+  assert.ok(m0 < 0.1 && d0 === 0, "Flachwasser bleibt türkis");
+  assert.ok(m1 > m0 && m1 < 1, "Schelf geht kontinuierlich in Petrol über");
+  assert.ok(m4 === 1 && d4 > 0.8, "tiefer See erreicht den blauen Körper");
 });

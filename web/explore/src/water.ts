@@ -104,6 +104,28 @@ export const WATER_REFLECTION_COVERAGE = Object.freeze({
   objectBrightnessBoost: 1.12,
 });
 
+/** Depth colour ramp (sRGB hex) and its Beer-Lambert absorb thresholds. */
+export const WATER_DEPTH_TINT = Object.freeze({
+  shallowHex: "#74BDB2",
+  midHex: "#3A8A92",
+  deepHex: "#215668",
+  absorbPerM: 0.56,
+  midAbsorbLow: 0.05,
+  midAbsorbHigh: 0.48,
+  deepAbsorbLow: 0.40,
+  deepAbsorbHigh: 0.92,
+  shallowScatter: 0.13,
+});
+
+/** CPU mirror of the body-colour ramp weights: [shallow→mid, mid→deep] for a bed depth in metres. */
+export function waterDepthTintWeights(depthM: number, tuning = WATER_DEPTH_TINT) {
+  const absorb = 1 - Math.exp(-Math.max(0, depthM) * tuning.absorbPerM);
+  return [
+    smoothstepCpu(tuning.midAbsorbLow, tuning.midAbsorbHigh, absorb),
+    smoothstepCpu(tuning.deepAbsorbLow, tuning.deepAbsorbHigh, absorb),
+  ] as const;
+}
+
 /** Shoreline/foam tuning shared by the shader and the pure Node test probes. */
 export const WATER_SHORE_TUNING = Object.freeze({
   edgeFadeWidthM: 2.40,
@@ -407,12 +429,18 @@ export function waterMaterial(surface: SurfaceData, reflection?: ReturnType<type
   const shallowClear = smoothstep(0.04, 0.90, depth);
   const shallowTrans = smoothstep(0.0, 0.85, depth);
   const depthMod = depth.add(closeRipple.mul(0.04)).max(0);
-  const absorb = float(1).sub(depthMod.mul(0.56).negate().exp());
+  const absorb = float(1).sub(depthMod.mul(float(WATER_DEPTH_TINT.absorbPerM)).negate().exp());
   const effAbsorb = absorb.max(lake.oneMinus().mul(smoothstep(0.15, 1.2, depth).mul(0.52)));
-  const shallowCol = color(new Color("#6A9391"));
-  const midCol = color(new Color("#356B70"));
-  const deepCol = color(new Color("#204A52"));
-  const waterBodyBase = mix(mix(shallowCol, midCol, smoothstep(0.05, 0.44, effAbsorb)), deepCol, smoothstep(0.36, 0.90, effAbsorb));
+  // ref_10 depth ramp: luminous (but not neon) turquoise over pale sand in the first metre,
+  // teal through the shelf, then a cooler blue body. Driven by the same Beer-Lambert absorb.
+  const shallowCol = color(new Color(WATER_DEPTH_TINT.shallowHex));
+  const midCol = color(new Color(WATER_DEPTH_TINT.midHex));
+  const deepCol = color(new Color(WATER_DEPTH_TINT.deepHex));
+  const waterBodyBase = mix(
+    mix(shallowCol, midCol, smoothstep(float(WATER_DEPTH_TINT.midAbsorbLow), float(WATER_DEPTH_TINT.midAbsorbHigh), effAbsorb)),
+    deepCol,
+    smoothstep(float(WATER_DEPTH_TINT.deepAbsorbLow), float(WATER_DEPTH_TINT.deepAbsorbHigh), effAbsorb),
+  );
   // Visible +-14% wind-slick vs wind-ruffled luminance modulation for natural windswept depth from H1/H2/F1/F2
   const windLuma = mix(float(1.14), float(0.86), breeze.mul(effAbsorb.mul(0.80).add(0.20)));
   const macroTone = mix(float(0.95), float(1.05), windMed);
@@ -607,7 +635,8 @@ export function waterMaterial(surface: SurfaceData, reflection?: ReturnType<type
   material.colorNode = mix(bodyDiffuse, color(swatch("cloud_cream")), foamFactor);
 
   const shallowBand = smoothstep(0.05, 0.45, depth).mul(smoothstep(0.65, 2.8, depth).oneMinus());
-  const waterScatter = waterBody.mul(mix(float(0.035), float(0.070), shallowBand.mul(lake))).mul(foamFactor.oneMinus());
+  // Shallow-band single scattering keeps the turquoise shelf luminous under any sun angle.
+  const waterScatter = waterBody.mul(mix(float(0.035), float(WATER_DEPTH_TINT.shallowScatter), shallowBand.mul(lake.mul(0.7).add(0.3)))).mul(foamFactor.oneMinus());
   const depthAlpha = mix(float(0.06), float(0.94), effAbsorb.mul(shallowTrans.mul(0.55).add(0.45))).max(fresnel.mul(0.20).mul(shallowClear));
   const foamOpacity = foamFactor.mul(smoothstep(0.0, 0.015, depth)).mul(surfEdgeFade);
   material.opacityNode = shoreAlpha.mul(depthAlpha).max(foamOpacity).clamp(0, 0.98);
