@@ -13,7 +13,11 @@ import {
 } from "./sky-bodies.ts";
 import { REFLECTION_LAYER, SHADOW_PROXY_LAYER } from "./quality.ts";
 
-export const sunDirection = new Vector3(-0.56, 0.52, -0.62).normalize();
+/**
+ * Late-morning sun: azimuth unchanged (G2 is framed on it), elevation lowered from ~31.9° to
+ * ~26.7° for longer modelling shadows and a warmer, less noon-flat light.
+ */
+export const sunDirection = new Vector3(-0.56, 0.42, -0.62).normalize();
 
 /**
  * Aerial-perspective tuning. Optical depth = max(d - startM, 0) * (baseDensity + heightDensity *
@@ -59,6 +63,9 @@ export function skyGradientNode(direction: Node<"vec3">): Node<"vec3"> {
   const skyGradient = mix(midSkyColor, zenithColor, zenithT);
   return mix(skyGradient, horizonBase.mul(horizonGlow), horizon.mul(0.82));
 }
+
+export const SUN_COLOR_HEX = "#FFE7C4";
+export const SUN_INTENSITY = 4.6;
 
 export interface ShadowSettings { shadows: boolean; shadowMapSize: number; shadowCascades: number }
 export const DEFAULT_SHADOWS: ShadowSettings = { shadows: true, shadowMapSize: 2048, shadowCascades: 4 };
@@ -133,9 +140,9 @@ export function setupAtmosphere(scene: Scene, quality: ShadowSettings = DEFAULT_
   scene.environment = createSkyEnvironmentTexture(sunDirection);
   scene.environmentIntensity = 0.68;
 
-  // 6. Warm crisp sun + 4 CSM cascades
-  const sunColor = new Color("#FFF4E0");
-  const sun = new DirectionalLight(sunColor, 4.2);
+  // 6. Warm golden sun + CSM cascades (intensity compensates the lower elevation on flat ground)
+  const sunColor = new Color(SUN_COLOR_HEX);
+  const sun = new DirectionalLight(sunColor, SUN_INTENSITY);
   sun.position.copy(sunDirection).multiplyScalar(1000);
   sun.layers.enable(REFLECTION_LAYER);
   const shadows = quality.shadows && quality.shadowCascades > 0;
@@ -179,9 +186,11 @@ export function setupAtmosphere(scene: Scene, quality: ShadowSettings = DEFAULT_
     sun.shadow.shadowNode = csm;
   }
 
-  const skyFill = new Color(swatch("sky_blue")).lerp(new Color(swatch("cloud_cream")), 0.65);
-  const groundFill = new Color(swatch("stone_weathered")).lerp(new Color(swatch("monument_shadow")), 0.35);
-  const hemi = new HemisphereLight(skyFill, groundFill, 0.48);
+  // Coloured ambient: cool blue sky fill from above, warm sunlit-ground bounce from below. Shadowed
+  // faces therefore read blue-violet on top and warm underneath instead of neutral grey.
+  const skyFill = new Color(swatch("sky_blue")).lerp(new Color(swatch("cloud_cream")), 0.40);
+  const groundFill = new Color(swatch("stone_weathered")).lerp(new Color(swatch("haze")), 0.5).lerp(new Color(swatch("accent_ochre")), 0.2);
+  const hemi = new HemisphereLight(skyFill, groundFill, 0.50);
   hemi.layers.enable(REFLECTION_LAYER);
   scene.add(sun, sun.target, hemi);
   return {

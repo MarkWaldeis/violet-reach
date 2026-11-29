@@ -11,19 +11,24 @@ const hooks = registerHooks({
     return { format: "module", shortCircuit: true, source: `export default ${JSON.stringify(raw)};` };
   },
 });
-const { AERIAL_PERSPECTIVE, DEFAULT_SHADOWS, aerialFogFactor, setupAtmosphere } = await import("../src/atmosphere.ts");
+const { AERIAL_PERSPECTIVE, DEFAULT_SHADOWS, aerialFogFactor, setupAtmosphere, sunDirection } = await import("../src/atmosphere.ts");
 const { DEFAULT_EXPOSURE, resolvePostConfig, resolveToneMapping } = await import("../src/post-processing.ts");
 const { QUALITY } = await import("../src/quality.ts");
 hooks.deregister();
 
-test("cream cloud fill keeps limestone warm in shade without changing its albedo", () => {
+test("coloured ambient: cool sky fill above, warm ground bounce below, warm lower sun", () => {
   const scene = new Scene();
   const { sun } = setupAtmosphere(scene);
   const fills = scene.children.filter((light): light is HemisphereLight => light instanceof HemisphereLight);
   assert.equal(fills.length, 1);
   const fill = fills[0];
-  assert.ok(fill.color.r > fill.color.b);
-  assert.ok(fill.groundColor.r > fill.groundColor.b);
+  assert.ok(fill.color.b > fill.color.r, "sky fill should be cool");
+  assert.ok(fill.groundColor.r > fill.groundColor.b * 1.1, "ground bounce should be warm");
+  assert.ok(sun.color.r > sun.color.b * 1.15, "sun should be golden");
+  const elevation = Math.asin(sunDirection.y) * 180 / Math.PI;
+  assert.ok(elevation > 22 && elevation < 30, `sun elevation ${elevation}`);
+  // Azimuth stays on the G2 backlight bookmark (yaw 0.735 rad).
+  assert.ok(Math.abs(Math.atan2(-sunDirection.x, -sunDirection.z) - 0.735) < 0.01);
   assert.ok(fill.color.b > 0.4);
   assert.ok(fill.intensity > 0 && fill.intensity <= 0.6);
   assert.equal(DEFAULT_SHADOWS.shadowCascades, 4);

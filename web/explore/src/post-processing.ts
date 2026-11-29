@@ -39,6 +39,14 @@ const TONE_MAPPINGS: Record<ToneMappingName, ToneMapping> = {
 export const DEFAULT_TONE_MAPPING: ToneMappingName = "aces";
 export const DEFAULT_EXPOSURE = 0.90;
 
+/** Split-tone grade constants (multipliers on linear HDR colour before tonemapping). */
+export const GRADE_SPLIT = {
+  shadowTint: [0.95, 0.985, 1.07] as [number, number, number],
+  shadowAmount: 0.65,
+  highlightTint: [1.045, 1.0, 0.93] as [number, number, number],
+  highlightAmount: 0.6,
+} as const;
+
 function parseBoolFlag(params: URLSearchParams, key: string, fallback: boolean): boolean {
   if (!params.has(key)) return fallback;
   const raw = (params.get(key) ?? "").trim().toLowerCase();
@@ -198,6 +206,12 @@ export function createPostProcessing(
     const toe = mix(float(0.96), float(1.02), smoothstep(0.03, 0.25, lumaLifted));
     const highlightCompress = mix(float(1.0), float(0.80), smoothstep(0.55, 1.18, lumaLifted));
     colorOut = colorOut.mul(toe.mul(highlightCompress)).mul(vec3(1.015, 1.005, 0.975));
+    // Painterly warm/cool split: shadows lean sky-blue/violet, sunlit highlights lean golden.
+    const shadowTone = smoothstep(0.28, 0.02, lumaLifted).mul(GRADE_SPLIT.shadowAmount);
+    const highlightTone = smoothstep(0.35, 1.2, lumaLifted).mul(GRADE_SPLIT.highlightAmount);
+    colorOut = colorOut
+      .mul(mix(vec3(1), vec3(...GRADE_SPLIT.shadowTint), shadowTone))
+      .mul(mix(vec3(1), vec3(...GRADE_SPLIT.highlightTint), highlightTone));
 
     const yGraded = dot(colorOut, vec3(0.2126, 0.7152, 0.0722));
     colorOut = mix(vec3(yGraded), colorOut, float(1.05)).max(vec3(0));
