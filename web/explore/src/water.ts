@@ -144,6 +144,22 @@ export function waterContactShelfDepth(terrainDepthM: number, contactDistanceM: 
   return terrainDepthM + (shelf - terrainDepthM) * weight;
 }
 
+/** Sun specular / Fresnel / small-wave tuning. */
+export const WATER_SPECULAR = Object.freeze({
+  rippleA1: 0.056,
+  rippleA2: 0.042,
+  fresnelGainCalm: 0.72,
+  fresnelGainBreeze: 0.56,
+  reflMax: 0.62,
+  sparkleScaleM: 6.5,
+  sparkleSlopeCalm: 0.07,
+  sparkleSlopeBreeze: 0.13,
+  sparklePower: 220,
+  sparkleGain: 3.4,
+  pathPower: 26,
+  pathGain: 0.30,
+});
+
 /** Shoreline/foam tuning shared by the shader and the pure Node test probes. */
 export const WATER_SHORE_TUNING = Object.freeze({
   edgeFadeWidthM: 2.40,
@@ -362,8 +378,8 @@ export function waterMaterial(surface: SurfaceData, reflection?: ReturnType<type
   const r1 = texture(waterNormalATex, uvA1).xy.mul(2).sub(1);
   const r2 = texture(waterNormalATex, uvA2).xy.mul(2).sub(1);
   const rMicro = texture(waterNormalATex, uvMicro).xy.mul(2).sub(1);
-  const nA1 = vec2(r1.x.mul(c1).add(r1.y.mul(s1)), r1.x.mul(-s1).add(r1.y.mul(c1))).mul(texFade1.mul(0.044));
-  const nA2 = vec2(r2.x.mul(c2).add(r2.y.mul(s2)), r2.x.mul(-s2).add(r2.y.mul(c2))).mul(texFade2.mul(0.034));
+  const nA1 = vec2(r1.x.mul(c1).add(r1.y.mul(s1)), r1.x.mul(-s1).add(r1.y.mul(c1))).mul(texFade1.mul(float(WATER_SPECULAR.rippleA1)));
+  const nA2 = vec2(r2.x.mul(c2).add(r2.y.mul(s2)), r2.x.mul(-s2).add(r2.y.mul(c2))).mul(texFade2.mul(float(WATER_SPECULAR.rippleA2)));
   const nLakeClose = nA1.add(nA2).mul(mix(float(0.55), float(1.30), breeze))
     .add(vec2(rMicro.x.mul(0.82).add(rMicro.y.mul(0.57)), rMicro.x.mul(-0.57).add(rMicro.y.mul(0.82))).mul(microDetail.mul(0.026)));
 
@@ -651,8 +667,10 @@ export function waterMaterial(surface: SurfaceData, reflection?: ReturnType<type
   const shoreAlpha = smoothstep(float(0.0), float(WATER_SHORE_TUNING.depthFadeWidthM), depth).mul(waterEdgeFade).mul(surfEdgeFade);
   const riverOrDeep = shallowClear.max(lake.oneMinus().mul(0.80));
   const reflFloor = mix(float(0.03), mix(float(0.07), float(0.18), slick), shallowClear.max(lake.oneMinus().mul(0.45)));
-  const reflRaw = fresnel.mul(mix(float(0.38), float(0.50), slick)).add(mix(float(0.025), float(0.12), slick));
-  const reflMix = reflRaw.mul(riverOrDeep.mul(0.82).add(0.18)).mul(foamFactor.oneMinus()).clamp(reflFloor, 0.46);
+  // Steeper Schlick response: looking down shows the depth ramp, grazing water turns into a mirror.
+  const reflRaw = fresnel.mul(mix(float(WATER_SPECULAR.fresnelGainBreeze), float(WATER_SPECULAR.fresnelGainCalm), slick))
+    .add(mix(float(0.02), float(0.08), slick));
+  const reflMix = reflRaw.mul(riverOrDeep.mul(0.82).add(0.18)).mul(foamFactor.oneMinus()).clamp(reflFloor, float(WATER_SPECULAR.reflMax));
 
   // Energy-conserving split: desaturated coastal underwater diffuse + restrained subsurface scatter + tempered reflection
   const contactMeniscus = smoothstep(0.02, 2.60, contactDistance).oneMinus()
@@ -671,10 +689,19 @@ export function waterMaterial(surface: SurfaceData, reflection?: ReturnType<type
   material.specularIntensityNode = mix(float(0.14), float(0.34), slick).mul(shallowClear).mul(shoreAlpha);
 
   // Crisp ref_10 directional golden sun-glint shimmer + sunlit wavelet crest catch + warm shallow caustics
-  const glintNormal = vec3(normalXZ.x.mul(2.2), 1, normalXZ.y.mul(2.2)).normalize();
+  // Two-lobe sun specular: a broad, smooth sun path from the macro normal plus tight sparkles
+  // from a dedicated small-wave fetch (glint-only, so its tiling never reaches reflections or
+  // diffuse lighting; mipmaps flatten it smoothly with distance).
   const half = toEye.add(vec3(sunDirection)).normalize();
+  const glintUv = vec2(p.x.mul(0.6428).sub(p.z.mul(0.7660)), p.x.mul(0.7660).add(p.z.mul(0.6428)))
+    .div(float(WATER_SPECULAR.sparkleScaleM)).add(vec2(time.mul(0.11), time.mul(-0.13)));
+  const glintDetail = texture(waterNormalATex, glintUv).xy.mul(2).sub(1)
+    .mul(mix(float(WATER_SPECULAR.sparkleSlopeCalm), float(WATER_SPECULAR.sparkleSlopeBreeze), breeze));
+  const glintNormal = vec3(normalXZ.x.mul(2.2).add(glintDetail.x), 1, normalXZ.y.mul(2.2).add(glintDetail.y)).normalize();
   const ndoth = glintNormal.dot(half).max(0.0001);
-  const sunGlint = ndoth.pow(140).mul(2.4);
+  const pathNormal = vec3(normalXZ.x.mul(1.4), 1, normalXZ.y.mul(1.4)).normalize();
+  const sunPath = pathNormal.dot(half).max(0.0001).pow(float(WATER_SPECULAR.pathPower)).mul(float(WATER_SPECULAR.pathGain));
+  const sunGlint = ndoth.pow(float(WATER_SPECULAR.sparklePower)).mul(float(WATER_SPECULAR.sparkleGain)).add(sunPath);
   const waveSlope = normalXZ.length();
   const sunFace = glintNormal.dot(vec3(sunDirection)).clamp(0, 1);
   const grazing = ndotv.oneMinus().clamp(0, 1);

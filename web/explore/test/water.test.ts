@@ -22,6 +22,7 @@ const {
   waterReflectionTargetSize,
   WATER_SHORE_TUNING,
   WATER_DEPTH_TINT,
+  WATER_SPECULAR,
   WATER_CONTACT_SHELF,
   waterContactShelfDepth,
   waterDepthTintWeights,
@@ -234,4 +235,20 @@ test("hero shoal contact shelf replaces the 4-6 m terrain depth near the island 
   assert.equal(waterContactShelfDepth(4.6, 1.0, 0), 4.6);
   // Never deeper than the terrain.
   assert.equal(waterContactShelfDepth(0.05, 3.0, 1.0), 0.05);
+});
+
+test("sun specular has a broad path lobe plus tight sparkles and a steeper Fresnel ceiling", async () => {
+  assert.ok(WATER_SPECULAR.sparklePower > WATER_SPECULAR.pathPower * 4, "Glitzer deutlich enger als der Sonnenpfad");
+  assert.ok(WATER_SPECULAR.pathGain < WATER_SPECULAR.sparkleGain / 4, "breiter Pfad bleibt gedämpft (kein Bloom-Teppich)");
+  assert.ok(WATER_SPECULAR.reflMax > 0.46 && WATER_SPECULAR.reflMax <= 0.7, "Grazing-Spiegel stärker als vorher, aber begrenzt");
+  assert.ok(WATER_SPECULAR.fresnelGainCalm > WATER_SPECULAR.fresnelGainBreeze);
+  assert.ok(WATER_SPECULAR.rippleA1 <= 0.06 && WATER_SPECULAR.rippleA2 <= 0.045, "Kleinwellen bleiben unterhalb der Kachel-Sichtbarkeit");
+  const surface = await testSurface();
+  const water = waterMaterial(surface, undefined, 10.03);
+  const constants = shaderScalarConstants(water.emissiveNode);
+  for (const expected of [WATER_SPECULAR.sparklePower, WATER_SPECULAR.pathPower, WATER_SPECULAR.pathGain, WATER_SPECULAR.reflMax]) {
+    assert.ok(constants.has(expected), `Emissive-Graph enthält ${expected}`);
+  }
+  water.dispose();
+  surface.map.dispose();
 });
