@@ -286,3 +286,11 @@ test("water softens received shadows: lifted umbra and wave-displaced shadow loo
   water.dispose();
   surface.map.dispose();
 });
+
+test("distant reflection diffusion has a narrow QA experiment without changing production defaults", () => {
+  const source = readFileSync(new URL("../src/water.ts", import.meta.url), "utf8");
+  assert.match(source, /refldiffuse/);
+  assert.match(source, /reflectionDistanceFloor = qaParams\?\.has\("refldiffuse"\) \? 0\.52 : WATER_REFLECTION_DISTORTION\.distanceFloor/);
+  assert.equal(WATER_REFLECTION_DISTORTION.distanceFloor, 0.24);
+  assert.equal(WATER_REFLECTION_DISTORTION.steepViewFloor, 0.58);
+});

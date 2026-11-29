@@ -262,13 +262,29 @@ export const LIGHT_COLUMN_STYLE = {
   halfWidthRadii: 1.7,
   /** Minimum half-width as a fraction of camera distance (~6 px at 1080p/57°) to avoid sub-pixel aliasing. */
   minHalfWidthPerMetre: 0.006,
-  /** Gaussian exponents over the normalised cross coordinate s∈[-1,1]: exp(-k·s²). */
-  coreSharpness: 39,
-  glowSharpness: 5.5,
-  coreBrightness: 2.4,
-  glowBrightness: 0.38,
-  opacity: 0.5,
+  /**
+   * Gaussian exponents over the normalised cross coordinate s∈[-1,1]: exp(-k·s²).
+   * The M1 failure was a razor-thin HDR core with too little luminous atmosphere around it.
+   * These exponents deliberately favour a broad, low-energy halo over a hard line.
+   */
+  coreSharpness: 16,
+  glowSharpness: 2.8,
+  haloSharpness: 1.05,
+  coreBrightness: 1.55,
+  glowBrightness: 0.62,
+  haloBrightness: 0.16,
+  opacity: 0.36,
 } as const;
+
+/** CPU mirror of the additive cross-section lobes; colours/intensity/vertical fades stay shader-side. */
+export function lightColumnCrossProfile(s: number, style: typeof LIGHT_COLUMN_STYLE = LIGHT_COLUMN_STYLE) {
+  const s2 = s * s;
+  const edge = Math.max(0, 1 - s2);
+  const core = Math.exp(-style.coreSharpness * s2) * style.coreBrightness;
+  const glow = Math.exp(-style.glowSharpness * s2) * edge * style.glowBrightness;
+  const halo = Math.exp(-style.haloSharpness * s2) * edge * style.haloBrightness;
+  return { core, glow, halo, total: core + glow + halo };
+}
 
 function lightColumnMaterial(): MeshBasicNodeMaterial {
   const material = new MeshBasicNodeMaterial({
@@ -305,7 +321,9 @@ function lightColumnMaterial(): MeshBasicNodeMaterial {
   const s = tslUV().x.mul(2).sub(1);
   const s2 = s.mul(s);
   const core = s2.mul(-S.coreSharpness).exp();
-  const glow = s2.mul(-S.glowSharpness).exp().mul(s2.oneMinus().max(0));
+  const edgeEnvelope = s2.oneMinus().max(0);
+  const glow = s2.mul(-S.glowSharpness).exp().mul(edgeEnvelope);
+  const halo = s2.mul(-S.haloSharpness).exp().mul(edgeEnvelope);
   const vertical = tslUV().y;
   const footFade = smoothstep(0.0, 0.05, vertical);
   const topFade = smoothstep(0.30, 1.0, vertical).oneMinus().pow(1.5);
@@ -332,7 +350,9 @@ function lightColumnMaterial(): MeshBasicNodeMaterial {
   const cream = color(swatch("cloud_cream"));
   const coreColor = mix(ivory, violetGlow, data.y.mul(0.6)).mul(float(S.coreBrightness));
   const glowColor = mix(mix(cream, violetGlow, data.y), violetGlow, smoothstep(0.35, 1.0, vertical).mul(0.25));
-  material.colorNode = coreColor.mul(core).add(glowColor.mul(glow).mul(float(S.glowBrightness)));
+  material.colorNode = coreColor.mul(core)
+    .add(glowColor.mul(glow).mul(float(S.glowBrightness)))
+    .add(glowColor.mul(halo).mul(float(S.haloBrightness)));
   material.opacityNode = footFade
     .mul(topFade)
     .mul(footBoost)

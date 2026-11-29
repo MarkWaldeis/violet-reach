@@ -296,6 +296,12 @@ export function waitForWaterTextures(timeoutMs = 5000): Promise<void> {
 }
 
 export function waterMaterial(surface: SurfaceData, reflection?: ReturnType<typeof reflector>, lakeY = 180.03, contacts?: WaterContactMap) {
+  const qaParams = typeof window === "undefined" ? null : new URLSearchParams(window.location.search);
+  // P0 diagnostic experiment (`?refldiffuse=1`): keep much more wave diffusion in distant/steep
+  // aerial reflections. Production defaults are unchanged; the capture comparison decides whether
+  // the rib-crown smear is under-diffused planar reflection rather than a water-colour artifact.
+  const reflectionDistanceFloor = qaParams?.has("refldiffuse") ? 0.52 : WATER_REFLECTION_DISTORTION.distanceFloor;
+  const reflectionSteepFloor = qaParams?.has("refldiffuse") ? 0.76 : WATER_REFLECTION_DISTORTION.steepViewFloor;
   const material = new MeshPhysicalNodeMaterial({
     side: DoubleSide,
     transparent: true,
@@ -652,8 +658,8 @@ export function waterMaterial(surface: SurfaceData, reflection?: ReturnType<type
       float(WATER_REFLECTION_DISTORTION.distanceFarM),
       dist,
     ).oneMinus()
-      .mul(float(1 - WATER_REFLECTION_DISTORTION.distanceFloor))
-      .add(float(WATER_REFLECTION_DISTORTION.distanceFloor));
+      .mul(float(1 - reflectionDistanceFloor))
+      .add(float(reflectionDistanceFloor));
     // Use the macroscopic incidence of the flat water plane, not the noisy microfacet ndotv,
     // so the view-angle filter itself cannot imprint additional wave-scale brightness bands.
     const viewElevation = toEye.y.clamp(0, 1);
@@ -662,8 +668,8 @@ export function waterMaterial(surface: SurfaceData, reflection?: ReturnType<type
       float(WATER_REFLECTION_DISTORTION.steepViewEnd),
       viewElevation,
     ).oneMinus()
-      .mul(float(1 - WATER_REFLECTION_DISTORTION.steepViewFloor))
-      .add(float(WATER_REFLECTION_DISTORTION.steepViewFloor));
+      .mul(float(1 - reflectionSteepFloor))
+      .add(float(reflectionSteepFloor));
     const reflectionSlopeScale = mix(
       float(WATER_REFLECTION_DISTORTION.calmNormalScale),
       float(WATER_REFLECTION_DISTORTION.roughNormalScale),

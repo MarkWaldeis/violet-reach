@@ -584,6 +584,10 @@ export function waitForGroundTextures(timeoutMs = 8000): Promise<void> {
 
 export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContactMap) {
   const material = new MeshPhysicalNodeMaterial({ roughness: 0.94, envMapIntensity: 0.55 });
+  const qaParams = typeof window === "undefined" ? null : new URLSearchParams(window.location.search);
+  // Targeted P0 artefact isolation only: `?nofarscree` removes the shader-painted distant
+  // limestone-fan overlay while leaving authored scree_pile assets and near scree bands intact.
+  const farScreeEnabled = !qaParams?.has("nofarscree");
   const p = positionWorld;
   const planar = p.xz;
   const field = surface?.sample(planar);
@@ -1212,8 +1216,9 @@ export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContact
     .mul(mix(oneV, tintC(MOUNTAIN_TINTS.lichen), lichenPatch))
     .mul(mix(oneV, tintC(MOUNTAIN_TINTS.ochre), ochrePatch));
   const screeBreakup = smoothstep(0.30, 0.62, earthWaveA.mul(0.5).add(sweepB.mul(0.3)).add(macro55.mul(0.2)));
-  const farScree = farLod.mul(smoothstep(0.08, 0.30, farRockHint)).mul(smoothstep(0.15, 0.6, geologicalRock).oneMinus())
+  const farScreeBase = farLod.mul(smoothstep(0.08, 0.30, farRockHint)).mul(smoothstep(0.15, 0.6, geologicalRock).oneMinus())
     .mul(smoothstep(0.04, 0.10, geomSlope)).mul(gullyAo.mul(0.45).add(0.55)).mul(screeBreakup).mul(FAR_SCREE_MAX);
+  const farScree = farScreeEnabled ? farScreeBase : float(0);
   const screeAlbedo = distantRockTone.mul(mix(float(0.84), float(1.02), sweepA));
   const groundAlbedo = mix(mix(landscapeAlbedo, farMacroAlbedo, macroGroundBlend).mul(mosaicTint), screeAlbedo, farScree)
     .mul(mountainTint);

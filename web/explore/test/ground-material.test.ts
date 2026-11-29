@@ -368,3 +368,9 @@ test("far scree fans sit at moderate-slope rock feet, never on flat lowland or o
   assert.ok(evaluateFarScreeFan(0.12, 0.05, 0.5, 0.40, 1) > evaluateFarScreeFan(0.12, 0.05, 0.5, 0.85, 1), "gully-led");
   for (let s = 0; s <= 0.5; s += 0.05) assert.ok(evaluateFarScreeFan(s, 0, 1, 0.3, 1) <= 0.6 + 1e-12);
 });
+
+test("far scree has a narrow QA isolation switch that does not affect authored scree assets", () => {
+  const source = readFileSync(new URL("../src/ground-material.ts", import.meta.url), "utf8");
+  assert.match(source, /nofarscree/);
+  assert.match(source, /const farScree = farScreeEnabled \? farScreeBase : float\(0\)/);
+});
