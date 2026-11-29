@@ -39,6 +39,13 @@ const TONE_MAPPINGS: Record<ToneMappingName, ToneMapping> = {
 export const DEFAULT_TONE_MAPPING: ToneMappingName = "aces";
 export const DEFAULT_EXPOSURE = 0.90;
 
+/**
+ * Bloom: wider, slightly stronger halation so sunlit limestone, the light column core and the
+ * sun aureole glow softly. Threshold stays above the sky/horizon luminance so the sky itself does
+ * not haze over; resolution stays at 0.2 (the mip chain cost is unchanged by these uniforms).
+ */
+export const BLOOM_SETTINGS = { strength: 0.24, radius: 0.6, threshold: 0.84, resolutionScale: 0.2 } as const;
+
 /** Split-tone grade constants (multipliers on linear HDR colour before tonemapping). */
 export const GRADE_SPLIT = {
   shadowTint: [0.95, 0.985, 1.07] as [number, number, number],
@@ -190,10 +197,10 @@ export function createPostProcessing(
     colorOut = colorOut.add(rayColor.mul(computeShaft().mul(0.54)));
   }
 
-  // 3. Soft sunlit highlight halation Bloom (threshold ~0.90, strength ~0.18, radius ~0.44)
+  // 3. Soft sunlit highlight halation bloom at 1/5 resolution (cost independent of the tuning)
   if (config.bloom) {
-    const bloomPass = bloom(scenePassColor, 0.18, 0.44, 0.90);
-    bloomPass.setResolutionScale(0.2);
+    const bloomPass = bloom(scenePassColor, BLOOM_SETTINGS.strength, BLOOM_SETTINGS.radius, BLOOM_SETTINGS.threshold);
+    bloomPass.setResolutionScale(BLOOM_SETTINGS.resolutionScale);
     colorOut = colorOut.add(bloomPass.rgb);
   }
 
