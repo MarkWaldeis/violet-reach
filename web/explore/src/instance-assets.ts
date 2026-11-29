@@ -111,6 +111,14 @@ export function simplifiedReflectionLOD(levels: number[]) {
   return levels.find((level) => level > 0) ?? -1;
 }
 
+/** Reflection proxy LOD for canopy assets: the coarsest exported level. Planar reflections render at 0.2x
+ * resolution through distortion, and most reflected crowns are already LOD2/LOD3 in the main view, so a
+ * finer proxy would make the mirror pass more expensive than the main pass. -1 when capped to LOD0 only. */
+export function canopyReflectionLOD(levels: number[]) {
+  if (levels.length < 2) return -1;
+  return levels[levels.length - 1];
+}
+
 /** Coarse LOD used for hero reflections; planar water reflections are low-resolution and distorted. */
 export function heroReflectionLOD(levels: number[]) {
   return levels.find((level) => level >= 2) ?? (levels.length ? levels[levels.length - 1] : -1);
@@ -179,11 +187,13 @@ export class InstanceAssets {
           return { ...p, order, matrix, sphere: { centre: sphere.center, radius: sphere.radius }, tint: new Color(...instanceTint(p.x, p.z, settings.tintVariation)), lod: -1, lodDistanceFactor: instanceLODDistanceFactor(p.x, p.z), lodSizeScale: p.scale * (shape?.maxScale ?? 1) };
         });
         const renderLevels = ordered.filter((level) => level <= settings.maxLOD);
-        const canopyReflection = REFLECTED_CANOPY_ASSETS.has(id) ? simplifiedReflectionLOD(renderLevels) : -1;
-        const heroReflection = REFLECTED_HERO_ASSETS.has(id) ? heroReflectionLOD(renderLevels) : -1;
-        const reflectionLOD = heroReflection >= 0 ? heroReflection : canopyReflection;
+        // Canopy and hero assets both reflect through one coarse, mirror-frustum-culled proxy for every
+        // instance. Canopy LOD1/LOD2 main meshes used to be enabled in the reflection layer wholesale,
+        // which re-rendered every visible LOD>=1 tree (1.0-2.0k tris) a second time, even far inland.
+        const reflectionLOD = REFLECTED_HERO_ASSETS.has(id) ? heroReflectionLOD(renderLevels)
+          : REFLECTED_CANOPY_ASSETS.has(id) ? canopyReflectionLOD(renderLevels) : -1;
         const reflectionIndex = reflectionLOD >= 0 ? renderLevels.indexOf(reflectionLOD) : -1;
-        const reflectionMode = heroReflection >= 0 ? "all" as const : reflectionIndex >= 0 ? "lod0" as const : "none" as const;
+        const reflectionMode = reflectionIndex >= 0 ? "all" as const : "none" as const;
         const lod0Triangles = levels.get(ordered[0])!.reduce((sum, node) => sum + (node.geometry.index?.count ?? node.geometry.attributes.position.count) / 3, 0);
         const shadowLOD = settings.shadowLODs > 0
           ? (REFLECTED_CANOPY_ASSETS.has(id) ? simplifiedReflectionLOD(renderLevels) : shadowProxyLOD(renderLevels, lod0Triangles))
@@ -235,9 +245,6 @@ export class InstanceAssets {
               mesh.frustumCulled = false;
               mesh.receiveShadow = index < settings.shadowLODs;
               mesh.castShadow = shadowIndex < 0 && index < settings.shadowLODs;
-              if (REFLECTED_CANOPY_ASSETS.has(id) && level >= 1) {
-                mesh.layers.enable(REFLECTION_LAYER);
-              }
               result.group.add(mesh);
               const part: Part = { mesh, local: source.matrixWorld.clone() };
               if (index === reflectionIndex) {
