@@ -126,6 +126,24 @@ export function waterDepthTintWeights(depthM: number, tuning = WATER_DEPTH_TINT)
   ] as const;
 }
 
+/** Submerged hero-shoal bed estimate from the waterline contact SDF (only strong contacts). */
+export const WATER_CONTACT_SHELF = Object.freeze({
+  strengthLow: 0.80,
+  strengthHigh: 0.98,
+  baseDepthM: 0.10,
+  slope: 0.22,
+  fadeStartM: 7.0,
+  fadeEndM: 11.5,
+});
+
+/** CPU mirror of the shelf-adjusted bed depth used by colour, alpha, foam and caustics. */
+export function waterContactShelfDepth(terrainDepthM: number, contactDistanceM: number, contactStrength: number, tuning = WATER_CONTACT_SHELF) {
+  const weight = smoothstepCpu(tuning.strengthLow, tuning.strengthHigh, contactStrength)
+    * (1 - smoothstepCpu(tuning.fadeStartM, tuning.fadeEndM, contactDistanceM));
+  const shelf = Math.min(terrainDepthM, tuning.baseDepthM + contactDistanceM * tuning.slope);
+  return terrainDepthM + (shelf - terrainDepthM) * weight;
+}
+
 /** Shoreline/foam tuning shared by the shader and the pure Node test probes. */
 export const WATER_SHORE_TUNING = Object.freeze({
   edgeFadeWidthM: 2.40,
@@ -250,7 +268,7 @@ export function waterMaterial(surface: SurfaceData, reflection?: ReturnType<type
     .mul(smoothstep(0.0, 0.025, surfUv.y))
     .mul(smoothstep(0.0, 0.025, surfUv.x.oneMinus()))
     .mul(smoothstep(0.0, 0.025, surfUv.y.oneMinus()));
-  const depth = p.y.sub(field.r).max(0);
+  const terrainDepth = p.y.sub(field.r).max(0);
   const lake = attribute("lake", "float");
   // field.b is zero at the visible waterline and negative inside both lakes and rivers.
   // This narrow world-space coverage fade is shared by body alpha and foam: even where
@@ -282,6 +300,16 @@ export function waterMaterial(surface: SurfaceData, reflection?: ReturnType<type
     contactStrength = contactSample.a.mul(contactBounds);
     contactOutward = vec2(contactSample.g.mul(2).sub(1), contactSample.b.mul(2).sub(1));
   }
+
+  // Hero shoals (island_shoal_a, monument base, wet shore rocks) carry submerged stone terraces that
+  // the terrain heightfield does not know about. Using terrain depth (3-6 m) there gave ~87 % alpha
+  // of dark water over a pale tread 0.2 m below the surface: a desaturated, milky stepped halo.
+  // Estimate the real bed from the baked waterline SDF so the shelf reads as clear turquoise
+  // shallows (ref_10) and darkens continuously to the terrain depth beyond the terrace.
+  const shelfWeight = smoothstep(float(WATER_CONTACT_SHELF.strengthLow), float(WATER_CONTACT_SHELF.strengthHigh), contactStrength)
+    .mul(smoothstep(float(WATER_CONTACT_SHELF.fadeStartM), float(WATER_CONTACT_SHELF.fadeEndM), contactDistance).oneMinus());
+  const shelfDepth = contactDistance.mul(float(WATER_CONTACT_SHELF.slope)).add(float(WATER_CONTACT_SHELF.baseDepthM));
+  const depth = mix(terrainDepth, terrainDepth.min(shelfDepth), shelfWeight);
 
   // Broad isotropic domain-warped wind-slick vs wind-ruffled breeze field (70-240 m scale, zero straight stripes, 2 noise calls)
   const windWarp = vec2(

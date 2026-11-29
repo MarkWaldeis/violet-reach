@@ -22,6 +22,8 @@ const {
   waterReflectionTargetSize,
   WATER_SHORE_TUNING,
   WATER_DEPTH_TINT,
+  WATER_CONTACT_SHELF,
+  waterContactShelfDepth,
   waterDepthTintWeights,
   waterDepthFade,
   waterEdgeFade,
@@ -217,4 +219,19 @@ test("depth tint ramps from luminous shallow turquoise to a cooler, darker blue 
   assert.ok(m0 < 0.1 && d0 === 0, "Flachwasser bleibt türkis");
   assert.ok(m1 > m0 && m1 < 1, "Schelf geht kontinuierlich in Petrol über");
   assert.ok(m4 === 1 && d4 > 0.8, "tiefer See erreicht den blauen Körper");
+});
+
+test("hero shoal contact shelf replaces the 4-6 m terrain depth near the island waterline", () => {
+  // Island (strength 1.0) over 4.6 m terrain: tread zone becomes clear shallows, then rejoins terrain depth.
+  const atContour = waterContactShelfDepth(4.6, 0.2, 1.0);
+  const onTread = waterContactShelfDepth(4.6, 4.0, 1.0);
+  const beyond = waterContactShelfDepth(4.6, WATER_CONTACT_SHELF.fadeEndM, 1.0);
+  assert.ok(atContour < 0.2, `Kontaktlinie flach (${atContour})`);
+  assert.ok(onTread > atContour && onTread < 1.2, `Terrasse bleibt Flachwasser (${onTread})`);
+  assert.equal(beyond, 4.6, "ausserhalb des Schelfs gilt wieder die Terrain-Tiefe");
+  // Weak contacts (bridge 0.68, gate 0.72) and absent contacts keep the terrain depth.
+  assert.equal(waterContactShelfDepth(4.6, 1.0, 0.68), 4.6);
+  assert.equal(waterContactShelfDepth(4.6, 1.0, 0), 4.6);
+  // Never deeper than the terrain.
+  assert.equal(waterContactShelfDepth(0.05, 3.0, 1.0), 0.05);
 });
