@@ -238,5 +238,6 @@ test("effect animation is world-time driven and main integrates effects after sl
   const main = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8");
   assert.match(main, /validateSliceEffects\(slice\.effects, slice\.bounds\)/);
   assert.match(main, /createLandmarkEffects\(effectConfig/);
+  assert.match(main, /!params\.has\("noeffects"\)/, "?noeffects must isolate landmark billboards during artifact QA");
   assert.match(main, /heightAt: \(x, z\) => terrain\.fullHeightAt\(x, z\)/);
 });

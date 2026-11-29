@@ -151,7 +151,7 @@ async function main() {
     }
     mark("water");
   }
-  const landmarkEffects = slice && effectConfig && hasLandmarkEffects(effectConfig)
+  const landmarkEffects = slice && effectConfig && !params.has("noeffects") && hasLandmarkEffects(effectConfig)
     ? createLandmarkEffects(effectConfig, {
       quality,
       bounds: slice.bounds,
