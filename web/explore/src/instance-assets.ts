@@ -7,6 +7,7 @@ import type { InstancePlacement } from "./placements.ts";
 import { placementRotation } from "./placement-rotation.ts";
 import { aerialLODDistances, assetRenderOptions, chunkVisible, instanceLOD, instanceLODDistanceFactor, instanceTint, lodDistances, vegetationInstanceShape, spatialChunks, type AssetRenderOptions, type Chunk } from "./instance-lod.ts";
 import { applyAssetDetailMap, prepareDetailMapsForAssets } from "./detail-maps.ts";
+import { canopyResampleOptionsForAsset, resampleCanopyFoliage } from "./canopy-resample.ts";
 import { REFLECTION_LAYER, SHADOW_PROXY_LAYER } from "./quality.ts";
 import type { HorizontalMirrorView } from "./planar-mirror.ts";
 
@@ -228,13 +229,25 @@ export class InstanceAssets {
             const { materials, groups } = meshGroups(source);
             for (const group of groups) {
               if (dropBark && isBark(materials[group.materialIndex ?? 0])) continue;
-              const geometry = source.geometry.clone();
-              geometry.clearGroups();
-              geometry.setDrawRange(group.start, group.count);
+              const baseMat = materials[group.materialIndex ?? 0];
+              let geometry = source.geometry.clone();
+              let usesResampledCanopy = false;
+              const canopyOptions = level === ordered[0] ? canopyResampleOptionsForAsset(id) : null;
+              if (canopyOptions && baseMat?.name.toLowerCase().includes("foliage")) {
+                const resampled = resampleCanopyFoliage(source.geometry, group.start, group.count, source.matrixWorld, canopyOptions);
+                if (resampled) {
+                  geometry.dispose();
+                  geometry = resampled.geometry;
+                  usesResampledCanopy = true;
+                }
+              }
+              if (!usesResampledCanopy) {
+                geometry.clearGroups();
+                geometry.setDrawRange(group.start, group.count);
+              }
               const baseFade = contactBaseFade(id);
               const contactStart = medianLocalEmbed(instances);
               addContactBaseAttribute(geometry, source, contactStart, baseFade);
-              const baseMat = materials[group.materialIndex ?? 0];
               // Most GLB mineral exports are double-sided even when they are closed opaque solids.
               // Culling their backfaces nearly halves the fill cost of bridge/gate/cliff interiors;
               // alpha-tested leaf cards and translucent materials deliberately keep DoubleSide.
