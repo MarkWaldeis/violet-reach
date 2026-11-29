@@ -51,17 +51,17 @@ let waterTexturesPromise: Promise<void> | null = null;
  * Spiegelsee reflection remains a single bounded-resolution pass on both backends.
  */
 export const WATER_REFLECTION_PASS = Object.freeze({
-  resolutionScale: 0.25,
+  resolutionScale: 0.20,
   bounces: false,
   generateMipmaps: true,
   depth: true,
 });
-/** Hard ceiling for the planar target scale (0.33 ≈ 2.2× the 0.25 fill, 5× the old 0.15). */
+/** Hard ceiling for the planar target scale (0.33 ≈ 2.7× the 0.20 fill, 5× the old 0.15; 0.25 cost ~5 FPS ground 1%-low). */
 export const WATER_REFLECTION_MAX_SCALE = 0.33;
 /**
  * 5-tap colour prefilter over the planar target: centre + 4 cross taps at `texelOffset`
- * reflected texels. At 0.25 scale one texel is 4 screen px, so 0.66 texel ≈ 2.6 px
- * (legacy 0.78 × 6.7 px ≈ 5.2 px) — still bridges bilinear texel edges, half the blur.
+ * reflected texels. At 0.20 scale one texel is 5 screen px, so 0.66 texel ≈ 3.3 px
+ * (legacy 0.78 × 6.7 px ≈ 5.2 px) — still bridges bilinear texel edges with less blur.
  */
 export const WATER_REFLECTION_PREFILTER = Object.freeze({ texelOffset: 0.66, centerWeight: 0.40 });
 

@@ -67,10 +67,10 @@ async function testSurface() {
 }
 
 test("planar reflection pass stays single, bounded and mipmapped; tuning ranges are valid", () => {
-  assert.deepEqual(WATER_REFLECTION_PASS, { resolutionScale: 0.25, bounces: false, generateMipmaps: true, depth: true });
+  assert.deepEqual(WATER_REFLECTION_PASS, { resolutionScale: 0.20, bounces: false, generateMipmaps: true, depth: true });
   assert.ok(WATER_REFLECTION_PASS.resolutionScale <= WATER_REFLECTION_MAX_SCALE && WATER_REFLECTION_MAX_SCALE <= 0.33);
   const rt = waterReflectionTargetSize(1920, 1080);
-  assert.deepEqual(rt, { width: 480, height: 270 });
+  assert.deepEqual(rt, { width: 384, height: 216 });
   assert.ok(rt.width * rt.height <= 1920 * 1080 * WATER_REFLECTION_MAX_SCALE ** 2 + 1, "Planar-RT bleibt unter der festen Obergrenze");
   assert.equal(waterReflectionTargetSize(1920, 1080, 0.15).width * waterReflectionTargetSize(1920, 1080, 0.15).height, 46656);
   // Prefilter radius in screen px shrinks with the larger target but still spans > half a texel.
