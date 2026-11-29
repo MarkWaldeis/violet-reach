@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  DataTexture, DoubleSide, MeshPhysicalMaterial, MeshPhysicalNodeMaterial, MeshStandardMaterial,
+  BoxGeometry, DataTexture, DoubleSide, Mesh, MeshPhysicalMaterial, PerspectiveCamera, Scene, WebGPURenderer, MeshPhysicalNodeMaterial, MeshStandardMaterial,
   MeshStandardNodeMaterial, RGBAFormat, UnsignedByteType,
 } from "three/webgpu";
 import { float, vec3, vec4 } from "three/tsl";
 import {
   applyAssetDetailMap, DETAIL_CLASS_TUNING, detailClassForMaterial, detailMapsTestHooks, detailTuningForAsset,
-  MINERAL_WEATHERING, mineralWeathering, prepareDetailMapsForAssets,
+  MINERAL_WEATHERING, mineralWeathering, prepareDetailMapsForAssets, STONE_GRIME, STONE_NEAR_NOISE, stoneGrime,
+  stoneNearNoiseWeight,
 } from "../src/detail-maps.ts";
 
 function detailTexture(rgba: [number, number, number, number]): DataTexture {
@@ -304,7 +305,7 @@ test("mineral weathering uses the configured fine period plus a ~20 m broad phas
   assert.ok(tiny < 0.05 * far, `field stays smooth below a metre: ${tiny}`);
 });
 
-test("chalk and sandstone receive the cheap weathering field without full 3D noise", () => {
+test("chalk and sandstone receive the cheap weathering field (3D noise is near-only)", () => {
   detailMapsTestHooks.reset();
   detailMapsTestHooks.registerAssetClass("unit_chalk", "rock_chalk");
   detailMapsTestHooks.registerDetailClass("rock_chalk", makeLoadedDetail(0.5, 0.78));
@@ -317,4 +318,76 @@ test("chalk and sandstone receive the cheap weathering field without full 3D noi
   assert.ok(methods(plain.colorNode).includes("sin"), "chalk colour carries the trig weathering field");
   assert.ok(!methods(base.colorNode).includes("sin"));
   detailMapsTestHooks.reset();
+});
+
+/** Compiles a material to WGSL with a canvas-less stub renderer (no GPU device needed). */
+function fragmentWGSL(material: MeshStandardNodeMaterial): string {
+  const canvas = { style: {}, addEventListener() {}, removeEventListener() {}, getContext: () => null, width: 1, height: 1 };
+  const renderer = new WebGPURenderer({ canvas: canvas as never }) as unknown as Record<string, unknown> & { backend: Record<string, unknown> };
+  renderer._initialized = true;
+  renderer.hasFeature = renderer.backend.hasFeature = () => false;
+  const mesh = new Mesh(new BoxGeometry(), material);
+  const scene = new Scene().add(mesh);
+  const builder = (renderer.backend.createNodeBuilder as (o: unknown, r: unknown) => Record<string, unknown> & { build(): void })(mesh, renderer);
+  Object.assign(builder, { scene, camera: new PerspectiveCamera(), material });
+  builder.build();
+  return builder.fragmentShader as string;
+}
+
+test("stone_white and chalk evaluate MaterialX noise only inside a real WGSL distance branch", () => {
+  const { fadeStartM, endM, tileM, amplitude, gain } = STONE_NEAR_NOISE;
+  assert.ok(fadeStartM >= 30 && fadeStartM < endM && endM >= 60 && endM <= 80);
+  assert.ok(gain > 1 && gain < 4);
+  for (const cls of ["stone_white", "rock_chalk"]) {
+    assert.ok(tileM[cls] > 1 && tileM[cls] < DETAIL_CLASS_TUNING[cls].noiseTileM, `${cls}: finer than the trig field`);
+    assert.ok(amplitude[cls] > 0.02 && amplitude[cls] <= 0.06, `${cls}: moderate amplitude`);
+  }
+  assert.equal(stoneNearNoiseWeight(0), 1);
+  assert.equal(stoneNearNoiseWeight(fadeStartM), 1);
+  assert.equal(stoneNearNoiseWeight(endM), 0);
+  assert.ok(stoneNearNoiseWeight((fadeStartM + endM) / 2) > 0.4 && stoneNearNoiseWeight((fadeStartM + endM) / 2) < 0.6);
+
+  detailMapsTestHooks.reset();
+  for (const [id, cls] of [["unit_stone", "stone_white"], ["unit_chalk", "rock_chalk"], ["unit_sand", "sandstone"]]) registerDetailAsset(id, cls, 0.6, 0.8);
+  for (const id of ["unit_stone", "unit_chalk"]) {
+    const wgsl = fragmentWGSL(applyAssetDetailMap(new MeshStandardMaterial(), id) as MeshStandardNodeMaterial);
+    const branch = wgsl.search(new RegExp(String.raw`if \( \( \w+ < ${endM}\.0 \) \) \{`));
+    const call = wgsl.indexOf("mx_perlin_noise_float", wgsl.indexOf("fn main"));
+    assert.ok(branch > 0, `${id}: distance if-block present`);
+    assert.ok(call > branch && call < wgsl.indexOf("}", branch), `${id}: noise call sits inside the if-block`);
+  }
+  const sand = fragmentWGSL(applyAssetDetailMap(new MeshStandardMaterial(), "unit_sand") as MeshStandardNodeMaterial);
+  assert.ok(!sand.includes("mx_perlin_noise_float"), "sandstone stays on the cheap field only");
+  detailMapsTestHooks.reset();
+});
+
+test("stone grime tint stays moderate, neutral-warm, darkens vertical runoff and ledge undersides only", () => {
+  const lum = (c: readonly number[]) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  const g = STONE_GRIME;
+  const worstDark = (1 - g.broadAmp * lum(g.broadWarm)) * (1 - g.grimeMax * (1 - lum(g.grimeTint)));
+  assert.ok(worstDark > 0.85 && worstDark < 0.92, `max darkening ${worstDark}`);
+  assert.ok(1 + g.broadAmp * lum(g.broadWarm) < 1.06, "broad brightening stays small");
+  assert.ok(g.grimeTint[0] >= g.grimeTint[1] && g.grimeTint[1] >= g.grimeTint[2], "grime is warm, not green/blue");
+  assert.ok(g.grimeTint[0] - g.grimeTint[2] < 0.16, "grime stays near-neutral");
+  let flatMax = 0, wallMax = 0, wallMin = 1, underMax = 0, broadMin = 1, broadMax = -1;
+  for (let i = 0; i < 4000; i++) {
+    const x = (i * 7.31) % 120, y = (i * 2.17) % 40, z = (i * 3.77) % 90;
+    flatMax = Math.max(flatMax, stoneGrime(x, y, z, 1).grime);
+    const wall = stoneGrime(x, y, z, 0);
+    wallMax = Math.max(wallMax, wall.grime); wallMin = Math.min(wallMin, wall.grime);
+    underMax = Math.max(underMax, stoneGrime(x, y, z, -1).grime);
+    broadMin = Math.min(broadMin, wall.broad); broadMax = Math.max(broadMax, wall.broad);
+  }
+  assert.equal(flatMax, 0, "tops stay clean");
+  assert.ok(wallMax > 0.45 && wallMin < 0.02, `walls carry discrete streaks: ${wallMin}..${wallMax}`);
+  assert.ok(underMax >= g.underside - 1e-9 && underMax <= g.grimeMax, "ledge undersides darkened, capped");
+  assert.ok(broadMin < -0.6 && broadMax > 0.6 && broadMin >= -1 && broadMax <= 1, "broad drift spans the slab scale");
+  // Streaks are long vertically and narrow horizontally: one streak width apart decorrelates, 1 m down does not.
+  let dH = 0, dV = 0;
+  for (let i = 0; i < 400; i++) {
+    const x = i * 0.913, z = i * 0.377, y = 3 + (i % 7);
+    dH += Math.abs(stoneGrime(x, y, z, 0).grime - stoneGrime(x + g.streakTileM / 2 * 0.8, y, z + g.streakTileM / 2 * 0.6, 0).grime);
+    dV += Math.abs(stoneGrime(x, y, z, 0).grime - stoneGrime(x, y - 0.25, z, 0).grime);
+  }
+  assert.ok(dH > 3 * dV, `streaks run vertically: horizontal ${dH} vs vertical ${dV}`);
 });
