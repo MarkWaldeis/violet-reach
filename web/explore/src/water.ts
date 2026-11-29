@@ -51,11 +51,24 @@ let waterTexturesPromise: Promise<void> | null = null;
  * Spiegelsee reflection remains a single bounded-resolution pass on both backends.
  */
 export const WATER_REFLECTION_PASS = Object.freeze({
-  resolutionScale: 0.15,
+  resolutionScale: 0.25,
   bounces: false,
   generateMipmaps: true,
   depth: true,
 });
+/** Hard ceiling for the planar target scale (0.33 ≈ 2.2× the 0.25 fill, 5× the old 0.15). */
+export const WATER_REFLECTION_MAX_SCALE = 0.33;
+/**
+ * 5-tap colour prefilter over the planar target: centre + 4 cross taps at `texelOffset`
+ * reflected texels. At 0.25 scale one texel is 4 screen px, so 0.66 texel ≈ 2.6 px
+ * (legacy 0.78 × 6.7 px ≈ 5.2 px) — still bridges bilinear texel edges, half the blur.
+ */
+export const WATER_REFLECTION_PREFILTER = Object.freeze({ texelOffset: 0.66, centerWeight: 0.40 });
+
+/** Planar reflection render-target size for a drawing buffer (mirrors ReflectorNode._updateResolution). */
+export function waterReflectionTargetSize(width: number, height: number, scale = WATER_REFLECTION_PASS.resolutionScale) {
+  return { width: Math.round(width * scale), height: Math.round(height * scale) };
+}
 
 /**
  * Conservative screen-space reflection-distortion tuning. The UV scales are deliberately
@@ -552,16 +565,17 @@ export function waterMaterial(surface: SurfaceData, reflection?: ReturnType<type
     const reflectionDepth = reflection.getDepthNode() as unknown as { uvNode: unknown; r: Node<"float"> };
     reflectionDepth.uvNode = reflection.uvNode;
 
-    // The planar target is only 15% of screen resolution. Filter its colour over roughly one
-    // reflected texel so magnification cannot read as hard vector facets; the depth sample remains
+    // The planar target is a quarter of screen resolution. Filter its colour over ~2/3 of a reflected
+    // texel so magnification cannot read as hard vector facets; the depth sample remains
     // single-tap so object/sky coverage does not bleed across silhouettes.
-    const reflectionTexel = vec2(1).div(screenSize.mul(float(WATER_REFLECTION_PASS.resolutionScale))).mul(0.78);
+    const reflectionTexel = vec2(1).div(screenSize.mul(float(WATER_REFLECTION_PASS.resolutionScale))).mul(float(WATER_REFLECTION_PREFILTER.texelOffset));
     const sampleReflection = (uv: Node<"vec2">) => reflection.sample(uv).rgb;
-    const filteredReflection = sampleReflection(reflectionUV).mul(0.40)
-      .add(sampleReflection(reflectionUV.add(vec2(reflectionTexel.x, 0))).mul(0.15))
-      .add(sampleReflection(reflectionUV.sub(vec2(reflectionTexel.x, 0))).mul(0.15))
-      .add(sampleReflection(reflectionUV.add(vec2(0, reflectionTexel.y))).mul(0.15))
-      .add(sampleReflection(reflectionUV.sub(vec2(0, reflectionTexel.y))).mul(0.15));
+    const crossWeight = float((1 - WATER_REFLECTION_PREFILTER.centerWeight) / 4);
+    const filteredReflection = sampleReflection(reflectionUV).mul(float(WATER_REFLECTION_PREFILTER.centerWeight))
+      .add(sampleReflection(reflectionUV.add(vec2(reflectionTexel.x, 0))).mul(crossWeight))
+      .add(sampleReflection(reflectionUV.sub(vec2(reflectionTexel.x, 0))).mul(crossWeight))
+      .add(sampleReflection(reflectionUV.add(vec2(0, reflectionTexel.y))).mul(crossWeight))
+      .add(sampleReflection(reflectionUV.sub(vec2(0, reflectionTexel.y))).mul(crossWeight));
 
     const flatLake = smoothstep(0.35, 3.2, p.y.sub(lakeY).abs()).oneMinus();
     const skyRefl = analyticSky.mul(0.58);
