@@ -4,8 +4,8 @@ import {
   TextureLoader, UnsignedByteType, Group, Vector3, type Node, type PerspectiveCamera,
 } from "three/webgpu";
 import {
-  abs, attribute, cameraPosition, color, cos, dot, float, floor, Fn, fract, fwidth, If, mix, mx_noise_float,
-  positionWorld, reflect, reflector, screenSize, screenUV, sin, smoothstep, sqrt, step, texture,
+  abs, attribute, cameraPosition, color, cos, dot, float, floor, Fn, fract, fwidth, If, interleavedGradientNoise, mix, mx_noise_float,
+  positionWorld, reflect, reflector, screenCoordinate, screenSize, screenUV, sin, smoothstep, sqrt, step, texture,
   transformNormalToView, vec2, vec3,
 } from "three/tsl";
 import { sunDirection } from "./atmosphere.ts";
@@ -61,9 +61,10 @@ export const WATER_REFLECTION_MAX_SCALE = 0.33;
 /**
  * 5-tap colour prefilter over the planar target: centre + 4 cross taps at `texelOffset`
  * reflected texels. At 0.20 scale one texel is 5 screen px, so 0.66 texel ≈ 3.3 px
- * (legacy 0.78 × 6.7 px ≈ 5.2 px) — still bridges bilinear texel edges with less blur.
+ * (legacy 0.78 × 6.7 px ≈ 5.2 px). The cross is rotated per pixel (IGN) and the centre tap is
+ * dithered by `centreJitter` texels so aliased low-res silhouettes do not read as staircases.
  */
-export const WATER_REFLECTION_PREFILTER = Object.freeze({ texelOffset: 0.66, centerWeight: 0.40 });
+export const WATER_REFLECTION_PREFILTER = Object.freeze({ texelOffset: 0.66, centerWeight: 0.34, rotationJitter: 1, centreJitter: 0.30 });
 
 /** Planar reflection render-target size for a drawing buffer (mirrors ReflectorNode._updateResolution). */
 export function waterReflectionTargetSize(width: number, height: number, scale = WATER_REFLECTION_PASS.resolutionScale) {
@@ -676,14 +677,26 @@ export function waterMaterial(surface: SurfaceData, reflection?: ReturnType<type
     // The planar target is a quarter of screen resolution. Filter its colour over ~2/3 of a reflected
     // texel so magnification cannot read as hard vector facets; the depth sample remains
     // single-tap so object/sky coverage does not bleed across silhouettes.
-    const reflectionTexel = vec2(1).div(screenSize.mul(float(WATER_REFLECTION_PASS.resolutionScale))).mul(float(WATER_REFLECTION_PREFILTER.texelOffset));
+    const reflectionTexel = vec2(1).div(screenSize.mul(float(WATER_REFLECTION_PASS.resolutionScale)));
+    // Stair steps at 0.20 come from the aliased low-res target, not from bilinear filtering. Rotate the
+    // 4-tap cross per pixel (interleaved gradient noise, screen-space => deterministic under frozen time)
+    // and dither the centre by a fraction of a texel: aliased silhouette steps dissolve into a soft,
+    // fine-grained edge at the same 5 fetches instead of a regular staircase.
+    const ign = interleavedGradientNoise(screenCoordinate);
+    const tapAngle = ign.mul(float(Math.PI * 2 * WATER_REFLECTION_PREFILTER.rotationJitter));
+    const tapC = cos(tapAngle).mul(float(WATER_REFLECTION_PREFILTER.texelOffset));
+    const tapS = sin(tapAngle).mul(float(WATER_REFLECTION_PREFILTER.texelOffset));
+    const tapA = vec2(tapC, tapS).mul(reflectionTexel);
+    const tapB = vec2(tapS.negate(), tapC).mul(reflectionTexel);
+    const centreJitter = vec2(tapS, tapC.negate()).mul(reflectionTexel)
+      .mul(float(WATER_REFLECTION_PREFILTER.centreJitter / WATER_REFLECTION_PREFILTER.texelOffset));
     const sampleReflection = (uv: Node<"vec2">) => reflection.sample(uv).rgb;
     const crossWeight = float((1 - WATER_REFLECTION_PREFILTER.centerWeight) / 4);
-    const filteredReflection = sampleReflection(reflectionUV).mul(float(WATER_REFLECTION_PREFILTER.centerWeight))
-      .add(sampleReflection(reflectionUV.add(vec2(reflectionTexel.x, 0))).mul(crossWeight))
-      .add(sampleReflection(reflectionUV.sub(vec2(reflectionTexel.x, 0))).mul(crossWeight))
-      .add(sampleReflection(reflectionUV.add(vec2(0, reflectionTexel.y))).mul(crossWeight))
-      .add(sampleReflection(reflectionUV.sub(vec2(0, reflectionTexel.y))).mul(crossWeight));
+    const filteredReflection = sampleReflection(reflectionUV.add(centreJitter)).mul(float(WATER_REFLECTION_PREFILTER.centerWeight))
+      .add(sampleReflection(reflectionUV.add(tapA)).mul(crossWeight))
+      .add(sampleReflection(reflectionUV.sub(tapA)).mul(crossWeight))
+      .add(sampleReflection(reflectionUV.add(tapB)).mul(crossWeight))
+      .add(sampleReflection(reflectionUV.sub(tapB)).mul(crossWeight));
 
     const flatLake = smoothstep(0.35, 3.2, p.y.sub(lakeY).abs()).oneMinus();
     const skyRefl = analyticSky.mul(0.58);

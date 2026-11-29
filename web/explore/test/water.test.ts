@@ -84,6 +84,8 @@ test("planar reflection pass stays single, bounded and mipmapped; tuning ranges 
   assert.ok(texelOffset >= 0.5 && texelOffset < 0.78);
   assert.ok(texelOffset / WATER_REFLECTION_PASS.resolutionScale < 0.78 / 0.15, "weniger Bildschirm-Blur als vorher");
   assert.ok(centerWeight > 0.2 && centerWeight < 0.6);
+  assert.equal(WATER_REFLECTION_PREFILTER.rotationJitter, 1, "Kreuz rotiert pro Pixel über den vollen Winkel");
+  assert.ok(WATER_REFLECTION_PREFILTER.centreJitter > 0 && WATER_REFLECTION_PREFILTER.centreJitter < 0.5, "Zentrums-Dither bleibt unter einem halben Texel");
   assert.ok(WATER_REFLECTION_DISTORTION.distanceFarM > WATER_REFLECTION_DISTORTION.distanceNearM);
   assert.ok(WATER_REFLECTION_DISTORTION.steepViewEnd > WATER_REFLECTION_DISTORTION.steepViewStart);
   assert.ok(WATER_REFLECTION_DISTORTION.shoreFadeDepthM > WATER_REFLECTION_DISTORTION.shoreFullDepthM);
