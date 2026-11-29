@@ -94,6 +94,23 @@ export const WATER_REFLECTION_DISTORTION = Object.freeze({
   shoreFadeDepthM: 1.55,
 });
 
+/**
+ * Reflection-only long-swell scatter used where tiled close-wave textures are intentionally faded.
+ * The vector source is the already evaluated analytic swell train (zero extra texture fetches/noise);
+ * the gain bypasses part of the conservative far-distance attenuation because low-resolution planar
+ * reflections otherwise become too perfect and expose the coarse reflected terrain as polygonal sheets.
+ * `?reflscatter=0` disables the extra term and restores the legacy short far-swell fade for a true
+ * A/B diagnosis; normal rendering keeps the deterministic default multiplier 1.
+ */
+export const WATER_REFLECTION_SWELL_SCATTER = Object.freeze({
+  distanceStartM: 55,
+  distanceEndM: 170,
+  farSwellFadeStartM: 240,
+  farSwellFadeEndM: 620,
+  swellGainCalm: 1.05,
+  swellGainBreeze: 0.70,
+});
+
 /** Depth-derived planar-reflection coverage tuning. Geometry receives a stronger mirror term than empty sky. */
 export const WATER_REFLECTION_COVERAGE = Object.freeze({
   skyDepthStart: 0.99999,
@@ -238,6 +255,11 @@ export function waterReflectionDistortionScale(distanceM: number, viewElevation:
     * waterReflectionViewScale(viewElevation, tuning);
 }
 
+/** CPU mirror of the breeze-weighted reflection-only long-swell gain (before view-angle attenuation). */
+export function waterReflectionSwellScatterGain(breeze: number, tuning = WATER_REFLECTION_SWELL_SCATTER) {
+  return tuning.swellGainCalm + (tuning.swellGainBreeze - tuning.swellGainCalm) * clamp01Cpu(breeze);
+}
+
 /** Pure shoreline coverage fade: 0 exactly at the waterline, 1 after the configured width inside. */
 export function waterEdgeFade(distanceInsideM: number, tuning = WATER_SHORE_TUNING) {
   return smoothstepCpu(0, tuning.edgeFadeWidthM, distanceInsideM);
@@ -295,7 +317,8 @@ export function waitForWaterTextures(timeoutMs = 5000): Promise<void> {
   return waterTexturesPromise;
 }
 
-export function waterMaterial(surface: SurfaceData, reflection?: ReturnType<typeof reflector>, lakeY = 180.03, contacts?: WaterContactMap) {
+export function waterMaterial(surface: SurfaceData, reflection?: ReturnType<typeof reflector>, lakeY = 180.03, contacts?: WaterContactMap, reflectionScatter = 1) {
+  if (!Number.isFinite(reflectionScatter) || reflectionScatter < 0 || reflectionScatter > 3) throw new Error("reflectionScatter: Zahl 0–3 erwartet");
   const material = new MeshPhysicalNodeMaterial({
     side: DoubleSide,
     transparent: true,
@@ -456,7 +479,13 @@ export function waterMaterial(surface: SurfaceData, reflection?: ReturnType<type
   // Zero periodic waffle/grid at any angle or altitude; breaks up glassy/oily reflections with ~12 ALU ops total
   const medSwellFade = smoothstep(40, 160, dist).oneMinus();
   const midSwellFade = smoothstep(140, 340, dist).oneMinus();
-  const farSwellFade = smoothstep(80, 220, dist).oneMinus();
+  // The two longest swells must survive into the same aerial range in which the planar mirror
+  // would otherwise resolve low-LOD mountains as glassy polygonal sheets. With `reflscatter=0`
+  // the legacy 80-220 m fade is restored as well, so the diagnostic really compares the whole
+  // water-reflection lever rather than only removing its extra UV perturbation.
+  const farSwellFade = reflectionScatter > 0
+    ? smoothstep(float(WATER_REFLECTION_SWELL_SCATTER.farSwellFadeStartM), float(WATER_REFLECTION_SWELL_SCATTER.farSwellFadeEndM), dist).oneMinus()
+    : smoothstep(80, 220, dist).oneMinus();
   const ph0 = p.x.mul(0.3411).add(p.z.mul(0.2966)).add(windMed.mul(3.6)).sub(windLarge.mul(2.1)).sub(time.mul(0.68));
   const ph1 = p.x.mul(0.2506).add(p.z.mul(0.0863)).add(windMed.mul(2.9)).sub(time.mul(0.52));
   const ph2 = p.x.mul(0.0628).add(p.z.mul(0.1479)).add(windLarge.mul(3.4)).add(time.mul(0.38));
@@ -467,10 +496,13 @@ export function waterMaterial(surface: SurfaceData, reflection?: ReturnType<type
   const cS2 = cos(ph2).mul(midSwellFade.mul(0.023));
   const cS3 = cos(ph3).mul(farSwellFade.mul(0.009));
   const cS4 = cos(ph4).mul(farSwellFade.mul(0.008));
-  const nBroad = vec2(
+  // Keep the raw directional swell slopes available for the reflection-only scatter path below;
+  // the lighting normal still receives the conservative breeze/wind-patch attenuation as before.
+  const nBroadSwell = vec2(
     cS0.mul(0.7547).add(cS1.mul(0.9455)).add(cS2.mul(0.3907)).add(cS3.mul(-0.5150)).add(cS4.mul(-0.9563)),
     cS0.mul(0.6561).add(cS1.mul(0.3256)).add(cS2.mul(0.9205)).add(cS3.mul(0.8572)).add(cS4.mul(0.2924)),
-  ).mul(mix(float(0.60), float(1.45), breeze))
+  );
+  const nBroad = nBroadSwell.mul(mix(float(0.60), float(1.45), breeze))
     .mul(smoothstep(0.34, 0.84, windLarge.mul(0.55).add(windMed.mul(0.45))).mul(0.85).add(0.15));
 
   // Aerial water still needs imperfect reflections after all tiled textures and coherent swells fade.
@@ -480,7 +512,7 @@ export function waterMaterial(surface: SurfaceData, reflection?: ReturnType<type
   const windLargeX = mx_noise_float(windUvLarge.add(vec2(windGradEps, 0))).mul(0.5).add(0.5);
   const windLargeZ = mx_noise_float(windUvLarge.add(vec2(0, windGradEps))).mul(0.5).add(0.5);
   const windNoiseGrad = vec2(windLargeX.sub(windLarge), windLargeZ.sub(windLarge)).div(windGradEps);
-  const farNoiseNormalFade = smoothstep(55, 170, dist);
+  const farNoiseNormalFade = smoothstep(float(WATER_REFLECTION_SWELL_SCATTER.distanceStartM), float(WATER_REFLECTION_SWELL_SCATTER.distanceEndM), dist);
   const nWindPatch = windNoiseGrad.mul(farNoiseNormalFade.mul(mix(float(0.020), float(0.060), breeze)));
 
   const baseNormalXZ = nClose.add(nWaveXZ).add(nBroad).add(nWindPatch);
@@ -669,7 +701,20 @@ export function waterMaterial(surface: SurfaceData, reflection?: ReturnType<type
       float(WATER_REFLECTION_DISTORTION.roughNormalScale),
       reflectionZone,
     ).mul(reflectionDistanceScale).mul(reflectionViewScale);
-    const reflectionXZ = normalXZ.mul(reflectionSlopeScale);
+    const reflectionBaseXZ = normalXZ.mul(reflectionSlopeScale);
+    // Reuse the analytic long-swell vector as a reflection-only perturbation once close textures fade.
+    // This deliberately bypasses the distance floor of the legacy distortion filter: angular water-slope
+    // scatter does not shrink simply because the water fragment is farther away, while the low-LOD terrain
+    // facets visible in the mirror become larger and need more breakup there. One vector multiply+add,
+    // no extra texture fetch/noise; `reflscatter=0` removes the term completely for QA A/B captures.
+    const reflectionSwellGain = mix(
+      float(WATER_REFLECTION_SWELL_SCATTER.swellGainCalm),
+      float(WATER_REFLECTION_SWELL_SCATTER.swellGainBreeze),
+      breeze,
+    ).mul(reflectionViewScale).mul(float(reflectionScatter));
+    const reflectionXZ = reflectionScatter > 0
+      ? reflectionBaseXZ.add(nBroadSwell.mul(farNoiseNormalFade).mul(reflectionSwellGain))
+      : reflectionBaseXZ;
 
     // World x/z is not screen x/y. Project the slope into the camera azimuth frame:
     // slope across the view shifts horizontally, slope along the view shifts vertically.
@@ -786,7 +831,7 @@ export function waterMaterial(surface: SurfaceData, reflection?: ReturnType<type
   return material;
 }
 
-export async function waterSurface(region: WaterRegion, surface: SurfaceData, onReflectionPass?: (active: boolean) => void, reflectionEnabled = true) {
+export async function waterSurface(region: WaterRegion, surface: SurfaceData, onReflectionPass?: (active: boolean) => void, reflectionEnabled = true, reflectionScatter = 1) {
   const group = new Group();
   const lakeY = (region.lakes[0]?.water_y ?? 180) + 0.03;
   let reflection: ReturnType<typeof reflector> | undefined;
@@ -886,7 +931,7 @@ export async function waterSurface(region: WaterRegion, surface: SurfaceData, on
       contacts = undefined;
     }
   }
-  const mesh = new Mesh(buildWaterGeometry(region), waterMaterial(surface, reflection, lakeY, contacts));
+  const mesh = new Mesh(buildWaterGeometry(region), waterMaterial(surface, reflection, lakeY, contacts, reflectionScatter));
   mesh.receiveShadow = true;
   group.add(mesh);
   return group;

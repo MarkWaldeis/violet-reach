@@ -20,6 +20,9 @@ test("without QA parameters the runtime keeps its previous behaviour", () => {
   assert.equal(p.fov, 57);
   assert.equal(p.hud, true);
   assert.equal(p.freeze, false);
+  assert.equal(p.reflectionScatter, 1);
+  assert.equal(p.reliefRefine, true);
+  assert.equal(p.shoreWetFade, true);
   assert.equal(p.quality.name, "high");
   assert.deepEqual(QUALITY.high, { name: "high", pixelRatio: 1.5, shadows: true, shadowMapSize: 2048, shadowCascades: 2, assetDistanceScale: 1 });
   assert.deepEqual(assetRenderOptions(2, { distanceScale: QUALITY.high.assetDistanceScale }), assetRenderOptions(2));
@@ -54,6 +57,24 @@ test("QA quality overrides can reduce shadow cascades without changing the base 
   assert.equal(params("quality=high&shadows=0").quality.shadows, false);
   assert.equal(params("quality=high&shadows=0&cascades=3").quality.shadowCascades, 3);
   for (const value of ["-1", "5", "1.5", "abc"]) assert.throws(() => params(`cascades=${value}`), /cascades/);
+});
+
+test("reflection scatter diagnostic parses as an explicit bounded multiplier", () => {
+  assert.equal(params("reflscatter=0").reflectionScatter, 0);
+  assert.equal(params("reflscatter=0.65").reflectionScatter, 0.65);
+  assert.equal(params("reflscatter=3").reflectionScatter, 3);
+  for (const value of ["-0.1", "3.1", "abc", "NaN"]) assert.throws(() => params(`reflscatter=${value}`), /reflscatter/);
+});
+
+test("relief refinement and shore wet-fade diagnostics default on and accept explicit boolean off/on", () => {
+  assert.equal(params("").reliefRefine, true);
+  assert.equal(params("reliefrefine=0").reliefRefine, false);
+  assert.equal(params("reliefrefine=off").reliefRefine, false);
+  assert.equal(params("reliefrefine=1").reliefRefine, true);
+  assert.equal(params("").shoreWetFade, true);
+  assert.equal(params("shorewetfade=0").shoreWetFade, false);
+  assert.equal(params("shorewetfade=off").shoreWetFade, false);
+  assert.equal(params("shorewetfade=1").shoreWetFade, true);
 });
 
 test("yaw/pitch convention matches Navigation: yaw 0 looks north (−Z), positive yaw turns west, positive pitch up", () => {

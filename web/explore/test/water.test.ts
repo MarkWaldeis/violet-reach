@@ -19,6 +19,8 @@ const {
   WATER_REFLECTION_PASS,
   WATER_REFLECTION_MAX_SCALE,
   WATER_REFLECTION_PREFILTER,
+  WATER_REFLECTION_SWELL_SCATTER,
+  waterReflectionSwellScatterGain,
   waterReflectionTargetSize,
   WATER_SHORE_TUNING,
   WATER_DEPTH_TINT,
@@ -94,6 +96,11 @@ test("planar reflection pass stays single, bounded and mipmapped; tuning ranges 
   assert.ok(WATER_REFLECTION_DISTORTION.distanceFloor > 0 && WATER_REFLECTION_DISTORTION.distanceFloor < 0.5);
   assert.ok(WATER_REFLECTION_DISTORTION.calmNormalScale < WATER_REFLECTION_DISTORTION.roughNormalScale);
   assert.ok(WATER_REFLECTION_DISTORTION.uvScaleX < 0.18 && WATER_REFLECTION_DISTORTION.uvScaleY < 0.30);
+  assert.ok(WATER_REFLECTION_SWELL_SCATTER.distanceEndM > WATER_REFLECTION_SWELL_SCATTER.distanceStartM);
+  assert.ok(WATER_REFLECTION_SWELL_SCATTER.farSwellFadeEndM > WATER_REFLECTION_SWELL_SCATTER.farSwellFadeStartM);
+  assert.ok(WATER_REFLECTION_SWELL_SCATTER.farSwellFadeStartM >= WATER_REFLECTION_SWELL_SCATTER.distanceEndM);
+  assert.ok(WATER_REFLECTION_SWELL_SCATTER.swellGainCalm > WATER_REFLECTION_SWELL_SCATTER.swellGainBreeze);
+  assert.ok(WATER_REFLECTION_SWELL_SCATTER.swellGainCalm <= 1.2, "Longswell-Streuung bleibt begrenzt");
   assert.ok(WATER_REFLECTION_COVERAGE.skyDepthEnd > WATER_REFLECTION_COVERAGE.skyDepthStart);
   assert.ok(WATER_REFLECTION_COVERAGE.objectBlendCalm > WATER_REFLECTION_COVERAGE.skyBlendCalm);
   assert.ok(WATER_REFLECTION_COVERAGE.objectBlendBreeze > WATER_REFLECTION_COVERAGE.skyBlendBreeze);
@@ -142,6 +149,15 @@ test("reflection distortion is distance/view filtered but keeps shallow and ruff
   assert.ok(f2Mid < nearCalm * 0.85, `F2-Distanz muss gedämpft sein: ${f2Mid} vs ${nearCalm}`);
   assert.ok(h1Far < 0.15, `H1-Fernsicht muss kohärent bleiben: ${h1Far}`);
   assert.ok(f2Shore > f2Mid * 1.25, `Uferzone muss stärker brechen als Seemitte: ${f2Shore} vs ${f2Mid}`);
+});
+
+test("reflection-only swell scatter is strongest for mirror-calm far water and bounded in breeze", () => {
+  assert.equal(waterReflectionSwellScatterGain(0), WATER_REFLECTION_SWELL_SCATTER.swellGainCalm);
+  assert.equal(waterReflectionSwellScatterGain(1), WATER_REFLECTION_SWELL_SCATTER.swellGainBreeze);
+  assert.ok(waterReflectionSwellScatterGain(0.5) < waterReflectionSwellScatterGain(0));
+  assert.ok(waterReflectionSwellScatterGain(0.5) > waterReflectionSwellScatterGain(1));
+  assert.ok(waterReflectionSwellScatterGain(0) <= 1.2, "kein unkontrollierter Spiegelungs-Jitter");
+  assert.ok(WATER_REFLECTION_SWELL_SCATTER.farSwellFadeEndM <= 700, "lange Wellen klingen vor der Horizontebene ab");
 });
 
 test("shore edge and foam gates are soft, bounded and no longer continuous by construction", () => {
@@ -195,6 +211,12 @@ test("water material with planar reflection constructs a clamped distortion UV n
     WATER_REFLECTION_DISTORTION.calmNormalScale,
     WATER_REFLECTION_DISTORTION.roughNormalScale,
     WATER_REFLECTION_DISTORTION.breezeAgitation,
+    WATER_REFLECTION_SWELL_SCATTER.swellGainCalm,
+    WATER_REFLECTION_SWELL_SCATTER.swellGainBreeze,
+    WATER_REFLECTION_SWELL_SCATTER.distanceStartM,
+    WATER_REFLECTION_SWELL_SCATTER.distanceEndM,
+    WATER_REFLECTION_SWELL_SCATTER.farSwellFadeStartM,
+    WATER_REFLECTION_SWELL_SCATTER.farSwellFadeEndM,
   ]) assert.ok(constants.has(expected), `Reflexions-UV-Graph enthält Tuningkonstante ${expected}`);
 
   const reflectionConstants = shaderScalarConstants(water.emissiveNode);
@@ -208,6 +230,21 @@ test("water material with planar reflection constructs a clamped distortion UV n
     WATER_REFLECTION_COVERAGE.objectBrightnessBoost,
   ]) assert.ok(reflectionConstants.has(expected), `Reflexionsmischung enthält Coverage-Konstante ${expected}`);
 
+  water.dispose();
+  surface.map.dispose();
+});
+
+test("reflscatter=0 removes the reflection-only swell gain nodes as a clean diagnostic", async () => {
+  const surface = await testSurface();
+  const reflection = reflector(WATER_REFLECTION_PASS);
+  const water = waterMaterial(surface, reflection, 10.03, undefined, 0);
+  assert.ok(reflection.uvNode);
+  const constants = shaderScalarConstants(reflection.uvNode);
+  assert.equal(constants.has(WATER_REFLECTION_SWELL_SCATTER.swellGainCalm), false, "ruhiger Swell-Gain bleibt unverbunden");
+  assert.equal(constants.has(WATER_REFLECTION_SWELL_SCATTER.swellGainBreeze), false, "Brisen-Swell-Gain bleibt unverbunden");
+  const normalConstants = shaderScalarConstants(water.normalNode);
+  assert.equal(normalConstants.has(WATER_REFLECTION_SWELL_SCATTER.farSwellFadeStartM), false, "diagnostischer Aus-Zustand stellt den alten Fern-Swell-Fade wieder her");
+  assert.equal(normalConstants.has(WATER_REFLECTION_SWELL_SCATTER.farSwellFadeEndM), false, "keine erweiterte 620-m-Swell-Reichweite im Aus-Zustand");
   water.dispose();
   surface.map.dispose();
 });
