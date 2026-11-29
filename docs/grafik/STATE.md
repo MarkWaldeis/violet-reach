@@ -475,3 +475,14 @@ Median aus 3 unabhängigen Prüfern (`reviewer_a`, `reviewer_b`, `reviewer_c`; E
 - **Performance (`phase6-ground2-full-bench`):** Ground **59,94 FPS Mittel / 59,44 FPS 1%-Low**, Flight **59,94 / 59,45**, längstes Bild **17,0 ms**, Draws max 279, Textur 1158 MiB — erstmals keine verpassten Frames auf beiden Routen.
 - **Visuell:** `phase6-team-r1`, `phase6-team-veg-r1`, `phase6-ground2-r1`: dezente, artefaktfreie Verbesserungen (weniger weiße Vertikalstreifen an Fernbergen, leichte Mineralvariation, geclusterte Fernbäume, organischere Ufer). M1 bleibt formal offen; der neue Performance-Spielraum erlaubt jetzt teurere Qualitätsschritte.
 - **Verifikation:** Explorer **215/215**, Production-Build, Asset-Gate 38/38, `test_world.py`, `test_build_farveg.py`, `test_build_macromap.py` grün.
+
+### Phase-6-Teamrunde 3: Wiesenmosaik, Bergtönung, dichteres Gras, schärfere Spiegelung
+
+- **Terrain (`4b26704`, `88ae3d5`, `4266a2f`):** Mittelfeld-Wiesenmosaik (ca. 95-m-Patches: Trockenstroh, dunkler Klee, Moos, Blütensprenkel, Erdflecken; Pfad/Ufer/Fluss/Klippen maskiert), analytische 14/23/37-m-Reliefschattierung (unter 12 m null, Fade bis 600 m), Fernberge mit Sonnen-/Schattenseiten-Tönung, AO-Grat/Rinnen-Kontrast, Flechten-/Ocker-Flecken und Geröllfächern. 0 zusätzliche Fetches, ca. +15 % ALU. Visuell der stärkste Schritt der Phase: H2/F3 verlieren den Ton-/Papierlook deutlich, H1/F3 zeigen erstmals ein echtes Wiesenmosaik ohne Uferhalos.
+- **Gras (`205292e`, `9ad3485`):** 8 statt 6 Halme pro Büschel, High-Dichte 5,5 → 6,5/m², Stängel-/Tuff-Archetypen per Instanzhash, Halmhöhe ±22 % pro Instanz, Canopy-AO, Spitzen-Entsättigung, Gegenlicht, Fernbreiten-Entkopplung 0,45. G3/G7 deutlich voller.
+- **Wasser (`79c03f8`, `2d3c913`):** Planar-Reflexion 0,15 → **0,20** (0,25 kostete ca. 5 FPS Ground-1%-Low), Prefilter 0,66 Texel. F2 zeigt deutlich weniger Treppenkanten in Berg-/Wolkenspiegelungen.
+- **Verworfen:** Nah-`mx_noise` + Grime für Weißstein/Kreide (`0ec8817`, revertiert in `eb2f430`): in G5/G6 kaum sichtbar, kostete aber ca. 5 FPS Ground-1%-Low.
+- **Bisect (Ground-1%-Low):** Terrain allein 52,9; +Reflexion 0,25 47,7; alles 39,8; ohne Stein 44,66.
+- **Performance (`phase6-team3-refl020-bench`):** Ground **59,81 / 49,29 FPS**, Flight **59,94 / 59,49 FPS**, längstes Bild 33,4 / 16,9 ms, Draws max 279, Textur 1159 MiB — Budget eingehalten.
+- **Baseline:** `phase6-m1-baseline5` (Stand `8bdb98e`) als Vergleichsbasis aufgenommen; Captures `phase6-team3-all`, `phase6-team3-refl020`.
+- **Verifikation:** Explorer **223/223**, Production-Build, Asset-Gate 38/38.
