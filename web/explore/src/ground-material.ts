@@ -4,7 +4,7 @@ import {
   SRGBColorSpace, Texture, UnsignedByteType, type Node,
 } from "three/webgpu";
 import {
-  abs, cameraPosition, color, cos, dot, float, int, max, mix, mx_noise_float, normalWorldGeometry,
+  abs, cameraPosition, color, cos, dFdx, dFdy, dot, float, int, max, mix, mx_noise_float, normalWorldGeometry,
   positionWorld, sin, smoothstep, texture, transformNormalToView, vec2, vec3,
 } from "three/tsl";
 import { sunDirection } from "./atmosphere.ts";
@@ -64,6 +64,11 @@ const MACRO_GROUND_BLEND_END = 1050;
 const MACRO_GROUND_BLEND_STRENGTH = 0.68;
 const MACRO_GROUND_ALPINE_BOOST = 0.18;
 const MACRO_GROUND_COLOR_MIX = 0.44;
+// Slope-aware rock projection: |normal.y| above ~0.79 (< 38 deg) uses the top projection, below
+// ~0.56 (> 56 deg) the vertical X/Z walls. Fall-line texel stretch then stays <= ~1.4x instead of 1/sin(slope).
+const ROCK_TOP_PROJECTION_NY_START = 0.56;
+const ROCK_TOP_PROJECTION_NY_END = 0.79;
+const ROCK_TOP_PROJECTION_JITTER = 0.06;
 
 function clampNumber(value: number, min = 0, max = 1): number {
   return Math.min(max, Math.max(min, value));
@@ -125,6 +130,39 @@ export function evaluateMacroGroundBlend(distanceM: number, heightM: number): nu
   const distanceBlend = smoothstepNumber(MACRO_GROUND_BLEND_START, MACRO_GROUND_BLEND_END, distanceM) * MACRO_GROUND_BLEND_STRENGTH;
   const alpineBoost = smoothstepNumber(380, 1400, distanceM) * smoothstepNumber(260, 420, heightM) * MACRO_GROUND_ALPINE_BOOST;
   return clampNumber(distanceBlend + alpineBoost, 0, 0.9);
+}
+
+export interface RockProjectionWeights { x: number; y: number; z: number }
+
+/**
+ * Numeric mirror of the biplanar slope-aware rock projection. The wall X/Z split keeps the
+ * existing dominant-axis blend; the top share rises as the face flattens. Only the two strongest
+ * projections are sampled (same fetch count as the old X/Z pair); subtracting the weakest weight
+ * makes axis swaps seamless.
+ */
+export function evaluateRockProjectionWeights(
+  nx: number,
+  ny: number,
+  nz: number,
+  axisNoise01 = 0.5,
+  topNoise01 = 0.5,
+): RockProjectionWeights {
+  const wx = smoothstepNumber(-0.12, 0.12, Math.abs(nx) - Math.abs(nz) + (axisNoise01 - 0.5) * 0.075);
+  const top = smoothstepNumber(ROCK_TOP_PROJECTION_NY_START, ROCK_TOP_PROJECTION_NY_END,
+    Math.abs(ny) + (topNoise01 - 0.5) * ROCK_TOP_PROJECTION_JITTER);
+  const ax = wx * (1 - top);
+  const az = (1 - wx) * (1 - top);
+  const minW = Math.min(ax, az, top);
+  const aTop = ax <= top && ax <= az ? 1 : 0;
+  const bTop = (1 - aTop) * (az <= top ? 1 : 0);
+  const wA = (aTop ? top : ax) - minW;
+  const wB = (bTop ? top : az) - minW;
+  const sum = Math.max(wA + wB, 0.0001);
+  return {
+    x: aTop ? 0 : wA / sum,
+    y: ((aTop ? wA : 0) + (bTop ? wB : 0)) / sum,
+    z: bTop ? 0 : wB / sum,
+  };
 }
 
 function configureArrayTexture(tex: DataArrayTexture, colorSpace: typeof SRGBColorSpace | typeof LinearSRGBColorSpace): DataArrayTexture {
@@ -525,6 +563,20 @@ export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContact
   const axisBias = hAx.sub(hAz).add(macro18.sub(0.5).mul(0.075));
   const wx = smoothstep(-0.12, 0.12, axisBias);
   const wz = wx.oneMinus();
+  // Biplanar slope-aware reweighting (see evaluateRockProjectionWeights): moderate alpine slopes take the
+  // top projection instead of fall-line-stretched wall texels. Slot A holds X or top, slot B Z or top.
+  const rockTop = smoothstep(ROCK_TOP_PROJECTION_NY_START, ROCK_TOP_PROJECTION_NY_END,
+    geomNormal.y.abs().add(macro55.sub(0.5).mul(ROCK_TOP_PROJECTION_JITTER)));
+  const rockAx = wx.mul(rockTop.oneMinus());
+  const rockAz = wz.mul(rockTop.oneMinus());
+  const rockMin = rockAx.min(rockAz).min(rockTop);
+  const rockATop = float(rockAx.lessThanEqual(rockTop).and(rockAx.lessThanEqual(rockAz)));
+  const rockBTop = rockATop.oneMinus().mul(float(rockAz.lessThanEqual(rockTop)));
+  const rockWA0 = mix(rockAx, rockTop, rockATop).sub(rockMin);
+  const rockWB0 = mix(rockAz, rockTop, rockBTop).sub(rockMin);
+  const rockWSum = rockWA0.add(rockWB0).max(0.0001);
+  const rockWA = rockWA0.div(rockWSum);
+  const rockWB = rockWB0.div(rockWSum);
 
   // Reuse the existing organic noise fields as a domain warp: sediment bands bend around local
   // relief and changes in steepness instead of running as world-horizontal/vertical texture columns.
@@ -546,17 +598,26 @@ export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContact
     const verticalWarp = strataWarpForScale(scaleM, warpScale);
     const uvX = vec2(p.z.add(horizontalWarp).mul(inv), p.y.negate().add(verticalWarp).mul(inv));
     const uvZ = vec2(p.x.add(horizontalWarp).mul(inv), p.y.negate().add(verticalWarp).mul(inv));
+    const uvY = vec2(p.x.add(horizontalWarp).mul(inv), p.z.sub(verticalWarp).mul(inv));
+    // Explicit gradients from the unselected UVs: a slot switching projection never collapses a quad to the last mip.
+    const uvA = mix(uvX, uvY, rockATop);
+    const uvB = mix(uvZ, uvY, rockBTop);
+    const gAx = mix(dFdx(uvX), dFdx(uvY), rockATop);
+    const gAy = mix(dFdy(uvX), dFdy(uvY), rockATop);
+    const gBx = mix(dFdx(uvZ), dFdx(uvY), rockBTop);
+    const gBy = mix(dFdy(uvZ), dFdy(uvY), rockBTop);
+    const sampleA = (arr: DataArrayTexture) => texture(arr, uvA).depth(idx).grad(gAx, gAy);
+    const sampleB = (arr: DataArrayTexture) => texture(arr, uvB).depth(idx).grad(gBx, gBy);
 
-    const alb = texture(albedoArray, uvX).depth(idx).rgb.mul(wx)
-      .add(texture(albedoArray, uvZ).depth(idx).rgb.mul(wz));
+    const alb = sampleA(albedoArray).rgb.mul(rockWA).add(sampleB(albedoArray).rgb.mul(rockWB));
 
-    const nX = texture(normalArray, uvX).depth(idx).xy.mul(2).sub(1);
-    const nZ = texture(normalArray, uvZ).depth(idx).xy.mul(2).sub(1);
-    const deltaWorld = vec3(0, nX.y.negate(), nX.x).mul(wx)
-      .add(vec3(nZ.x, nZ.y.negate(), 0).mul(wz));
+    const nA = sampleA(normalArray).xy.mul(2).sub(1);
+    const nB = sampleB(normalArray).xy.mul(2).sub(1);
+    const deltaWorld = mix(vec3(0, nA.y.negate(), nA.x), vec3(nA.x, 0, nA.y), rockATop).mul(rockWA)
+      .add(mix(vec3(nB.x, nB.y.negate(), 0), vec3(nB.x, 0, nB.y), rockBTop).mul(rockWB));
 
     const orh = includeOrh
-      ? texture(orhArray, uvX).depth(idx).rgb.mul(wx).add(texture(orhArray, uvZ).depth(idx).rgb.mul(wz))
+      ? sampleA(orhArray).rgb.mul(rockWA).add(sampleB(orhArray).rgb.mul(rockWB))
       : vec3(1, 0.84, 0.5);
     return { albedo: alb, deltaWorld, orh };
   };

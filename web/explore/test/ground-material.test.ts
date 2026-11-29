@@ -17,6 +17,7 @@ const {
   evaluateDistantCliffCalm,
   evaluateFarRockMask,
   evaluateMacroGroundBlend,
+  evaluateRockProjectionWeights,
   evaluateWallStrataWarp,
   terrainMaterial,
   terrainReflectionMaterial,
@@ -131,4 +132,53 @@ test("Phase 6 macro ground colour stays out of close views and carries distant l
   assert.equal(evaluateMacroGroundBlend(1050, 220), 0.68);
   assert.ok(evaluateMacroGroundBlend(1250, 420) > evaluateMacroGroundBlend(1250, 220));
   assert.ok(evaluateMacroGroundBlend(2400, 700) <= 0.9);
+});
+
+test("slope-aware rock projection keeps fall-line texel stretch bounded with only two projections", () => {
+  const rad = (deg: number) => deg * Math.PI / 180;
+  const facing = (slopeDeg: number, azimuthDeg: number) => {
+    const h = Math.sin(rad(slopeDeg));
+    return [h * Math.cos(rad(azimuthDeg)), Math.cos(rad(slopeDeg)), h * Math.sin(rad(azimuthDeg))] as const;
+  };
+  for (const az of [0, 20, 45, 70, 90, 135]) {
+    for (let slope = 2; slope <= 90; slope += 2) {
+      for (const noise of [0, 0.5, 1]) {
+        const [nx, ny, nz] = facing(slope, az);
+        const w = evaluateRockProjectionWeights(nx, ny, nz, noise, noise);
+        assert.ok(Math.abs(w.x + w.y + w.z - 1) < 1e-9);
+        assert.ok([w.x, w.y, w.z].filter((v) => v > 1e-9).length <= 2);
+        // Fall-line stretch: walls see the slope at sin(slope), the top projection at cos(slope).
+        const stretch = w.y / Math.cos(rad(slope)) + (w.x + w.z) / Math.max(Math.sin(rad(slope)), 1e-3);
+        if (slope >= 4) assert.ok(stretch < 1.5, `stretch ${stretch} at ${slope} deg / az ${az}`);
+      }
+    }
+  }
+  const [mx, my, mz] = facing(25, 0);
+  assert.equal(evaluateRockProjectionWeights(mx, my, mz).y, 1);
+  assert.ok(1 / Math.sin(rad(25)) > 2.3); // old wall-only projection on the same F3/F4 cap slope
+  const [vx, vy, vz] = facing(85, 0);
+  assert.equal(evaluateRockProjectionWeights(vx, vy, vz).y, 0);
+  assert.ok(evaluateRockProjectionWeights(vx, vy, vz).x > 0.99);
+});
+
+test("rock projection weights stay continuous across biplanar slot swaps", () => {
+  // Two-sample (biplanar) blends have one unavoidable pinch where X, Z and top weigh 1/3 each:
+  // a diagonal spur exactly at the projection-transition slope. Everywhere else weights are continuous.
+  const bad: [number, number][] = [];
+  let samples = 0;
+  for (let az = 0; az <= 90; az += 0.5) {
+    for (let slope = 30; slope <= 65; slope += 0.25) {
+      const n = (s: number, a: number) => {
+        const h = Math.sin(s * Math.PI / 180);
+        return evaluateRockProjectionWeights(h * Math.cos(a * Math.PI / 180), Math.cos(s * Math.PI / 180), h * Math.sin(a * Math.PI / 180));
+      };
+      const a = n(slope, az);
+      for (const b of [n(slope + 0.25, az), n(slope, az + 0.5)]) {
+        samples++;
+        if (Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y), Math.abs(a.z - b.z)) > 0.2) bad.push([slope, az]);
+      }
+    }
+  }
+  assert.ok(bad.length / samples < 0.004, `${bad.length} jumps`);
+  for (const [slope, az] of bad) assert.ok(Math.abs(az - 45) < 6 && slope > 44 && slope < 54, `jump at ${slope}/${az}`);
 });
