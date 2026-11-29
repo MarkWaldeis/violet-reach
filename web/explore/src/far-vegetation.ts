@@ -8,7 +8,6 @@ import {
 } from "three/webgpu";
 import { loadAssetGLB } from "./asset-gltf.ts";
 import { chunkVisible, instanceTint, spatialChunks, type Chunk } from "./instance-lod.ts";
-import type { SinglePlacement } from "./placements.ts";
 
 export const FARVEG_FORMAT = "violet-reach-farveg-json";
 export const FARVEG_VERSION = 1;
@@ -98,29 +97,6 @@ export function parseFarvegPayload(value: unknown): FarvegPayload {
     if (instances[i - 1].priority < instances[i].priority) throw new Error(`farveg.json Instanz ${i}: Prioritäten müssen absteigend sortiert sein`);
   }
   return { format: FARVEG_FORMAT, version: FARVEG_VERSION, instance_count: raw.instance_count as number, instances };
-}
-
-export const GROVES_FORMAT = "violet-reach-slice-groves";
-export const GROVES_VERSION = 1;
-const GROVE_ASSETS = new Set<string>([...FARVEG_VARIANTS, "bush_lush_a"]);
-
-/**
- * Validate the offline slice grove-fill payload (tools/world/build_farveg.py --groves-out): additive
- * full-LOD tree/bush singles that go through the regular slice InstanceAssets batches (same draw calls).
- */
-export function parseSliceGrovesPayload(value: unknown): SinglePlacement[] {
-  if (!value || typeof value !== "object") throw new Error("groves.json: Objekt erwartet");
-  const raw = value as Record<string, unknown>;
-  if (raw.format !== GROVES_FORMAT) throw new Error(`groves.json: format ${GROVES_FORMAT} erwartet`);
-  if (raw.version !== GROVES_VERSION) throw new Error(`groves.json: version ${GROVES_VERSION} erwartet`);
-  if (!Array.isArray(raw.placements) || raw.placements.length !== raw.placement_count) throw new Error("groves.json: placement_count passt nicht zu placements");
-  return raw.placements.map((entry, index) => {
-    const p = (entry ?? {}) as Record<string, unknown>;
-    if (typeof p.asset !== "string" || !GROVE_ASSETS.has(p.asset)) throw new Error(`groves.json Eintrag ${index}: unbekanntes Asset`);
-    if (![p.x, p.z, p.yaw, p.y_offset ?? 0].every(finite)) throw new Error(`groves.json Eintrag ${index}: x/z/yaw/y_offset müssen endlich sein`);
-    if (!finite(p.scale) || p.scale <= 0) throw new Error(`groves.json Eintrag ${index}: scale muss positiv sein`);
-    return { asset: p.asset, x: p.x as number, z: p.z as number, yaw: p.yaw as number, scale: p.scale, y_offset: (p.y_offset as number | undefined) ?? 0 };
-  });
 }
 
 /** Deterministic small non-uniform shape scale for distant tree instances. Uniformly scaled
