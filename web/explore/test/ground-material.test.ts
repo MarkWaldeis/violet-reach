@@ -15,8 +15,13 @@ const hooks = registerHooks({
 });
 const {
   evaluateDistantCliffCalm,
+  evaluateEdgeBreak,
   evaluateFarRockMask,
   evaluateMacroGroundBlend,
+  evaluatePathEdgeWarp,
+  evaluateRockProjectionWeights,
+  evaluateShoreEdgeHeightWarp,
+  evaluateShoreLandWetDarken,
   evaluateWallStrataWarp,
   terrainMaterial,
   terrainReflectionMaterial,
@@ -131,4 +136,98 @@ test("Phase 6 macro ground colour stays out of close views and carries distant l
   assert.equal(evaluateMacroGroundBlend(1050, 220), 0.68);
   assert.ok(evaluateMacroGroundBlend(1250, 420) > evaluateMacroGroundBlend(1250, 220));
   assert.ok(evaluateMacroGroundBlend(2400, 700) <= 0.9);
+});
+
+test("slope-aware rock projection keeps fall-line texel stretch bounded with only two projections", () => {
+  const rad = (deg: number) => deg * Math.PI / 180;
+  const facing = (slopeDeg: number, azimuthDeg: number) => {
+    const h = Math.sin(rad(slopeDeg));
+    return [h * Math.cos(rad(azimuthDeg)), Math.cos(rad(slopeDeg)), h * Math.sin(rad(azimuthDeg))] as const;
+  };
+  for (const az of [0, 20, 45, 70, 90, 135]) {
+    for (let slope = 2; slope <= 90; slope += 2) {
+      for (const noise of [0, 0.5, 1]) {
+        const [nx, ny, nz] = facing(slope, az);
+        const w = evaluateRockProjectionWeights(nx, ny, nz, noise, noise);
+        assert.ok(Math.abs(w.x + w.y + w.z - 1) < 1e-9);
+        assert.ok([w.x, w.y, w.z].filter((v) => v > 1e-9).length <= 2);
+        // Fall-line stretch: walls see the slope at sin(slope), the top projection at cos(slope).
+        const stretch = w.y / Math.cos(rad(slope)) + (w.x + w.z) / Math.max(Math.sin(rad(slope)), 1e-3);
+        if (slope >= 4) assert.ok(stretch < 1.5, `stretch ${stretch} at ${slope} deg / az ${az}`);
+      }
+    }
+  }
+  const [mx, my, mz] = facing(25, 0);
+  assert.equal(evaluateRockProjectionWeights(mx, my, mz).y, 1);
+  assert.ok(1 / Math.sin(rad(25)) > 2.3); // old wall-only projection on the same F3/F4 cap slope
+  const [vx, vy, vz] = facing(85, 0);
+  assert.equal(evaluateRockProjectionWeights(vx, vy, vz).y, 0);
+  assert.ok(evaluateRockProjectionWeights(vx, vy, vz).x > 0.99);
+});
+
+test("rock projection weights stay continuous across biplanar slot swaps", () => {
+  // Two-sample (biplanar) blends have one unavoidable pinch where X, Z and top weigh 1/3 each:
+  // a diagonal spur exactly at the projection-transition slope. Everywhere else weights are continuous.
+  const bad: [number, number][] = [];
+  let samples = 0;
+  for (let az = 0; az <= 90; az += 0.5) {
+    for (let slope = 30; slope <= 65; slope += 0.25) {
+      const n = (s: number, a: number) => {
+        const h = Math.sin(s * Math.PI / 180);
+        return evaluateRockProjectionWeights(h * Math.cos(a * Math.PI / 180), Math.cos(s * Math.PI / 180), h * Math.sin(a * Math.PI / 180));
+      };
+      const a = n(slope, az);
+      for (const b of [n(slope + 0.25, az), n(slope, az + 0.5)]) {
+        samples++;
+        if (Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y), Math.abs(a.z - b.z)) > 0.2) bad.push([slope, az]);
+      }
+    }
+  }
+  assert.ok(bad.length / samples < 0.004, `${bad.length} jumps`);
+  for (const [slope, az] of bad) assert.ok(Math.abs(az - 45) < 6 && slope > 44 && slope < 54, `jump at ${slope}/${az}`);
+});
+
+test("organic shore/path edge break shifts thresholds by bounded horizontal metres", () => {
+  let maxBreak = 0;
+  for (const n of [0, 0.15, 0.5, 0.85, 1]) for (const g of [0, 0.5, 1]) for (const r of [-1, 0, 1]) {
+    maxBreak = Math.max(maxBreak, Math.abs(evaluateEdgeBreak(n, g, r)));
+  }
+  assert.equal(maxBreak, 1);
+  assert.equal(evaluateEdgeBreak(0.5, 0.5, 0), 0);
+  assert.ok(Math.abs(evaluateEdgeBreak(0.75, 0.6, 0.4)) > 0.4); // typical noise visibly moves the edge
+
+  for (const tan of [0.005, 0.05, 0.2, 0.35, 0.8, 3]) {
+    for (const e of [-1, -0.4, 0.4, 1]) {
+      const dh = evaluateShoreEdgeHeightWarp(e, tan);
+      assert.ok(Math.abs(dh / tan) <= 1.2 + 1e-9, `horizontal shift ${dh / tan} m at tan ${tan}`);
+      assert.ok(Math.abs(dh) <= 0.42 + 1e-9);
+    }
+  }
+
+  // Path: no shift across narrow trail centres (1.8 m trail => -0.9 m), full +-0.45 m at and beyond the edge.
+  assert.equal(evaluatePathEdgeWarp(1, -0.9), 0);
+  assert.equal(evaluatePathEdgeWarp(-1, 0.4), -0.45);
+  for (let d = -1.5; d <= 1.5; d += 0.01) {
+    for (const e of [-1, 1]) {
+      const next = d + 0.01;
+      assert.ok(next + evaluatePathEdgeWarp(e, next) >= d + evaluatePathEdgeWarp(e, d) - 1e-9, "warped path distance stays monotonic");
+    }
+  }
+});
+
+test("land-side shore darkening is subtle, bounded and never spreads over flat dry beaches", () => {
+  for (const tan of [0.01, 0.1, 0.35]) {
+    for (const e of [-1, 0, 1]) {
+      for (let h = -1; h <= 2; h += 0.01) {
+        const d = evaluateShoreLandWetDarken(h, tan, 0.5, e);
+        assert.ok(d >= 0 && d <= 0.1 + 1e-12);
+      }
+    }
+  }
+  assert.ok(evaluateShoreLandWetDarken(0.02, 0.15, 0.5) > 0.08);
+  assert.equal(evaluateShoreLandWetDarken(-0.5, 0.15, 0.5), 0); // underwater keeps its own Beer-Lambert darkening
+  // Darkening ends within ~3.2 m (+1.2 m edge break) horizontally on any slope
+  for (const tan of [0.05, 0.15, 0.3]) assert.equal(evaluateShoreLandWetDarken(tan * 4.4 + 1e-6, tan, 1, -1), 0);
+  assert.equal(evaluateShoreLandWetDarken(0.147, 0.02, 1, -1), 0); // gate_white_a dry sand
+  assert.equal(evaluateShoreLandWetDarken(0.05, 0.2, 0.5, 0, 0), 0); // inland water guard
 });
