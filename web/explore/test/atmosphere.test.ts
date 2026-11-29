@@ -26,7 +26,7 @@ test("coloured ambient: cool sky fill above, warm ground bounce below, warm lowe
   assert.ok(fill.groundColor.r > fill.groundColor.b * 1.1, "ground bounce should be warm");
   assert.ok(sun.color.r > sun.color.b * 1.15, "sun should be golden");
   const elevation = Math.asin(sunDirection.y) * 180 / Math.PI;
-  assert.ok(elevation > 22 && elevation < 30, `sun elevation ${elevation}`);
+  assert.ok(elevation > 28 && elevation < 34, `sun elevation ${elevation}`);
   // Azimuth stays on the G2 backlight bookmark (yaw 0.735 rad).
   assert.ok(Math.abs(Math.atan2(-sunDirection.x, -sunDirection.z) - 0.735) < 0.01);
   assert.ok(fill.color.b > 0.4);
@@ -84,8 +84,8 @@ test("aerial perspective keeps the foreground crisp and fades distant low terrai
   const ridge = aerialFogFactor(2000, 210, 450);
   const far = aerialFogFactor(6000, 550, 700);
   assert.ok(mid > 0.05 && mid < 0.2, `mid ${mid}`);
-  assert.ok(ridge > 0.38 && ridge < 0.6, `ridge ${ridge}`);
-  assert.ok(far <= AERIAL_PERSPECTIVE.maxFog && far > 0.6, `far ${far}`);
+  assert.ok(ridge > 0.3 && ridge < 0.56, `ridge ${ridge}`);
+  assert.ok(far <= AERIAL_PERSPECTIVE.maxFog && far > 0.45, `far ${far}`);
   // Height falloff: the same distance through a low valley is hazier than along high ground.
   assert.ok(aerialFogFactor(1500, 190, 185) > aerialFogFactor(1500, 700, 700));
   // Monotonic in distance.

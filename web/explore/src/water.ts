@@ -175,8 +175,8 @@ export const WATER_FOAM_LINE = Object.freeze({
   fadeStartM: 120,
   fadeEndM: 460,
   farFloor: 0.35,
-  lakeStrength: 0.82,
-  riverStrength: 0.55,
+  lakeStrength: 0.50,
+  riverStrength: 0.32,
   contactBandM: 1.8,
 });
 

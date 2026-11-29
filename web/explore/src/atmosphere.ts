@@ -17,7 +17,7 @@ import { REFLECTION_LAYER, SHADOW_PROXY_LAYER } from "./quality.ts";
  * Late-morning sun: azimuth unchanged (G2 is framed on it), elevation lowered from ~31.9° to
  * ~26.7° for longer modelling shadows and a warmer, less noon-flat light.
  */
-export const sunDirection = new Vector3(-0.56, 0.42, -0.62).normalize();
+export const sunDirection = new Vector3(-0.56, 0.52, -0.62).normalize();
 
 /**
  * Aerial-perspective tuning. Optical depth = max(d - startM, 0) * (baseDensity + heightDensity *
@@ -27,11 +27,11 @@ export const sunDirection = new Vector3(-0.56, 0.42, -0.62).normalize();
  */
 export const AERIAL_PERSPECTIVE = {
   startM: 140,
-  baseDensity: 1.45e-4,
+  baseDensity: 1.1e-4,
   heightDensity: 3.6e-4,
   refY: 180,
   falloffM: 230,
-  maxFog: 0.70,
+  maxFog: 0.56,
   valleyMist: 0.10,
 } as const;
 
