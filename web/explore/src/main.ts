@@ -19,7 +19,7 @@ import { FLY_CLEARANCE } from "./navigation.ts";
 import { adapterInfo, FrameHistory, FrameStability, STABLE_FRAMES, trackTextures, type FrameRecord, type VRProbe } from "./qa-probe.ts";
 import { freezeWorldTime, worldTimeFrozen } from "./world-time.ts";
 import { GrassMacroSampler } from "./grass-macro.ts";
-import { GrassSystem, grassSectorSlotUpperBound } from "./grass-system.ts";
+import { GRASS_QUALITY, GrassSystem, grassSectorSlotUpperBound } from "./grass-system.ts";
 import { FarVegetation, parseFarvegPayload, resolveFarvegOptions } from "./far-vegetation.ts";
 import { createLandmarkEffects, hasLandmarkEffects, validateSliceEffects } from "./landmark-effects.ts";
 
@@ -139,13 +139,7 @@ async function main() {
   if (slice && !params.has("nograss")) {
     status.textContent = "Gras-Makrokarten werden geladen …";
     const sampler = await GrassMacroSampler.load(new URL("./ground/", location.href).href);
-    const grassQuality: Record<string, { viewDistance: number; density: number }> = {
-      low: { viewDistance: 44, density: 2.6 },
-      medium: { viewDistance: 68, density: 4.0 },
-      high: { viewDistance: 96, density: 5.5 },
-      ultra: { viewDistance: 128, density: 6.5 },
-    };
-    const gq = grassQuality[quality.name] ?? grassQuality.high;
+    const gq = GRASS_QUALITY[quality.name] ?? GRASS_QUALITY.high;
     grass = new GrassSystem(sampler, (x, z) => terrain.fullHeightAt(x, z) ?? terrain.heightAt(x, z), { ...gq, preallocateSlots: grassSectorSlotUpperBound(gq.viewDistance) }, (minX, minZ, maxX, maxZ) => terrain.maxHeightInRect(minX, minZ, maxX, maxZ));
     scene.add(grass.group);
   }

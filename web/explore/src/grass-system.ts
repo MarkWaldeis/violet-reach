@@ -12,8 +12,8 @@
 //   · accepted instances are written contiguously into that prefix and marked in bounded
 //     update chunks while the invisible build mesh is already in the scene, spreading GPU
 //     buffer uploads over the build instead of paying one large completion upload
-//   · distant or elevated sectors switch the shared clump vertex data from curved 18-triangle
-//     clumps to straight 6-triangle far/aerial width variants while keeping the exact same
+//   · distant or elevated sectors switch the shared clump vertex data from curved 24-triangle
+//     clumps to straight 8-triangle far/aerial width variants while keeping the exact same
 //     instances and material inputs
 //   · one sector is one mesh/render object independent of how many old 16 m cells it covers
 import {
@@ -36,7 +36,7 @@ const INSTANCE_UPLOAD_CHUNK = 512;
  * of broad triangular swords while the triangle budget stays unchanged.
  */
 export const GRASS_CLUMP_SHAPE = {
-  blades: 6,
+  blades: 8,
   height: 0.52,
   width: 0.034,
   spread: 0.68,
@@ -54,6 +54,13 @@ export const GRASS_CLUMP_SHAPE = {
  */
 export const GRASS_FAR_WIDTH_FACTOR = 1.18;
 export const GRASS_AERIAL_WIDTH_FACTOR = 1.32;
+/** Per-tier grass streaming radius (m) and near clump density (clumps/m²); main.ts selects by quality name. */
+export const GRASS_QUALITY = {
+  low: { viewDistance: 44, density: 2.6 },
+  medium: { viewDistance: 68, density: 4.0 },
+  high: { viewDistance: 96, density: 6.5 },
+  ultra: { viewDistance: 128, density: 7.5 },
+} as const satisfies Record<string, { viewDistance: number; density: number }>;
 /** Uniform far-prefix fraction at the end of the distance-density ramp. */
 export const GRASS_DISTANCE_DENSITY_FACTOR = 0.50;
 /** Default macro handoff envelope as fractions of the configured maximum grass view distance. */
