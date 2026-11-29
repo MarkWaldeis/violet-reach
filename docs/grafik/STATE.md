@@ -486,3 +486,11 @@ Median aus 3 unabhängigen Prüfern (`reviewer_a`, `reviewer_b`, `reviewer_c`; E
 - **Performance (`phase6-team3-refl020-bench`):** Ground **59,81 / 49,29 FPS**, Flight **59,94 / 59,49 FPS**, längstes Bild 33,4 / 16,9 ms, Draws max 279, Textur 1159 MiB — Budget eingehalten.
 - **Baseline:** `phase6-m1-baseline5` (Stand `8bdb98e`) als Vergleichsbasis aufgenommen; Captures `phase6-team3-all`, `phase6-team3-refl020`.
 - **Verifikation:** Explorer **223/223**, Production-Build, Asset-Gate 38/38.
+
+### Phase-6-M1-Abnahme `phase6-m1-baseline6`: dreifaches FAIL (strengerer Reviewer-Pool)
+
+- **Stand:** `5209a4d`, alle 13 Bookmarks. Reviewer A/B/C als bildfähige `subagent_general`-Agenten (das Explore-Profil kann keine Bilder sehen und lieferte keine Wertung).
+- **Mediane (A/B/C → gesamt):** Licht 5/5/5 → **5**, Boden 4/5/4 → **4**, Vegetation 4/5/4 → **4**, Fels/Bauten 4,5/5/5 → **5**, Wasser 4/5/4 → **4**, Himmel 5/5/5 → **5**, Maßstab 5/5/5 → **5**, Technik 4/4/4 → **4**. Nicht direkt mit baseline4 vergleichbar (anderer, deutlich strengerer Pool).
+- **Einstimmige Top-Befunde:** (1) fehlende Luftperspektive/Höhendunst, flaches Mittagslicht, kein Bloom/Gegenlicht; (2) facettierte Low-Poly-Bäume mit großen Blattkarten, viel zu dünne Haine aus der Luft, Gras endet nach ~30 m; (3) Wasser grau-milchig ohne Türkis-Tiefenverlauf, Treppenkanten in der Spiegelung, kein Schaum/Glanz, milchiger Ring um das Inselmonument (F2); (4) vertikal gestreckte Fernbergwände (G5/F4), nicht eingebettete Felsblöcke; (5) Artefakte: halbtransparente weiße Fläche in G6, weißer Schmier in F4 und H1, harter Lichtstrahl ohne Glow.
+- **Details:** `devin-screenshots/violet-reach/phase6-m1-baseline6/review_summary.md`.
+- **Nächste Runde (Team r4):** Atmosphäre/Licht, Wasser-Tiefenfarbe/Schaum/Glanz, Haindichte/Gras-Reichweite.
