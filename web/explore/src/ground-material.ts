@@ -4,7 +4,7 @@ import {
   SRGBColorSpace, Texture, UnsignedByteType, type Node,
 } from "three/webgpu";
 import {
-  abs, cameraPosition, color, cos, dFdx, dFdy, dot, float, int, max, mix, mx_noise_float, normalWorldGeometry,
+  abs, cameraPosition, color, cos, dot, float, int, max, mix, mx_noise_float, normalWorldGeometry,
   positionWorld, sin, smoothstep, texture, transformNormalToView, vec2, vec3,
 } from "three/tsl";
 import { sunDirection } from "./atmosphere.ts";
@@ -64,24 +64,6 @@ const MACRO_GROUND_BLEND_END = 1050;
 const MACRO_GROUND_BLEND_STRENGTH = 0.68;
 const MACRO_GROUND_ALPINE_BOOST = 0.18;
 const MACRO_GROUND_COLOR_MIX = 0.44;
-// Slope-aware rock projection: |normal.y| above ~0.79 (< 38 deg) uses the top projection, below
-// ~0.56 (> 56 deg) the vertical X/Z walls. Fall-line texel stretch then stays <= ~1.4x instead of 1/sin(slope).
-const ROCK_TOP_PROJECTION_NY_START = 0.56;
-const ROCK_TOP_PROJECTION_NY_END = 0.79;
-const ROCK_TOP_PROJECTION_JITTER = 0.06;
-// Organic hydrology/path edges: a signed -1..1 break field shifts edge thresholds by bounded horizontal metres.
-const EDGE_BREAK_SMALL = 1.2;
-const EDGE_BREAK_GRAIN = 0.6;
-const EDGE_BREAK_RIPPLE = 0.4;
-const PATH_EDGE_WARP_M = 0.45;
-const PATH_EDGE_WARP_START = -0.8; // signed path distance (m): trail centre stays continuous
-const PATH_EDGE_WARP_END = -0.1;
-const SHORE_EDGE_WARP_M = 1.2;
-const SHORE_EDGE_MAX_TAN = 0.35;
-const RIVER_EDGE_WARP_M = 0.9;
-const SHORE_LAND_WET_DARKEN = 0.10;
-const SHORE_LAND_WET_REACH_MIN_M = 1.6;
-const SHORE_LAND_WET_REACH_MAX_M = 3.2;
 
 function clampNumber(value: number, min = 0, max = 1): number {
   return Math.min(max, Math.max(min, value));
@@ -143,63 +125,6 @@ export function evaluateMacroGroundBlend(distanceM: number, heightM: number): nu
   const distanceBlend = smoothstepNumber(MACRO_GROUND_BLEND_START, MACRO_GROUND_BLEND_END, distanceM) * MACRO_GROUND_BLEND_STRENGTH;
   const alpineBoost = smoothstepNumber(380, 1400, distanceM) * smoothstepNumber(260, 420, heightM) * MACRO_GROUND_ALPINE_BOOST;
   return clampNumber(distanceBlend + alpineBoost, 0, 0.9);
-}
-
-export interface RockProjectionWeights { x: number; y: number; z: number }
-
-/**
- * Numeric mirror of the biplanar slope-aware rock projection. The wall X/Z split keeps the
- * existing dominant-axis blend; the top share rises as the face flattens. Only the two strongest
- * projections are sampled (same fetch count as the old X/Z pair); subtracting the weakest weight
- * makes axis swaps seamless.
- */
-export function evaluateRockProjectionWeights(
-  nx: number,
-  ny: number,
-  nz: number,
-  axisNoise01 = 0.5,
-  topNoise01 = 0.5,
-): RockProjectionWeights {
-  const wx = smoothstepNumber(-0.12, 0.12, Math.abs(nx) - Math.abs(nz) + (axisNoise01 - 0.5) * 0.075);
-  const top = smoothstepNumber(ROCK_TOP_PROJECTION_NY_START, ROCK_TOP_PROJECTION_NY_END,
-    Math.abs(ny) + (topNoise01 - 0.5) * ROCK_TOP_PROJECTION_JITTER);
-  const ax = wx * (1 - top);
-  const az = (1 - wx) * (1 - top);
-  const minW = Math.min(ax, az, top);
-  const aTop = ax <= top && ax <= az ? 1 : 0;
-  const bTop = (1 - aTop) * (az <= top ? 1 : 0);
-  const wA = (aTop ? top : ax) - minW;
-  const wB = (bTop ? top : az) - minW;
-  const sum = Math.max(wA + wB, 0.0001);
-  return {
-    x: aTop ? 0 : wA / sum,
-    y: ((aTop ? wA : 0) + (bTop ? wB : 0)) / sum,
-    z: bTop ? 0 : wB / sum,
-  };
-}
-
-/** Signed -1..1 edge dither from 7 m noise, the grass texel height and a 3 m phase-modulated trig ripple. */
-export function evaluateEdgeBreak(smallNoise01: number, grainHeight01: number, ripple: number): number {
-  return clampNumber((smallNoise01 - 0.5) * EDGE_BREAK_SMALL + (grainHeight01 - 0.5) * EDGE_BREAK_GRAIN + ripple * EDGE_BREAK_RIPPLE, -1, 1);
-}
-
-/** Vertical shore-threshold offset (m) equal to a horizontal shift of at most SHORE_EDGE_WARP_M along the slope. */
-export function evaluateShoreEdgeHeightWarp(edgeBreak: number, slopeTan: number): number {
-  return clampNumber(edgeBreak, -1, 1) * Math.min(Math.max(slopeTan, 0), SHORE_EDGE_MAX_TAN) * SHORE_EDGE_WARP_M;
-}
-
-/** Path-distance offset (m); zero across the trail centre so narrow trails never break apart. */
-export function evaluatePathEdgeWarp(edgeBreak: number, pathDistanceM: number): number {
-  return clampNumber(edgeBreak, -1, 1) * PATH_EDGE_WARP_M * smoothstepNumber(PATH_EDGE_WARP_START, PATH_EDGE_WARP_END, pathDistanceM);
-}
-
-/** Land-side wet darkening (0..SHORE_LAND_WET_DARKEN) within a ~1.6-3.2 m horizontal band above the waterline. */
-export function evaluateShoreLandWetDarken(aboveWaterM: number, slopeTan: number, reachNoise01: number, edgeBreak = 0, waterGuard = 1): number {
-  const tan = Math.min(Math.max(slopeTan, 0), SHORE_EDGE_MAX_TAN);
-  const reachM = SHORE_LAND_WET_REACH_MIN_M + (SHORE_LAND_WET_REACH_MAX_M - SHORE_LAND_WET_REACH_MIN_M) * clampNumber(reachNoise01);
-  const reachH = clampNumber(tan * reachM, 0.03, 0.5);
-  const edgeAbove = aboveWaterM + evaluateShoreEdgeHeightWarp(edgeBreak, slopeTan);
-  return (1 - smoothstepNumber(0, reachH, edgeAbove)) * smoothstepNumber(-0.12, 0, aboveWaterM) * clampNumber(waterGuard) * SHORE_LAND_WET_DARKEN;
 }
 
 function configureArrayTexture(tex: DataArrayTexture, colorSpace: typeof SRGBColorSpace | typeof LinearSRGBColorSpace): DataArrayTexture {
@@ -600,20 +525,6 @@ export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContact
   const axisBias = hAx.sub(hAz).add(macro18.sub(0.5).mul(0.075));
   const wx = smoothstep(-0.12, 0.12, axisBias);
   const wz = wx.oneMinus();
-  // Biplanar slope-aware reweighting (see evaluateRockProjectionWeights): moderate alpine slopes take the
-  // top projection instead of fall-line-stretched wall texels. Slot A holds X or top, slot B Z or top.
-  const rockTop = smoothstep(ROCK_TOP_PROJECTION_NY_START, ROCK_TOP_PROJECTION_NY_END,
-    geomNormal.y.abs().add(macro55.sub(0.5).mul(ROCK_TOP_PROJECTION_JITTER)));
-  const rockAx = wx.mul(rockTop.oneMinus());
-  const rockAz = wz.mul(rockTop.oneMinus());
-  const rockMin = rockAx.min(rockAz).min(rockTop);
-  const rockATop = float(rockAx.lessThanEqual(rockTop).and(rockAx.lessThanEqual(rockAz)));
-  const rockBTop = rockATop.oneMinus().mul(float(rockAz.lessThanEqual(rockTop)));
-  const rockWA0 = mix(rockAx, rockTop, rockATop).sub(rockMin);
-  const rockWB0 = mix(rockAz, rockTop, rockBTop).sub(rockMin);
-  const rockWSum = rockWA0.add(rockWB0).max(0.0001);
-  const rockWA = rockWA0.div(rockWSum);
-  const rockWB = rockWB0.div(rockWSum);
 
   // Reuse the existing organic noise fields as a domain warp: sediment bands bend around local
   // relief and changes in steepness instead of running as world-horizontal/vertical texture columns.
@@ -635,26 +546,17 @@ export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContact
     const verticalWarp = strataWarpForScale(scaleM, warpScale);
     const uvX = vec2(p.z.add(horizontalWarp).mul(inv), p.y.negate().add(verticalWarp).mul(inv));
     const uvZ = vec2(p.x.add(horizontalWarp).mul(inv), p.y.negate().add(verticalWarp).mul(inv));
-    const uvY = vec2(p.x.add(horizontalWarp).mul(inv), p.z.sub(verticalWarp).mul(inv));
-    // Explicit gradients from the unselected UVs: a slot switching projection never collapses a quad to the last mip.
-    const uvA = mix(uvX, uvY, rockATop);
-    const uvB = mix(uvZ, uvY, rockBTop);
-    const gAx = mix(dFdx(uvX), dFdx(uvY), rockATop);
-    const gAy = mix(dFdy(uvX), dFdy(uvY), rockATop);
-    const gBx = mix(dFdx(uvZ), dFdx(uvY), rockBTop);
-    const gBy = mix(dFdy(uvZ), dFdy(uvY), rockBTop);
-    const sampleA = (arr: DataArrayTexture) => texture(arr, uvA).depth(idx).grad(gAx, gAy);
-    const sampleB = (arr: DataArrayTexture) => texture(arr, uvB).depth(idx).grad(gBx, gBy);
 
-    const alb = sampleA(albedoArray).rgb.mul(rockWA).add(sampleB(albedoArray).rgb.mul(rockWB));
+    const alb = texture(albedoArray, uvX).depth(idx).rgb.mul(wx)
+      .add(texture(albedoArray, uvZ).depth(idx).rgb.mul(wz));
 
-    const nA = sampleA(normalArray).xy.mul(2).sub(1);
-    const nB = sampleB(normalArray).xy.mul(2).sub(1);
-    const deltaWorld = mix(vec3(0, nA.y.negate(), nA.x), vec3(nA.x, 0, nA.y), rockATop).mul(rockWA)
-      .add(mix(vec3(nB.x, nB.y.negate(), 0), vec3(nB.x, 0, nB.y), rockBTop).mul(rockWB));
+    const nX = texture(normalArray, uvX).depth(idx).xy.mul(2).sub(1);
+    const nZ = texture(normalArray, uvZ).depth(idx).xy.mul(2).sub(1);
+    const deltaWorld = vec3(0, nX.y.negate(), nX.x).mul(wx)
+      .add(vec3(nZ.x, nZ.y.negate(), 0).mul(wz));
 
     const orh = includeOrh
-      ? sampleA(orhArray).rgb.mul(rockWA).add(sampleB(orhArray).rgb.mul(rockWB))
+      ? texture(orhArray, uvX).depth(idx).rgb.mul(wx).add(texture(orhArray, uvZ).depth(idx).rgb.mul(wz))
       : vec3(1, 0.84, 0.5);
     return { albedo: alb, deltaWorld, orh };
   };
@@ -728,19 +630,6 @@ export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContact
 
     const isLakeShore = smoothstep(14.0, 48.0, field.a).oneMinus();
 
-    // Organic edge break (see evaluateEdgeBreak): shifts sand/wet/bank/path thresholds by bounded metres.
-    // Shore heights are offset by tan(slope) so the horizontal shift stays <= SHORE_EDGE_WARP_M on any bank.
-    const edgeRipple = sin(planar.x.mul(1.9).add(planar.y.mul(0.7)).add(smallNoise.mul(9.0)))
-      .mul(cos(planar.y.mul(1.6).sub(planar.x.mul(0.9)).add(macro18.mul(7.0))));
-    const edgeBreak = smallNoise.sub(0.5).mul(EDGE_BREAK_SMALL)
-      .add(lGrass.orh.b.sub(0.5).mul(EDGE_BREAK_GRAIN))
-      .add(edgeRipple.mul(EDGE_BREAK_RIPPLE))
-      .clamp(-1, 1);
-    const shoreNy = normal.y.abs().max(0.2);
-    const shoreTan = shoreNy.mul(shoreNy).oneMinus().max(0).sqrt().div(shoreNy).min(SHORE_EDGE_MAX_TAN);
-    const shoreEdgeDh = edgeBreak.mul(shoreTan.mul(SHORE_EDGE_WARP_M));
-    const edgeAboveWater = aboveWater.add(shoreEdgeDh);
-
     // Tight exclusion strictly around bridge_arch_a (476, 1498, r=14..24 m) so gate_white_a (522, 1510) & G5 (556, 1536) stay 100% sandy
     const bridgeDist = planar.sub(vec2(476.0, 1498.0)).length().add(macro18.sub(0.5).mul(5.0));
     const notBridgePeninsula = smoothstep(14.0, 24.0, bridgeDist);
@@ -759,9 +648,7 @@ export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContact
     // aboveWater +0.147 m, field.b = -5.14 m), wetness MUST be gated on aboveWater so dry sand around
     // gate_white_a and flat +0.147 m bridge benches stay 100% dry and matte.
     const wetHeightJitter = smallNoise.sub(0.5).mul(0.032).add(macro18.sub(0.5).mul(0.022));
-    // Cove beaches may only dry the rim inward, so gate_white_a's +0.147 m sand can never turn wet.
-    const wetRimShift = mix(shoreEdgeDh, shoreEdgeDh.max(0), hasCove).mul(0.5);
-    const wetEdge = smoothstep(-0.02, 0.105, aboveWater.add(wetHeightJitter).add(wetRimShift)).oneMinus();
+    const wetEdge = smoothstep(-0.02, 0.105, aboveWater.add(wetHeightJitter)).oneMinus();
     const lakeWaterGuard = smoothstep(-2.0, 8.0, field.b).oneMinus();
     const riverWaterGuard = smoothstep(0.4, 3.5, field.b).oneMinus();
     const waterGuard = mix(riverWaterGuard, lakeWaterGuard, isLakeShore);
@@ -774,7 +661,7 @@ export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContact
     const beachHeightUndulation = mix(float(1.15), float(1.70), macro55.mul(0.60).add(macro18.mul(0.40)));
     const maxBeachHeight = isLakeShore.mul(flatBeachMask).mul(coveWidth).mul(beachHeightUndulation);
     const beachEdgeJitter = macro55.sub(0.5).mul(0.42).add(macro18.sub(0.5).mul(0.36)).add(smallNoise.sub(0.5).mul(0.22));
-    const shoreAbove = smoothstep(maxBeachHeight.mul(0.10), maxBeachHeight.max(0.001), aboveWater.max(0).add(beachEdgeJitter).add(shoreEdgeDh)).oneMinus();
+    const shoreAbove = smoothstep(maxBeachHeight.mul(0.10), maxBeachHeight.max(0.001), aboveWater.max(0).add(beachEdgeJitter)).oneMinus();
     const inlandCoveGuard = smoothstep(8.0, 22.0, field.b).oneMinus();
     const shore = shoreAbove.mul(isLakeShore).mul(flatBeachMask).mul(hasCove).mul(inlandCoveGuard).mul(inside);
     const liveSand = shore.mul(coveWetSand.oneMinus());
@@ -782,16 +669,10 @@ export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContact
     // Dark matte-damp shore rim strictly at the immediate 0..0.105 m waterline (zero gloss patch in dry sand)
     const dampZone = wetEdge.mul(waterGuard).mul(coveWetSand.max(nonCoveDampEdge.mul(0.75))).mul(inside);
     const submergedDark = smoothstep(-1.10, 0.05, aboveWater).mul(0.13).add(0.87);
-    const landWetReach = shoreTan.mul(mix(float(SHORE_LAND_WET_REACH_MIN_M), float(SHORE_LAND_WET_REACH_MAX_M), macro18.mul(0.6).add(earthField.mul(0.4))))
-      .clamp(0.03, 0.5);
-    const landWet = smoothstep(float(0), landWetReach, edgeAboveWater).oneMinus()
-      .mul(smoothstep(-0.12, 0.0, aboveWater))
-      .mul(waterGuard).mul(inside).mul(dampZone.oneMinus())
-      .mul(SHORE_LAND_WET_DARKEN);
-    shoreDampMul = mix(float(1), float(0.72), dampZone.mul(0.80)).mul(landWet.oneMinus()).mul(mix(float(1), submergedDark, inside));
+    shoreDampMul = mix(float(1), float(0.72), dampZone.mul(0.80)).mul(mix(float(1), submergedDark, inside));
 
     // Break upper cove beach margins (> 0.72 m) naturally with coastal dry-grass & earth tufts
-    const upperBeachFringe = smoothstep(0.48, 1.35, edgeAboveWater)
+    const upperBeachFringe = smoothstep(0.48, 1.35, aboveWater)
       .mul(smoothstep(0.36, 0.80, macro18.mul(0.55).add(smallNoise.mul(0.45))));
     const sandClean = liveSand.mul(upperBeachFringe.mul(0.80).oneMinus());
     wSand = sandClean;
@@ -809,9 +690,9 @@ export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContact
     const bankReach = mix(float(1.2), float(4.2), bankBreakup);
     const bankHeight = mix(float(0.18), float(0.72), bankBreakup);
     const riverBank = isLakeShore.oneMinus()
-      .mul(smoothstep(0.3, bankReach, field.b.add(edgeBreak.mul(RIVER_EDGE_WARP_M))).oneMinus())
-      .mul(smoothstep(-0.15, bankHeight, edgeAboveWater).oneMinus())
-      .mul(smoothstep(-0.15, 0.12, edgeAboveWater))
+      .mul(smoothstep(0.3, bankReach, field.b).oneMinus())
+      .mul(smoothstep(-0.15, bankHeight, aboveWater).oneMinus())
+      .mul(smoothstep(-0.15, 0.12, aboveWater))
       .mul(bankBreakup.mul(0.75).add(0.15))
       .mul(inside);
     wSoil = wSoil.add(riverBank.mul(0.58));
@@ -830,8 +711,7 @@ export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContact
     }
     // Cohesive, continuous earthy hiking trail with soft grass-tuft shoulders (never breaks in G1, never bright cream)
     const pathJitter = macro18.sub(0.5).mul(0.70).add(smallNoise.sub(0.5).mul(0.52));
-    const pathEdgeWarp = edgeBreak.mul(smoothstep(PATH_EDGE_WARP_START, PATH_EDGE_WARP_END, pathDistance).mul(PATH_EDGE_WARP_M));
-    const noisyPathDist = pathDistance.add(pathJitter).add(pathEdgeWarp);
+    const noisyPathDist = pathDistance.add(pathJitter);
     const dryPath = smoothstep(0.02, 0.14, aboveWater);
     const pathEdgeTuft = smoothstep(0.42, 0.84, macro18.mul(0.50).add(smallNoise.mul(0.50)));
     const pathCore = smoothstep(0.55, -0.75, noisyPathDist).mul(dryPath);
