@@ -15,9 +15,13 @@ const hooks = registerHooks({
 });
 const {
   evaluateDistantCliffCalm,
+  evaluateEdgeBreak,
   evaluateFarRockMask,
   evaluateMacroGroundBlend,
+  evaluatePathEdgeWarp,
   evaluateRockProjectionWeights,
+  evaluateShoreEdgeHeightWarp,
+  evaluateShoreLandWetDarken,
   evaluateWallStrataWarp,
   terrainMaterial,
   terrainReflectionMaterial,
@@ -181,4 +185,49 @@ test("rock projection weights stay continuous across biplanar slot swaps", () =>
   }
   assert.ok(bad.length / samples < 0.004, `${bad.length} jumps`);
   for (const [slope, az] of bad) assert.ok(Math.abs(az - 45) < 6 && slope > 44 && slope < 54, `jump at ${slope}/${az}`);
+});
+
+test("organic shore/path edge break shifts thresholds by bounded horizontal metres", () => {
+  let maxBreak = 0;
+  for (const n of [0, 0.15, 0.5, 0.85, 1]) for (const g of [0, 0.5, 1]) for (const r of [-1, 0, 1]) {
+    maxBreak = Math.max(maxBreak, Math.abs(evaluateEdgeBreak(n, g, r)));
+  }
+  assert.equal(maxBreak, 1);
+  assert.equal(evaluateEdgeBreak(0.5, 0.5, 0), 0);
+  assert.ok(Math.abs(evaluateEdgeBreak(0.75, 0.6, 0.4)) > 0.4); // typical noise visibly moves the edge
+
+  for (const tan of [0.005, 0.05, 0.2, 0.35, 0.8, 3]) {
+    for (const e of [-1, -0.4, 0.4, 1]) {
+      const dh = evaluateShoreEdgeHeightWarp(e, tan);
+      assert.ok(Math.abs(dh / tan) <= 1.2 + 1e-9, `horizontal shift ${dh / tan} m at tan ${tan}`);
+      assert.ok(Math.abs(dh) <= 0.42 + 1e-9);
+    }
+  }
+
+  // Path: no shift across narrow trail centres (1.8 m trail => -0.9 m), full +-0.45 m at and beyond the edge.
+  assert.equal(evaluatePathEdgeWarp(1, -0.9), 0);
+  assert.equal(evaluatePathEdgeWarp(-1, 0.4), -0.45);
+  for (let d = -1.5; d <= 1.5; d += 0.01) {
+    for (const e of [-1, 1]) {
+      const next = d + 0.01;
+      assert.ok(next + evaluatePathEdgeWarp(e, next) >= d + evaluatePathEdgeWarp(e, d) - 1e-9, "warped path distance stays monotonic");
+    }
+  }
+});
+
+test("land-side shore darkening is subtle, bounded and never spreads over flat dry beaches", () => {
+  for (const tan of [0.01, 0.1, 0.35]) {
+    for (const e of [-1, 0, 1]) {
+      for (let h = -1; h <= 2; h += 0.01) {
+        const d = evaluateShoreLandWetDarken(h, tan, 0.5, e);
+        assert.ok(d >= 0 && d <= 0.1 + 1e-12);
+      }
+    }
+  }
+  assert.ok(evaluateShoreLandWetDarken(0.02, 0.15, 0.5) > 0.08);
+  assert.equal(evaluateShoreLandWetDarken(-0.5, 0.15, 0.5), 0); // underwater keeps its own Beer-Lambert darkening
+  // Darkening ends within ~3.2 m (+1.2 m edge break) horizontally on any slope
+  for (const tan of [0.05, 0.15, 0.3]) assert.equal(evaluateShoreLandWetDarken(tan * 4.4 + 1e-6, tan, 1, -1), 0);
+  assert.equal(evaluateShoreLandWetDarken(0.147, 0.02, 1, -1), 0); // gate_white_a dry sand
+  assert.equal(evaluateShoreLandWetDarken(0.05, 0.2, 0.5, 0, 0), 0); // inland water guard
 });
