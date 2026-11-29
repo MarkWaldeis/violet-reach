@@ -22,6 +22,8 @@ const {
   waterReflectionTargetSize,
   WATER_SHORE_TUNING,
   WATER_DEPTH_TINT,
+  WATER_SHADOW,
+  waterReceivedShadow,
   WATER_FOAM_LINE,
   WATER_SPECULAR,
   WATER_CONTACT_SHELF,
@@ -268,6 +270,19 @@ test("waterline foam line is thin, broken, pixel-aware and the contact foam band
   for (const expected of [WATER_FOAM_LINE.pixelWidth, WATER_FOAM_LINE.swashHz, WATER_FOAM_LINE.breakupHigh]) {
     assert.ok(constants.has(expected), `Farb-Graph enthält Schaumlinien-Konstante ${expected}`);
   }
+  water.dispose();
+  surface.map.dispose();
+});
+
+test("water softens received shadows: lifted umbra and wave-displaced shadow lookup", async () => {
+  assert.equal(waterReceivedShadow(1), 1);
+  assert.equal(waterReceivedShadow(0), WATER_SHADOW.floor);
+  assert.ok(WATER_SHADOW.floor >= 0.4 && WATER_SHADOW.floor <= 0.7, "Schatten bleibt lesbar, aber nicht hart schwarz");
+  assert.ok(WATER_SHADOW.waveOffsetM > 0 && WATER_SHADOW.waveOffsetM <= 8, "Wellen-Versatz bleibt im Dezimeterbereich (normalXZ ~0.05)");
+  const surface = await testSurface();
+  const water = waterMaterial(surface, undefined, 10.03);
+  assert.ok(water.receivedShadowNode, "receivedShadowNode gesetzt");
+  assert.ok(water.receivedShadowPositionNode, "receivedShadowPositionNode gesetzt");
   water.dispose();
   surface.map.dispose();
 });

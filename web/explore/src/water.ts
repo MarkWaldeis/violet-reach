@@ -180,6 +180,14 @@ export const WATER_FOAM_LINE = Object.freeze({
   contactBandM: 1.8,
 });
 
+/** Received-shadow softening on the water surface. */
+export const WATER_SHADOW = Object.freeze({ floor: 0.55, waveOffsetM: 5.0 });
+
+/** CPU mirror of the received-shadow remap (0 = full umbra, 1 = lit). */
+export function waterReceivedShadow(shadow: number, tuning = WATER_SHADOW) {
+  return tuning.floor + (1 - tuning.floor) * clamp01Cpu(shadow);
+}
+
 /** Shoreline/foam tuning shared by the shader and the pure Node test probes. */
 export const WATER_SHORE_TUNING = Object.freeze({
   edgeFadeWidthM: 2.40,
@@ -481,6 +489,12 @@ export function waterMaterial(surface: SurfaceData, reflection?: ReturnType<type
   const normalXZ = baseNormalXZ.add(contactOutward.mul(contactRipple));
   const normal = vec3(normalXZ.x, 1, normalXZ.y).normalize();
   material.normalNode = transformNormalToView(normal);
+
+  // Water does not hold a crisp cast shadow: in-scattering lifts the umbra and the moving surface
+  // smears the penumbra. Lift the received shadow floor and look the shadow map up through a
+  // wave-displaced position so hard arch/monument edges soften and wobble (zero extra fetches).
+  material.receivedShadowPositionNode = p.add(vec3(normalXZ.x, 0, normalXZ.y).mul(float(WATER_SHADOW.waveOffsetM)));
+  material.receivedShadowNode = Fn(([shadow]: [Node<"float">]) => mix(float(WATER_SHADOW.floor), float(1), shadow)) as unknown as () => Node;
 
   // Calm sky-reflecting slicks (0.04) vs wind-ruffled darker patches (0.24)
   material.roughnessNode = mix(float(0.04), float(0.24), breeze.mul(0.84).add(windMed.mul(0.16))).clamp(0.04, 0.25);
