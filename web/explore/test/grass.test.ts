@@ -25,7 +25,17 @@ const {
   grassPaletteProbe,
   GRASS_ACROSS_SHADE_BASE,
   GRASS_ACROSS_SHADE_STRENGTH,
+  GRASS_BACKLIGHT_CONTRE_JOUR,
+  GRASS_BLADE_HEIGHT_VARIATION,
+  GRASS_CANOPY_AO_HEIGHT,
+  GRASS_CANOPY_AO_MIN,
   GRASS_COLOR_INSTANCE_MIX,
+  GRASS_SEED_HEAD_DESATURATION,
+  GRASS_STEM_ARCHETYPE_SHARE,
+  GRASS_STEM_HEIGHT,
+  GRASS_STEM_ROLE,
+  GRASS_STEM_TUFT_HEIGHT,
+  GRASS_TIP_DESATURATION,
   GRASS_ROOT_SHADE,
   GRASS_WIDTH_FADE_DECOUPLE,
   GRASS_WIDTH_BOOST_FAR,
@@ -48,6 +58,7 @@ const {
   GRASS_DISTANCE_DENSITY_FACTOR,
   GRASS_DRY_MIX_EXPONENT,
   GRASS_FAR_WIDTH_FACTOR,
+  GRASS_QUALITY,
   GRASS_SCATTER_DECORRELATION_RADIUS,
   srgbToLinear,
 } = await import("../src/grass-system.ts");
@@ -199,7 +210,7 @@ test("clump geometry: tapered blades with wind channels, budget triangle count",
 
 test("production grass shape and far/aerial compensation use the tuned parameters", () => {
   assert.deepEqual(GRASS_CLUMP_SHAPE, {
-    blades: 6,
+    blades: 8,
     height: 0.52,
     width: 0.034,
     spread: 0.68,
@@ -207,7 +218,7 @@ test("production grass shape and far/aerial compensation use the tuned parameter
     rootRadius: 0.16,
     midWidth: 0.38,
     seed: 3,
-  }, "Produktions-Büschel: feinere Halme, breitere Wurzelstreuung, mehr Bogen/Fächer ohne Vertexzusatz");
+  }, "Produktions-Büschel: 8 feine Halme statt 6 für dichtere Wiesen, breite Wurzelstreuung, Bogen/Fächer");
   assert.equal(GRASS_FAR_WIDTH_FACTOR, 1.18, "Ferngeometrie kompensiert die schmalere Nahsilhouette nur moderat");
   assert.equal(GRASS_AERIAL_WIDTH_FACTOR, 1.32, "Flight-Geometrie ist breiter, aber absolut nicht breiter als die alten 4.5-cm-Schwerter");
   assert.ok(GRASS_CLUMP_SHAPE.width * GRASS_AERIAL_WIDTH_FACTOR < 0.045 + 1e-9, "Aerial-Breite bleibt unter der alten Schwertbreite");
@@ -218,7 +229,7 @@ test("production grass shape and far/aerial compensation use the tuned parameter
   sys.update(8, 8);
   const mesh = sys.group.children[0] as unknown as { geometry: { getAttribute(name: string): { array: ArrayLike<number>; count: number } } };
   const expectedNear = buildBladeClump({ ...GRASS_CLUMP_SHAPE, curved: true });
-  assert.equal(mesh.geometry.getAttribute("position").count, 30, "nahe Produktionsgeometrie bleibt ein 18-Dreiecks-Büschel");
+  assert.equal(mesh.geometry.getAttribute("position").count, 40, "nahe Produktionsgeometrie ist ein 24-Dreiecks-Büschel");
   assert.deepEqual(
     Array.from(mesh.geometry.getAttribute("position").array),
     Array.from(expectedNear.getAttribute("position").array),
@@ -340,7 +351,7 @@ test("grass material tuning softens fins and decorrelates colour variation per i
   const source = readFileSync(new URL("../src/grass-material.ts", import.meta.url), "utf8");
   assert.ok(source.includes("mix(bladeHash, aInfo.w, float(GRASS_COLOR_INSTANCE_MIX))"), "Farbvariation nutzt bladeHash und aInfo.w gemeinsam");
   assert.ok(source.includes("float(GRASS_WIDTH_BOOST_FAR)"), "Width-Boost-Maximum ist an die Testkonstante gebunden");
-  assert.equal(GRASS_WIDTH_FADE_DECOUPLE, 0.25, "nur ein moderater Anteil der vollen sqrt-Breitenkompensation");
+  assert.equal(GRASS_WIDTH_FADE_DECOUPLE, 0.45, "knapp die Hälfte der vollen sqrt-Breitenkompensation (Fill-Budget nach günstigerem Terrain)");
   assert.ok(source.includes("mix(distFade, sqrt(distFade.max(0)), float(GRASS_WIDTH_FADE_DECOUPLE))"), "Breitenfade ist von der Höhenrampe entkoppelt und vermeidet doppelte Cutoff-Verdünnung");
   assert.ok(source.includes("fract(aInfo.w.mul(7.173))"), "Büschelform erhält eine instanzabhängige Asymmetrie");
   assert.ok(source.includes("mirrorSign"), "Büschel-Chiralität wird pro Instanz gespiegelt");
@@ -550,14 +561,14 @@ test("grass distance LOD uses uniform count prefixes, sector far geometry and bo
   assert.ok(sys.stats.visibleInstances < sys.stats.instances, `Fernsektoren reduziert: ${sys.stats.visibleInstances}/${sys.stats.instances}`);
   const meshes = sys.group.children as unknown as Array<{ name: string; count: number; material: unknown; geometry: { getAttribute(name: string): { count: number } } }>;
   const vertexCounts = new Set(meshes.map((m) => m.geometry.getAttribute("position").count));
-  assert.ok(vertexCounts.has(30), "Nahe Sektoren nutzen gekrümmte 5-Vertexpaare/18-Dreiecks-Büschel");
-  assert.ok(vertexCounts.has(18), "Ferne Sektoren nutzen vereinfachte 3-Vertexpaare/6-Dreiecks-Büschel");
+  assert.ok(vertexCounts.has(40), "Nahe Sektoren nutzen gekrümmte 5-Vertex/24-Dreiecks-Büschel");
+  assert.ok(vertexCounts.has(24), "Ferne Sektoren nutzen vereinfachte 3-Vertex/8-Dreiecks-Büschel");
   for (const mesh of meshes) {
     const count = mesh.geometry.getAttribute("position").count;
-    assert.ok(count === 30 || count === 18, `pro Sektor genau eine einheitliche near/far-Geometrie: ${count}`);
+    assert.ok(count === 40 || count === 24, `pro Sektor genau eine einheitliche near/far-Geometrie: ${count}`);
   }
   assert.equal(new Set(meshes.map((m) => m.material)).size, 1, "alle Sektoren teilen eine Grass-Materialinstanz");
-  assert.ok(sys.stats.triangles < sys.stats.instances * 18, "Dreiecksschätzung berücksichtigt LOD");
+  assert.ok(sys.stats.triangles < sys.stats.instances * 24, "Dreiecksschätzung berücksichtigt LOD");
   const first = meshes[0] as unknown as {
     name: string;
     boundingSphere?: { center: { x: number; y: number; z: number }; radius: number };
@@ -596,14 +607,14 @@ test("grass sector geometry LOD is conservative, hysteretic and shares instance 
   } | undefined;
   assert.ok(sectorMesh(), "Zielsektor gebaut");
   const nearGeometry = sectorMesh()!.geometry;
-  assert.equal(nearGeometry.getAttribute("position").count, 30, "Kamera im Sektor: konservativ nahe Geometrie");
+  assert.equal(nearGeometry.getAttribute("position").count, 40, "Kamera im Sektor: konservativ nahe Geometrie");
 
   for (let i = 0; i < 3; i++) sys.update(39, 16); // 7 m: Hysterese-Totzone, near bleibt stabil
   assert.equal(sectorMesh()!.geometry, nearGeometry, "Hysterese verhindert Flackern Richtung far");
   for (let i = 0; i < 3; i++) sys.update(45, 16); // 13 m von der Sektorfläche: jenseits 8+4 m
   const farGeometry = sectorMesh()!.geometry;
   assert.notEqual(farGeometry, nearGeometry);
-  assert.equal(farGeometry.getAttribute("position").count, 18, "eindeutig ferner Sektor nutzt 6-Dreiecks-Büschel");
+  assert.equal(farGeometry.getAttribute("position").count, 24, "eindeutig ferner Sektor nutzt 8-Dreiecks-Büschel");
   const meanRootWidth = (geometry, curved: boolean) => clumpRowWidths(geometry, curved).reduce((sum, row) => sum + row.root, 0) / 6;
   const farNearWidthRatio = meanRootWidth(farGeometry, false) / meanRootWidth(nearGeometry, true);
   assert.ok(Math.abs(farNearWidthRatio - GRASS_FAR_WIDTH_FACTOR) < 1e-5, `Fernbreite nur ${GRASS_FAR_WIDTH_FACTOR}× statt alter 1.24×: ${farNearWidthRatio}`);
@@ -632,7 +643,7 @@ test("grass aerial LOD widens cheap geometry and thins elevated views without to
   assert.ok(sectorMesh(), "Zielsektor gebaut");
   const nearGeometry = sectorMesh()!.geometry;
   const groundCount = sectorMesh()!.count;
-  assert.equal(nearGeometry.getAttribute("position").count, 30, "1.7 m Augenhöhe behält gekrümmte Nahgeometrie");
+  assert.equal(nearGeometry.getAttribute("position").count, 40, "1.7 m Augenhöhe behält gekrümmte Nahgeometrie");
   assert.ok(groundCount > 0, "volle Boden-Nahdichte ohne Höhenverdünnung");
   const buildsBeforeAerial = sys.stats.builds;
   const uploadRangeCounts = ["aInfo", "aShade", "aTint"].map((name) =>
@@ -643,7 +654,7 @@ test("grass aerial LOD widens cheap geometry and thins elevated views without to
   const aerialGeometry = sectorMesh()!.geometry;
   const aerialCount = sectorMesh()!.count;
   assert.notEqual(aerialGeometry, nearGeometry, "Flughöhe schaltet auf die eigene Aerial-Geometrie um");
-  assert.equal(aerialGeometry.getAttribute("position").count, 18, "Aerial bleibt ein günstiges 6-Dreiecks-Büschel");
+  assert.equal(aerialGeometry.getAttribute("position").count, 24, "Aerial bleibt ein günstiges 8-Dreiecks-Büschel");
   assert.ok(aerialCount < groundCount * 0.8, `24-m-Sicht wird spürbar aber nicht radikal verdünnt: ${aerialCount}/${groundCount}`);
   assert.ok(aerialCount > groundCount * 0.55, "Aerial-Verdünnung bleibt konservativ");
   const meanRootWidth = (geometry, curved: boolean) => clumpRowWidths(geometry, curved).reduce((sum, row) => sum + row.root, 0) / 6;
@@ -733,6 +744,60 @@ test("main keeps nograss mode and optional grass update wiring intact", () => {
   assert.ok(main.includes('!params.has("nograss")'), "?nograss verhindert weiterhin die GrassSystem-Erzeugung");
   assert.ok(main.includes("grass?.update("), "bestehendes Gras bleibt optional/flight-suspension-fähig");
   assert.ok(main.includes("preallocateSlots: grassSectorSlotUpperBound"), "Produktionsgras allokiert seine Streaming-Slots vor dem Warm-up");
-  const highMatch = main.match(/high:\s*\{\s*viewDistance:\s*(\d+)/);
-  assert.ok(highMatch && Number(highMatch[1]) >= 90, `high grass viewDistance must be >= 90 m, got ${highMatch?.[1]}`);
+  assert.ok(main.includes("GRASS_QUALITY[quality.name] ?? GRASS_QUALITY.high"), "main wählt die exportierte Gras-Qualitätstabelle");
+  assert.ok(GRASS_QUALITY.high.viewDistance >= 90, `high grass viewDistance must be >= 90 m, got ${GRASS_QUALITY.high.viewDistance}`);
+});
+
+test("clump blade roles are low-discrepancy so stem archetypes spread around the fan", () => {
+  const g = buildBladeClump({ ...GRASS_CLUMP_SHAPE, curved: true });
+  const col = g.getAttribute("color");
+  const roles = Array.from({ length: GRASS_CLUMP_SHAPE.blades }, (_, b) => col.getZ(b * 5));
+  for (let b = 0; b < GRASS_CLUMP_SHAPE.blades; b++) {
+    for (let v = 0; v < 5; v++) assert.equal(col.getZ(b * 5 + v), roles[b], "Rolle ist pro Halm konstant");
+  }
+  const stems = roles.map((r, b) => [r, b] as const).filter(([r]) => r < GRASS_STEM_ROLE).map(([, b]) => b);
+  assert.deepEqual(stems, [0, 3, 6], "3 von 8 Halmen werden Stängel, gleichmäßig über den Fächer verteilt");
+  g.dispose();
+});
+
+test("grass archetypes, canopy depth and backlight tuning stay bounded and wired", () => {
+  assert.equal(GRASS_BLADE_HEIGHT_VARIATION, 0.22);
+  assert.equal(GRASS_STEM_ARCHETYPE_SHARE, 0.30);
+  assert.equal(GRASS_STEM_ROLE, 0.35);
+  assert.equal(GRASS_STEM_HEIGHT, 1.40);
+  assert.equal(GRASS_STEM_TUFT_HEIGHT, 0.72);
+  assert.equal(GRASS_CANOPY_AO_MIN, 0.84);
+  assert.equal(GRASS_CANOPY_AO_HEIGHT, 0.30);
+  assert.equal(GRASS_TIP_DESATURATION, 0.14);
+  assert.equal(GRASS_SEED_HEAD_DESATURATION, 0.38);
+  assert.equal(GRASS_BACKLIGHT_CONTRE_JOUR, 1.2);
+  // Mean archetype height stays close to 1 so the meadow neither shrinks nor towers on average.
+  const stemShare = 3 / 8;
+  const stemMean = stemShare * GRASS_STEM_HEIGHT + (1 - stemShare) * GRASS_STEM_TUFT_HEIGHT;
+  const mean = GRASS_STEM_ARCHETYPE_SHARE * stemMean + (1 - GRASS_STEM_ARCHETYPE_SHARE);
+  assert.ok(Math.abs(mean - 1) < 0.03, `mittlere Halmhöhe bleibt erhalten: ${mean}`);
+  // Tallest blade must stay inside the analytic sector bounds (maxY + 2 m): base 0.52 m × 1.17 shape
+  // × 1.75 max instance height × stem × re-roll.
+  const tallest = 0.52 * 1.17 * 1.75 * GRASS_STEM_HEIGHT * (1 + GRASS_BLADE_HEIGHT_VARIATION);
+  assert.ok(tallest < 2.0, `höchster Stängel innerhalb der Sektorbounds: ${tallest.toFixed(2)} m`);
+  const source = readFileSync(new URL("../src/grass-material.ts", import.meta.url), "utf8");
+  assert.ok(source.includes(".mul(distFade).mul(archetypeHeight).mul(bladeReroll)"), "Archetyp/Re-roll skalieren nur die Höhe, Wurzeln bleiben am Boden");
+  assert.ok(source.includes("smoothstep(0.0, GRASS_CANOPY_AO_HEIGHT, vertexStage(ly))"), "Canopy-AO nutzt die absolute Halmhöhe als Vertex-Varying");
+  assert.ok(source.includes("contreJour.mul(GRASS_BACKLIGHT_CONTRE_JOUR).add(1)"), "Gegenlicht verstärkt nur die bestehende Transluzenz");
+});
+
+test("high-tier grass budget: G7-like meadow stays within +60% triangles of the 6-blade 5.5/m² baseline", () => {
+  assert.deepEqual(GRASS_QUALITY.high, { viewDistance: 96, density: 6.5 });
+  assert.ok(GRASS_QUALITY.ultra.density >= GRASS_QUALITY.high.density, "ultra nie dünner als high");
+  const nearRatio = clumpTriangles({ ...GRASS_CLUMP_SHAPE, curved: true }) / clumpTriangles({ blades: 6, curved: true });
+  const farRatio = clumpTriangles({ ...GRASS_CLUMP_SHAPE, curved: false }) / clumpTriangles({ blades: 6, curved: false });
+  assert.equal(nearRatio, farRatio, "near/far wachsen gleich, LOD-Wechsel bleibt silhouettentreu");
+  const growth = nearRatio * GRASS_QUALITY.high.density / 5.5;
+  assert.ok(growth <= 1.6, `Dreieckswachstum ${growth.toFixed(3)}× ≤ 1.6×`);
+  // ~55% macro density reproduces bookmark G7 (baseline 92.7k instances / 62.4k visible / 666k triangles).
+  const sys = new GrassSystem(uniformGrassSampler(140), () => 10, { ...GRASS_QUALITY.high, buildBudgetMs: 1e9, maxBuildPerFrame: 999 }, () => 10);
+  pumpGrass(sys, 1000, 1000, 11.7);
+  assert.ok(sys.stats.triangles <= 666048 * 1.6, `G7-Proxy-Dreiecke ${sys.stats.triangles}`);
+  assert.ok(sys.stats.visibleInstances > 62392 * 1.1, `G7-Proxy-Sichtinstanzen ${sys.stats.visibleInstances}`);
+  sys.dispose();
 });

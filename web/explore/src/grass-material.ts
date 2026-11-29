@@ -12,7 +12,7 @@
 import { Color, DoubleSide, MeshStandardNodeMaterial } from "three/webgpu";
 import {
   cameraPosition, clamp, dot, float, fract, instancedBufferAttribute, mix, normalGeometry, positionGeometry,
-  sin, cos, smoothstep, sqrt, step, transformNormalToView, uniform, vec3, abs as tslAbs, attribute,
+  sin, cos, smoothstep, sqrt, step, transformNormalToView, uniform, vec3, vertexStage, abs as tslAbs, attribute,
 } from "three/tsl";
 import type { InstancedBufferAttribute, Node } from "three/webgpu";
 
@@ -48,7 +48,23 @@ export const GRASS_ACROSS_SHADE_BASE = 0.90;
 /** 0 = purely per-blade static hash, 1 = purely per-instance hash for colour variation. */
 export const GRASS_COLOR_INSTANCE_MIX = 0.70;
 /** fraction of the sqrt width compensation used in the distance fade; 1 was visually good but too fill-heavy. */
-export const GRASS_WIDTH_FADE_DECOUPLE = 0.25;
+export const GRASS_WIDTH_FADE_DECOUPLE = 0.45;
+/** ± per-instance re-roll of every blade height, so clumps sharing one arrangement get distinct profiles. */
+export const GRASS_BLADE_HEIGHT_VARIATION = 0.22;
+/** Instance share of the tall-stem archetype; within it, blades with role < GRASS_STEM_ROLE grow into stems. */
+export const GRASS_STEM_ARCHETYPE_SHARE = 0.30;
+export const GRASS_STEM_ROLE = 0.35;
+/** Stem archetype height multipliers: emergent stems vs the shortened under-tuft around them. */
+export const GRASS_STEM_HEIGHT = 1.40;
+export const GRASS_STEM_TUFT_HEIGHT = 0.72;
+/** Canopy depth shading: blade parts low inside the carpet darken to this fraction (metres ramp below). */
+export const GRASS_CANOPY_AO_MIN = 0.84;
+export const GRASS_CANOPY_AO_HEIGHT = 0.30;
+/** Tip desaturation toward luminance; stem tips use the stronger seed-head value. */
+export const GRASS_TIP_DESATURATION = 0.14;
+export const GRASS_SEED_HEAD_DESATURATION = 0.38;
+/** Extra backlight gain when looking toward the sun (contre-jour), on top of the omni sun-elevation term. */
+export const GRASS_BACKLIGHT_CONTRE_JOUR = 1.2;
 /** representative linear-light meadow macro tint (srgb ~#686a43), for documentation/probe. */
 const REFERENCE_TINT = [0.134, 0.144, 0.054] as const;
 
@@ -68,6 +84,7 @@ export function grassMaterial(instanceData?: GrassInstanceData, options: GrassMa
   const hFrac = uv.y;
   const bladeHash = vcol.r;
   const flex = vcol.g;
+  const bladeRole = vcol.b;
 
   const instPos = aInfo.xyz;
   const camDist = cameraPosition.sub(instPos).length();
@@ -91,8 +108,15 @@ export function grassMaterial(instanceData?: GrassInstanceData, options: GrassMa
   const widthX = float(1).add(shapeAsym.mul(0.44));
   const widthZ = float(1).sub(shapeAsym.mul(0.34));
   const mirrorSign = step(0.5, aInfo.w).mul(2).sub(1);
+  // Per-instance blade height re-roll plus a deterministic two-archetype split: most clumps stay
+  // dense uniform tufts, the stem archetype grows a few evenly spread blades (golden-ratio role)
+  // into tall seed stems above a shortened under-tuft. Same vertices, no extra draw call.
+  const stemArchetype = step(fract(aInfo.w.mul(3.917)), float(GRASS_STEM_ARCHETYPE_SHARE));
+  const stemBlade = step(bladeRole, float(GRASS_STEM_ROLE)).mul(stemArchetype);
+  const archetypeHeight = mix(mix(float(1), float(GRASS_STEM_TUFT_HEIGHT), stemArchetype), float(GRASS_STEM_HEIGHT), stemBlade);
+  const bladeReroll = fract(bladeHash.mul(91.7).add(aInfo.w.mul(47.3))).sub(0.5).mul(2 * GRASS_BLADE_HEIGHT_VARIATION).add(1);
   const lx = positionGeometry.x.mul(widthBoost).mul(widthFade).mul(widthX).mul(mirrorSign);
-  const ly = positionGeometry.y.mul(aShade.z).mul(distFade);
+  const ly = positionGeometry.y.mul(aShade.z).mul(distFade).mul(archetypeHeight).mul(bladeReroll);
   const lz = positionGeometry.z.mul(widthBoost).mul(widthFade).mul(widthZ);
   // Static per-clump lean: the shared radial rosette otherwise stays upright even when
   // mirrored. Leaning in local space is randomly oriented by the per-instance yaw below,
@@ -155,9 +179,17 @@ export function grassMaterial(instanceData?: GrassInstanceData, options: GrassMa
   const hueVarK = mix(hueK, strawK, colourHash.mul(0.22));
 
   // per-instance variation + canopy shadow
+  // canopy depth: absolute height above ground (not blade fraction), so short under-tuft blades
+  // sit visibly inside the carpet while emergent stems catch full light.
+  const canopyAO = mix(float(GRASS_CANOPY_AO_MIN), float(1), smoothstep(0.0, GRASS_CANOPY_AO_HEIGHT, vertexStage(ly)));
   const alb = hueVarK.mul(rootToMid).mul(tipWarm).mul(acrossShade)
-    .mul(hashVar).mul(aShade.x.mul(0.55).add(0.45));
-  material.colorNode = aTint.rgb.mul(alb);
+    .mul(hashVar).mul(aShade.x.mul(0.55).add(0.45)).mul(canopyAO);
+  // tip desaturation (sheen/drying tips); stems read as pale seed heads
+  const tipDesat = smoothstep(0.55, 1.0, hclamped).mul(mix(float(GRASS_TIP_DESATURATION), float(GRASS_SEED_HEAD_DESATURATION), stemBlade));
+  const albedo = aTint.rgb.mul(alb);
+  const albedoLuma = dot(albedo, vec3(0.2126, 0.7152, 0.0722));
+  const albedoTip = mix(albedo, vec3(albedoLuma, albedoLuma, albedoLuma), tipDesat);
+  material.colorNode = albedoTip;
 
   // Meadow lighting normals. NOTE: normalNode is interpreted in VIEW space (three.js
   // materialNormal semantics) — a constant vec3(0,1,0) here would mean screen-space up,
@@ -175,7 +207,9 @@ export function grassMaterial(instanceData?: GrassInstanceData, options: GrassMa
   // warm backlight toward the sun at blade tips (translucency), strongest in contre-jour.
   // Emissive bypasses diffuse colour and therefore applies the same linear tint explicitly.
   const sunDot = clamp(dot(vec3(sunDirection), vec3(0, 1, 0)), 0, 1);
-  material.emissiveNode = aTint.rgb.mul(alb).mul(vec3(1.08, 1.14, 0.70)).mul(hclamped.mul(hclamped)).mul(sunDot).mul(0.16);
+  const contreJour = clamp(dot(instPos.sub(cameraPosition).normalize(), vec3(sunDirection)), 0, 1).pow(3);
+  const backlight = contreJour.mul(GRASS_BACKLIGHT_CONTRE_JOUR).add(1);
+  material.emissiveNode = albedoTip.mul(vec3(1.08, 1.14, 0.70)).mul(hclamped.mul(hclamped)).mul(sunDot).mul(backlight).mul(0.16);
 
   material.roughnessNode = mix(float(0.92), float(0.62), hclamped);
   return material;
