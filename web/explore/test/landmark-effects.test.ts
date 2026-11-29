@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { test } from "node:test";
-import { AdditiveBlending, DoubleSide, InstancedMesh, Matrix4, PointLight } from "three/webgpu";
+import { AdditiveBlending, DoubleSide, InstancedMesh, PointLight } from "three/webgpu";
 
 const hooks = registerHooks({
   load(url, context, nextLoad) {
@@ -137,16 +137,15 @@ test("constructed columns and crystal halos are additive, transparent, depth-wri
   assert.equal(effects.stats.lightColumns, 1);
   assert.equal(effects.stats.crystalGlows, 1);
   assert.equal(effects.stats.crystalPointLights, 1);
-  assert.equal(effects.stats.drawCalls, 3);
+  assert.equal(effects.stats.drawCalls, 2);
   assert.equal(effects.stats.quality, "high");
   assert.ok(effects.stats.triangles > 0 && effects.stats.triangles < 100);
 
   const meshes = effects.group.children.filter((child) => child instanceof InstancedMesh) as InstancedMesh[];
-  assert.equal(meshes.length, 3);
-  const veil = meshes.find((mesh) => mesh.name === "light_columns_veil")!;
-  const core = meshes.find((mesh) => mesh.name === "light_columns_core")!;
+  assert.equal(meshes.length, 2);
+  const column = meshes.find((mesh) => mesh.name === "light_columns")!;
   const halo = meshes.find((mesh) => mesh.name === "crystal_glow_halos")!;
-  for (const mesh of [veil, core, halo]) {
+  for (const mesh of [column, halo]) {
     const material = mesh.material as import("three/webgpu").MeshBasicNodeMaterial;
     assert.equal(material.transparent, true);
     assert.equal(material.depthWrite, false);
@@ -157,14 +156,22 @@ test("constructed columns and crystal halos are additive, transparent, depth-wri
     assert.equal(mesh.castShadow, false);
     assert.equal(mesh.receiveShadow, false);
   }
-  assert.equal((veil.material as import("three/webgpu").MeshBasicNodeMaterial).side, DoubleSide);
+  const columnMaterial = column.material as import("three/webgpu").MeshBasicNodeMaterial;
+  assert.equal(columnMaterial.side, DoubleSide);
+  // Soft axial billboard (no cylinder silhouette), fog handled in-shader for the additive glow.
+  assert.ok(columnMaterial.positionNode);
+  assert.equal(columnMaterial.fog, false);
+  assert.equal(column.count, 1);
+  assert.equal(column.frustumCulled, false);
   assert.ok((halo.material as import("three/webgpu").MeshBasicNodeMaterial).positionNode);
 
-  const matrix = new Matrix4();
-  veil.getMatrixAt(0, matrix);
-  assert.equal(matrix.elements[12], 1);
-  assert.equal(matrix.elements[13], 121);
-  assert.equal(matrix.elements[14], 2);
+  const bases = column.geometry.getAttribute("aColumnBase");
+  assert.equal(bases.getX(0), 1);
+  assert.equal(bases.getY(0), 101);
+  assert.equal(bases.getZ(0), 2);
+  assert.equal(bases.getW(0), 2);
+  const columnData = column.geometry.getAttribute("aColumn");
+  assert.equal(columnData.getW(0), 40);
 
   const centres = halo.geometry.getAttribute("aGlowCentre");
   assert.equal(centres.getX(0), 3);

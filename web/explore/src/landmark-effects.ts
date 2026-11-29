@@ -1,12 +1,13 @@
 import {
-  AdditiveBlending, CylinderGeometry, DoubleSide, Group, InstancedBufferAttribute, InstancedMesh,
-  Matrix4, MeshBasicNodeMaterial, PlaneGeometry, PointLight, Quaternion, Vector3, type Node,
+  AdditiveBlending, DoubleSide, Group, InstancedBufferAttribute, InstancedMesh,
+  MeshBasicNodeMaterial, PlaneGeometry, PointLight, type Node,
 } from "three/webgpu";
 import {
-  abs, attribute, cameraPosition, cameraWorldMatrix, color, dot, float,
-  mix, mx_noise_float, normalWorldGeometry, positionGeometry, positionWorld, sin, smoothstep,
+  attribute, cameraPosition, cameraWorldMatrix, color, float,
+  mix, mx_noise_float, positionGeometry, positionWorld, sin, smoothstep,
   uv as tslUV, vec2, vec3, vec4,
 } from "three/tsl";
+import { aerialFogFactorNode } from "./atmosphere.ts";
 import { swatch } from "./palette.ts";
 import { QUALITY_NAMES, type QualityName } from "./quality.ts";
 import { worldTime } from "./world-time.ts";
@@ -251,7 +252,25 @@ export function selectCrystalPointLights(entries: readonly ResolvedCrystalGlowEf
     .map(({ entry }) => entry);
 }
 
-function lightColumnMaterial(layer: "veil" | "core"): MeshBasicNodeMaterial {
+/**
+ * Light-column look. The column is a vertical-axis billboard (always facing the camera around the
+ * world-up axis) with a Gaussian cross profile, so it has no geometric silhouette: a bright HDR
+ * core (bloom picks it up) inside a soft additive glow that falls to exactly zero at the quad edge.
+ */
+export const LIGHT_COLUMN_STYLE = {
+  /** Billboard half-width in units of the entry radius. */
+  halfWidthRadii: 1.7,
+  /** Minimum half-width as a fraction of camera distance (~6 px at 1080p/57°) to avoid sub-pixel aliasing. */
+  minHalfWidthPerMetre: 0.006,
+  /** Gaussian exponents over the normalised cross coordinate s∈[-1,1]: exp(-k·s²). */
+  coreSharpness: 39,
+  glowSharpness: 5.5,
+  coreBrightness: 2.4,
+  glowBrightness: 0.38,
+  opacity: 0.5,
+} as const;
+
+function lightColumnMaterial(): MeshBasicNodeMaterial {
   const material = new MeshBasicNodeMaterial({
     transparent: true,
     depthWrite: false,
@@ -260,45 +279,71 @@ function lightColumnMaterial(layer: "veil" | "core"): MeshBasicNodeMaterial {
     blending: AdditiveBlending,
     fog: false,
   });
-  // Additive blending is order-independent, so the correct two-sided cylinder volume does not
-  // need three.js' double-sided transparent two-pass path; one draw per layer is enough.
+  // Additive blending is order-independent: one draw, no sorting, no two-pass back/front split.
   material.forceSinglePass = true;
-  const data = attribute("aColumn", "vec4") as Node<"vec4">;
+  const S = LIGHT_COLUMN_STYLE;
+  const base = attribute("aColumnBase", "vec4") as Node<"vec4">; // foot x, y, z, radius
+  const data = attribute("aColumn", "vec4") as Node<"vec4">; // intensity, violet, phase, height
+
+  // Vertical-axis billboard. positionNode replaces the dummy instance-matrix path (mesh at identity).
+  const toCamXZ = cameraPosition.xz.sub(base.xz);
+  const camDistXZ = toCamXZ.length().max(0.001);
+  const side = vec2(toCamXZ.y.negate(), toCamXZ.x).div(camDistXZ);
+  const axisY = cameraPosition.y.clamp(base.y, base.y.add(data.w));
+  const camDistAxis = cameraPosition.sub(vec3(base.x, axisY, base.z)).length();
+  const physicalHalf = base.w.mul(S.halfWidthRadii);
+  const halfWidth = physicalHalf.max(camDistAxis.mul(S.minHalfWidthPerMetre));
+  // Widening at distance keeps the integrated brightness constant instead of brightening the line.
+  const energy = physicalHalf.div(halfWidth);
+  const across = positionGeometry.x.mul(2).mul(halfWidth);
+  material.positionNode = vec3(
+    base.x.add(side.x.mul(across)),
+    base.y.add(positionGeometry.y.add(0.5).mul(data.w)),
+    base.z.add(side.y.mul(across)),
+  );
+
+  const s = tslUV().x.mul(2).sub(1);
+  const s2 = s.mul(s);
+  const core = s2.mul(-S.coreSharpness).exp();
+  const glow = s2.mul(-S.glowSharpness).exp().mul(s2.oneMinus().max(0));
   const vertical = tslUV().y;
-  const toCamera = cameraPosition.sub(positionWorld).normalize();
-  const facing = abs(dot(normalWorldGeometry.normalize(), toCamera)).clamp(0, 1);
+  const footFade = smoothstep(0.0, 0.05, vertical);
+  const topFade = smoothstep(0.30, 1.0, vertical).oneMinus().pow(1.5);
+  const footBoost = smoothstep(0.0, 0.18, vertical).oneMinus().mul(0.6).add(1.0);
+  // Inside/next to the axis the billboard degenerates; fade it out instead of showing a plate.
+  const nearFade = smoothstep(halfWidth.mul(1.2), halfWidth.mul(4.0), camDistXZ);
+  // Atmospheric extinction: the additive glow dims with the same aerial factor as lit surfaces.
+  const fragDist = positionWorld.sub(cameraPosition).length();
+  const aerialKeep = aerialFogFactorNode(fragDist, cameraPosition.y, positionWorld.y).oneMinus();
 
-  // Fresnel-like radial extinction hides the cylindrical silhouette; end fades hide both caps.
-  const radialFade = smoothstep(0.02, 0.58, facing);
-  const endFade = smoothstep(0.0, 0.11, vertical).mul(smoothstep(0.78, 1.0, vertical).oneMinus());
-
-  // One coherent world-space noise octave is enough for slow internal filaments. It is driven by
-  // worldTime only, so ?freeze=1 is bit-stable and never depends on CPU frame timing.
+  // One coherent world-space noise octave for slow internal filaments; worldTime-driven only, so
+  // ?freeze=1 is bit-stable and never depends on CPU frame timing.
   const noiseCoord = vec3(
-    positionWorld.x.mul(0.071),
-    positionWorld.z.mul(0.071),
-    vertical.mul(data.w).mul(0.052).sub(worldTime.mul(0.11)).add(data.z.mul(19.0)),
+    s.mul(1.3).add(data.z.mul(7.0)),
+    vertical.mul(data.w).mul(0.052).sub(worldTime.mul(0.11)),
+    data.z.mul(19.0),
   );
   const noise = mx_noise_float(noiseCoord).mul(0.5).add(0.5);
-  const noiseAlpha = mix(float(0.84), float(1.12), noise);
+  const noiseAlpha = mix(float(0.86), float(1.10), noise);
   const pulse = sin(worldTime.mul(0.42).add(data.z.mul(TWO_PI))).mul(0.045).add(0.955);
 
   const ivory = color(swatch("monument_white"));
   const violetGlow = color(swatch("violet_glow"));
-  const base = mix(ivory, violetGlow, data.y);
-  const topViolet = smoothstep(0.35, 1.0, vertical).mul(0.20);
-  const columnColor = mix(base, violetGlow, topViolet);
-
-  const alphaScale = layer === "veil" ? 0.095 : 0.30;
-  const brightness = layer === "veil" ? 0.78 : 1.22;
-  material.colorNode = columnColor.mul(float(brightness));
-  material.opacityNode = endFade
-    .mul(radialFade)
+  const cream = color(swatch("cloud_cream"));
+  const coreColor = mix(ivory, violetGlow, data.y.mul(0.6)).mul(float(S.coreBrightness));
+  const glowColor = mix(mix(cream, violetGlow, data.y), violetGlow, smoothstep(0.35, 1.0, vertical).mul(0.25));
+  material.colorNode = coreColor.mul(core).add(glowColor.mul(glow).mul(float(S.glowBrightness)));
+  material.opacityNode = footFade
+    .mul(topFade)
+    .mul(footBoost)
+    .mul(nearFade)
+    .mul(aerialKeep)
+    .mul(energy)
     .mul(noiseAlpha)
     .mul(pulse)
     .mul(data.x)
-    .mul(float(alphaScale))
-    .clamp(0, 0.85);
+    .mul(float(S.opacity))
+    .clamp(0, 1);
   return material;
 }
 
@@ -346,10 +391,6 @@ function crystalGlowMaterial(): MeshBasicNodeMaterial {
   return material;
 }
 
-function lightColumnGeometry(radiusTop: number, radiusBottom: number, radialSegments: number) {
-  return new CylinderGeometry(radiusTop, radiusBottom, 1, radialSegments, 1, true);
-}
-
 function geometryTriangles(geometry: { index: { count: number } | null; getAttribute(name: "position"): { count: number } | undefined }) {
   return Math.round((geometry.index ? geometry.index.count : (geometry.getAttribute("position")?.count ?? 0)) / 3);
 }
@@ -365,7 +406,7 @@ export interface LandmarkEffectsStats {
   lightColumns: number;
   crystalGlows: number;
   crystalPointLights: number;
-  /** Maximum effect geometry draws when everything is visible: two column layers + one halo instanced draw. */
+  /** Maximum effect geometry draws when everything is visible: one column billboard draw + one halo instanced draw. */
   drawCalls: number;
   triangles: number;
   quality: QualityName;
@@ -404,41 +445,31 @@ export function createLandmarkEffects(input: unknown, options: LandmarkEffectsOp
     y: anchorY(entry, options.heightAt, `effects.light_columns[${index}]`),
   }));
   if (resolvedColumns.length) {
+    const bases = new InstancedBufferAttribute(new Float32Array(resolvedColumns.length * 4), 4);
     const data = new InstancedBufferAttribute(new Float32Array(resolvedColumns.length * 4), 4);
-    const outerGeometry = lightColumnGeometry(0.62, 1.0, 20);
-    const coreGeometry = lightColumnGeometry(0.27, 0.46, 16);
-    outerGeometry.setAttribute("aColumn", data);
-    coreGeometry.setAttribute("aColumn", data);
-    const outer = new InstancedMesh(outerGeometry, lightColumnMaterial("veil"), resolvedColumns.length);
-    const core = new InstancedMesh(coreGeometry, lightColumnMaterial("core"), resolvedColumns.length);
-    const matrix = new Matrix4();
-    const position = new Vector3();
-    const scale = new Vector3();
-    const identity = new Quaternion();
+    const geometry = new PlaneGeometry(1, 1);
+    geometry.setAttribute("aColumnBase", bases);
+    geometry.setAttribute("aColumn", data);
+    // Same instancing pattern as the crystal halos: the billboard vertex shader positions every
+    // instance from aColumnBase, so only the one-instance dummy matrix three.js expects is kept.
+    const mesh = new InstancedMesh(geometry, lightColumnMaterial(), 0);
+    mesh.instanceMatrix = new InstancedBufferAttribute(new Float32Array(16), 16);
+    mesh.count = resolvedColumns.length;
     resolvedColumns.forEach(({ entry, y }, index) => {
-      matrix.compose(
-        position.set(entry.x, y + entry.height * 0.5, entry.z),
-        identity,
-        scale.set(entry.radius, entry.height, entry.radius),
-      );
-      outer.setMatrixAt(index, matrix);
-      core.setMatrixAt(index, matrix);
+      bases.setXYZW(index, entry.x, y, entry.z, entry.radius);
       data.setXYZW(index, entry.intensity, entry.violet, entry.phase, entry.height);
     });
+    bases.needsUpdate = true;
     data.needsUpdate = true;
-    outer.instanceMatrix.needsUpdate = true;
-    core.instanceMatrix.needsUpdate = true;
-    for (const [mesh, name, order] of [[outer, "light_columns_veil", 30], [core, "light_columns_core", 31]] as const) {
-      mesh.name = name;
-      mesh.renderOrder = order;
-      mesh.castShadow = false;
-      mesh.receiveShadow = false;
-      mesh.matrixAutoUpdate = false;
-      mesh.computeBoundingSphere();
-      group.add(mesh);
-    }
-    drawCalls += 2;
-    triangles += resolvedColumns.length * (geometryTriangles(outerGeometry) + geometryTriangles(coreGeometry));
+    mesh.name = "light_columns";
+    mesh.renderOrder = 30;
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    mesh.matrixAutoUpdate = false;
+    mesh.frustumCulled = false; // positions live in the custom shader, not in instanceMatrix bounds
+    group.add(mesh);
+    drawCalls += 1;
+    triangles += resolvedColumns.length * geometryTriangles(geometry);
   }
 
   const resolvedGlows = effects.crystal_glows.map((entry, index) => ({
