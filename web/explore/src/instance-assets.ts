@@ -76,6 +76,36 @@ function addContactBaseAttribute(geometry: BufferGeometry, source: Mesh<BufferGe
   geometry.setAttribute("contactBase", new BufferAttribute(values, 1));
 }
 
+/** Horizontal (x/z) footprint of an indexed draw range in asset space, or null when empty. */
+export function drawRangeFootprint(geometry: BufferGeometry, start: number, count: number, matrix: Matrix4) {
+  const position = geometry.attributes.position;
+  const index = geometry.index;
+  const end = Math.min(start + count, index ? index.count : position.count);
+  let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
+  const v = new Vector3();
+  for (let i = Math.max(0, start); i < end; i++) {
+    v.fromBufferAttribute(position, index ? index.getX(i) : i).applyMatrix4(matrix);
+    if (v.x < minX) minX = v.x; if (v.x > maxX) maxX = v.x;
+    if (v.z < minZ) minZ = v.z; if (v.z > maxZ) maxZ = v.z;
+  }
+  return Number.isFinite(minX) ? { width: maxX - minX, depth: maxZ - minZ } : null;
+}
+
+/** Bark footprints of coarse LODs may not exceed the LOD0 bark footprint by more than this area factor. */
+export const LOW_LOD_BARK_AREA_LIMIT = 3;
+
+/**
+ * Detects decimation artefacts in small understory assets: the exported bush_lush_a LOD1/LOD2 and
+ * fern_lush_a LOD1-3 bark collapsed into flat brown triangle sheets spanning the whole foliage
+ * footprint (bush 2.9 x 3.0 m vs 1.1 x 1.0 m LOD0 stems; fern 1.2 x 1.9 m vs 5 cm root stub). These
+ * read as loose floating bark cards at grove edges. Trees stay below the limit (oak LOD1 = 1.6x).
+ */
+export function oversizedLowLodBark(lod0: { width: number; depth: number } | null, lod: { width: number; depth: number } | null, limit = LOW_LOD_BARK_AREA_LIMIT) {
+  if (!lod0 || !lod) return false;
+  const base = Math.max(0.01, lod0.width) * Math.max(0.01, lod0.depth);
+  return lod.width * lod.depth > base * limit;
+}
+
 /** First simplified LOD usable as the reflection proxy for canopy assets, or -1 when capped to LOD0. */
 export function simplifiedReflectionLOD(levels: number[]) {
   return levels.find((level) => level > 0) ?? -1;
@@ -159,12 +189,32 @@ export class InstanceAssets {
           ? (REFLECTED_CANOPY_ASSETS.has(id) ? simplifiedReflectionLOD(renderLevels) : shadowProxyLOD(renderLevels, lod0Triangles))
           : -1;
         const shadowIndex = shadowLOD >= 0 ? renderLevels.indexOf(shadowLOD) : -1;
+        const meshGroups = (source: Mesh<BufferGeometry, Material | Material[]>) => {
+          const materials = Array.isArray(source.material) ? source.material : [source.material];
+          const groups = Array.isArray(source.material) ? source.geometry.groups : [{ start: 0, count: source.geometry.index?.count ?? source.geometry.attributes.position.count, materialIndex: 0 }];
+          return { materials, groups };
+        };
+        const isBark = (material: Material | undefined) => !!material && material.name.toLowerCase().includes("bark");
+        const barkFootprint = (level: number) => {
+          let width = 0, depth = 0, found = false;
+          for (const source of levels.get(level)!) {
+            const { materials, groups } = meshGroups(source);
+            for (const group of groups) {
+              if (!isBark(materials[group.materialIndex ?? 0])) continue;
+              const f = drawRangeFootprint(source.geometry, group.start, group.count, source.matrixWorld);
+              if (f) { width = Math.max(width, f.width); depth = Math.max(depth, f.depth); found = true; }
+            }
+          }
+          return found ? { width, depth } : null;
+        };
+        const lod0Bark = /^(bush_|fern_)/.test(id) ? barkFootprint(ordered[0]) : null;
         const parts = renderLevels.map((level, index) => {
           const parts: Part[] = [];
+          const dropBark = lod0Bark !== null && level !== ordered[0] && oversizedLowLodBark(lod0Bark, barkFootprint(level));
           for (const source of levels.get(level)!) {
-            const materials = Array.isArray(source.material) ? source.material : [source.material];
-            const groups = Array.isArray(source.material) ? source.geometry.groups : [{ start: 0, count: source.geometry.index?.count ?? source.geometry.attributes.position.count, materialIndex: 0 }];
+            const { materials, groups } = meshGroups(source);
             for (const group of groups) {
+              if (dropBark && isBark(materials[group.materialIndex ?? 0])) continue;
               const geometry = source.geometry.clone();
               geometry.clearGroups();
               geometry.setDrawRange(group.start, group.count);
