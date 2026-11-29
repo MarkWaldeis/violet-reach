@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { aerialLODDistances, assetRenderOptions, chunkVisible, instanceLOD, instanceLODDistanceFactor, instanceTint, lodDistances, spatialChunks, vegetationInstanceShape } from "../src/instance-lod.ts";
-import { contactBandMask, contactBaseFade, medianLocalEmbed, simplifiedReflectionLOD } from "../src/instance-assets.ts";
+import { contactBand, contactBandCurve, contactBandHeight, contactBandMask, contactBaseFade, medianLocalEmbed, simplifiedReflectionLOD } from "../src/instance-assets.ts";
 
 test("asset rendering overrides preserve defaults and validate finite distance, quality and shadow limits", () => {
   assert.deepEqual(assetRenderOptions(2), { maxDistance: 80, lodScale: 1, lodRatio: 3, aerialLODScale: 1, tintVariation: 0, shadowLODs: 2, maxLOD: Number.MAX_SAFE_INTEGER });
@@ -105,6 +105,21 @@ test("hardscape contact base uses the real median embedding and a bounded two-si
   assert.equal(contactBandMask(0, 1.1, 1.05), 0, "Band bleibt unterhalb begrenzt statt das ganze Fundament zu färben");
   const halfway = contactBandMask(1.1 + 0.525, 1.1, 1.05);
   assert.ok(halfway > 0.4 && halfway < 0.6, `oberer Auslauf bleibt weich: ${halfway}`);
+});
+
+test("contact band bakes a linear height so coarse LOD edges keep the per-fragment band", () => {
+  const start = 1.1, fade = 1.05, { below } = contactBand(start, fade);
+  assert.ok(Math.abs(below - 0.55) < 1e-9);
+  assert.equal(contactBand(0, 0.42).below, 0.02 / 0.42, "scatter keeps only a thin band below the terrain plane");
+  // A coarse LOD edge from 1 m below to 3 m above the contact plane: vertex masks are both 0,
+  // while the interpolated linear height reproduces the full-resolution band everywhere on it.
+  const y0 = start - 1, y1 = start + 3, h0 = contactBandHeight(y0, start, fade), h1 = contactBandHeight(y1, start, fade);
+  assert.equal(contactBandMask(y0, start, fade) + contactBandMask(y1, start, fade), 0);
+  for (let t = 0; t <= 1; t += 1 / 64) {
+    const y = y0 + (y1 - y0) * t;
+    assert.ok(Math.abs(contactBandCurve(h0 + (h1 - h0) * t, below) - contactBandMask(y, start, fade)) < 1e-9);
+  }
+  assert.equal(contactBandCurve(0, below), 1);
 });
 
 test("manual LOD selection has hysteresis at every boundary including culling", () => {

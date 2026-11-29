@@ -159,6 +159,38 @@ export function detailTuningForAsset(assetId: string, cls: string): DetailClassT
   return detailTuningForClass(cls);
 }
 
+/** Cheap warped-trig mineral weathering (full 3D noise costs several ground-frame FPS on stone
+ * closeups). Rows are [unit direction x, y, z, amplitude]: two fine waves at the configured
+ * `noiseTileM` period, each meandered by a broad-phase warp, plus one broad wave; the broad
+ * period is `broadRatio` x `noiseTileM` (7 m stone -> 20 m). Amplitudes sum to 1, so |field| <= 1. */
+const D3 = 1 / Math.sqrt(3);
+export const MINERAL_WEATHERING = Object.freeze({
+  broadRatio: 20 / 7,
+  warps: [[0, 0.8, 0.6, 1.9], [0.436, 0, 0.9, 1.6]],
+  fine: [[0.8, 0, 0.6, 0.38], [0.34, 0.94, 0, 0.26]],
+  broad: [D3, D3, D3, 0.36],
+} as const);
+const MINERAL_WEATHERING_CLASSES = new Set(["stone_white", "rock_chalk", "sandstone"]);
+
+/** CPU mirror of the mineral weathering field in [-1, 1]. */
+export function mineralWeathering(x: number, y: number, z: number, tileM: number) {
+  const { warps: [wa, wb], fine: [fa, fb], broad, broadRatio } = MINERAL_WEATHERING;
+  const k = 2 * Math.PI / tileM, K = k / broadRatio;
+  const phase = (d: readonly number[], f: number) => (d[0] * x + d[1] * y + d[2] * z) * f;
+  return Math.sin(phase(fa, k) + Math.sin(phase(wa, K)) * wa[3]) * fa[3]
+    + Math.cos(phase(fb, k) + Math.cos(phase(wb, K)) * wb[3]) * fb[3]
+    + Math.sin(phase(broad, K) + 1.8) * broad[3];
+}
+
+function mineralWeatheringNode(p: Node<"vec3">, tileM: number) {
+  const { warps: [wa, wb], fine: [fa, fb], broad, broadRatio } = MINERAL_WEATHERING;
+  const k = 2 * Math.PI / tileM, K = k / broadRatio;
+  const phase = (d: readonly number[], f: number) => dot(p, vec3(d[0] * f, d[1] * f, d[2] * f));
+  return sin(phase(fa, k).add(sin(phase(wa, K)).mul(wa[3]))).mul(fa[3])
+    .add(cos(phase(fb, k).add(cos(phase(wb, K)).mul(wb[3]))).mul(fb[3]))
+    .add(sin(phase(broad, K).add(1.8)).mul(broad[3]));
+}
+
 const assetClassMap = new Map<string, string>();
 const detailMetaMap = new Map<string, DetailTextureEntry>();
 const loadedClasses = new Map<string, LoadedDetailClass>();
@@ -283,7 +315,7 @@ export async function prepareDetailMapsForAssets(assetIds: string[]): Promise<vo
  * and LOD sharing are preserved. In mixed foliage assets, bark/trunk/wood materials use bark-scale
  * instead of leaf-scale detail.
  */
-export function applyAssetDetailMap(material: Material, assetId: string, contactBase = false): Material {
+export function applyAssetDetailMap(material: Material, assetId: string, contactBelow?: number): Material {
   const cls = detailClassForMaterial(assetClassMap.get(assetId), material.name);
   const detail = cls ? loadedClasses.get(cls) : undefined;
   if (!cls || !detail) return material;
@@ -292,7 +324,7 @@ export function applyAssetDetailMap(material: Material, assetId: string, contact
   }
 
   let byClass = patchedCache.get(material);
-  const patchKey = `${assetId}:${cls}:${contactBase ? "base" : "plain"}`;
+  const patchKey = `${assetId}:${cls}:${contactBelow === undefined ? "plain" : `base${contactBelow}`}`;
   if (byClass?.has(patchKey)) return byClass.get(patchKey)!;
 
   let nodeMat: MeshStandardNodeMaterial;
@@ -410,16 +442,8 @@ export function applyAssetDetailMap(material: Material, assetId: string, contact
   if (useProceduralNoise && tuning.albedoNoise > 0) {
     const noisePos = p.mul(float(1 / tuning.noiseTileM)).add(vec3(17.13, 41.7, 9.31));
     luminanceDetail = luminanceDetail.add(mx_noise_float(noisePos).mul(tuning.noiseGain ?? 1).clamp(-1, 1).mul(tuning.albedoNoise).mul(noiseFade));
-  } else if (cls === "stone_white" && tuning.albedoNoise > 0) {
-    // Cheap large-scale mineral weathering for ordinary white stone. Full 3D noise costs several
-    // ground-frame FPS on gate/column closeups, while these few warped trig terms are enough to
-    // break the ceramic 10-30 m slabs without introducing a visible single-direction sine stripe.
-    const warpA = sin(p.y.mul(0.071).add(p.z.mul(0.043))).mul(1.9);
-    const warpB = cos(p.z.mul(0.083).add(p.x.mul(0.037))).mul(1.6);
-    const mineralField = sin(p.x.mul(0.109).add(warpA)).mul(0.50)
-      .add(cos(p.y.mul(0.127).add(warpB)).mul(0.34))
-      .add(sin(p.x.add(p.z).mul(0.047).add(p.y.mul(0.061)).add(1.8)).mul(0.16));
-    luminanceDetail = luminanceDetail.add(mineralField.mul(tuning.albedoNoise).mul(noiseFade));
+  } else if (MINERAL_WEATHERING_CLASSES.has(cls) && tuning.albedoNoise > 0) {
+    luminanceDetail = luminanceDetail.add(mineralWeatheringNode(p, tuning.noiseTileM).mul(tuning.albedoNoise).mul(noiseFade));
   }
   // The packed mineral detail already carries the broad pores/cracks used for ordinary pale stone;
   // expensive freeform procedural noise is reserved for crystal interiors and the rib crown, whose
@@ -427,10 +451,12 @@ export function applyAssetDetailMap(material: Material, assetId: string, contact
   const albedoScale = float(1).add(luminanceDetail).clamp(0.90, 1.10);
   let contactShade: Node<"float"> = float(1);
   let contactTint: Node<"vec3"> = vec3(1, 1, 1);
-  if (contactBase) {
-    // CPU-baked vertex contact mask: strongest at the real asset bottom and broken by the already
-    // sampled roughness signal so the result reads as soil/contact occlusion, not a clean dirt ring.
-    const baseMask = attribute("contactBase", "float") as Node<"float">;
+  if (contactBelow !== undefined) {
+    // CPU-baked linear height above the contact plane (in fade lengths) interpolates exactly on every
+    // LOD; the two-sided band curve runs per fragment and is broken by the sampled roughness signal
+    // so the result reads as soil/contact occlusion, not a clean dirt ring.
+    const contactHeight = attribute("contactBase", "float") as Node<"float">;
+    const baseMask = smoothstep(-contactBelow, 0, contactHeight).mul(smoothstep(0, 1, contactHeight).oneMinus());
     const sideWeight = smoothstep(0.25, 0.85, nW.y.oneMinus());
     const contactBreakup = roughSignal.mul(0.10).add(0.90).clamp(0.72, 1.0);
     const contactDistanceFade = smoothstep(35, 140, detailDistance).oneMinus().mul(0.72).add(0.28);
