@@ -14,6 +14,14 @@ const pilot = ["boulder_chalk_a", "ruin_wall_a", "trunk_acacia_a", "trunk_acacia
 const rocks = ["arch_sandstone_a", "scree_pile_a", "shore_rocks_wet_a", "boulder_chalk_c", "rock_slab_a", "cliff_chalk_wall_a", "cliff_chalk_wall_b", "cliff_chalk_corner_a", "rock_pillar_chalk_a"];
 const sky = ["skyship_pod_a", "skyship_pod_b"];
 
+// The real world file set is immutable for this test process. Resolving it once avoids
+// running the synchronous asset gate dozens of times (previously once per test/GLB);
+// the temp-repo negative test below still calls worldFiles(repo) directly.
+let cachedWorldFiles: ReturnType<typeof worldFiles> | undefined;
+function sharedWorldFiles() {
+  return cachedWorldFiles ??= worldFiles();
+}
+
 const distanceToSegment = (x: number, z: number, [ax, az]: [number, number], [bx, bz]: [number, number]) => {
   const dx = bx - ax, dz = bz - az;
   const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1e-9)));
@@ -48,7 +56,7 @@ function createWorldHeightSampler(files: Map<string, string>) {
 }
 
 test("western and pit spires form two distinct buried crystal landmarks", () => {
-  const { placements } = JSON.parse(readFileSync(worldFiles().get("placements.json")!, "utf8"));
+  const { placements } = JSON.parse(readFileSync(sharedWorldFiles().get("placements.json")!, "utf8"));
   const spires = placements.filter((p: { asset: string }) => p.asset === "crystal_spire_a");
   assert.equal(spires.length, 2, "the composition keeps the western needle and adds the eastern crystal-pit spire");
   const original = spires.find((p: { x: number; z: number }) => p.x === 424 && p.z === 1412);
@@ -61,12 +69,12 @@ test("western and pit spires form two distinct buried crystal landmarks", () => 
   assert.ok(pit.y_offset <= -0.8 && pit.y_offset >= -1.6, "pit spire must be visibly sunk into the slope");
   assert.notEqual(pit.yaw, original.yaw, "the two spires must not repeat the same silhouette orientation");
   assert.equal(placements.some((p: { asset: string }) => p.asset === "energy_core_a"), false);
-  const slice: Slice = JSON.parse(readFileSync(worldFiles().get("slice.json")!, "utf8"));
+  const slice: Slice = JSON.parse(readFileSync(sharedWorldFiles().get("slice.json")!, "utf8"));
   assert.equal(slice.asset_options?.crystal_spire_a.maxDistance, 1200);
 });
 
 test("approved violet accents replace proof placements and are partly buried", () => {
-  const { placements } = JSON.parse(readFileSync(worldFiles().get("placements.json")!, "utf8"));
+  const { placements } = JSON.parse(readFileSync(sharedWorldFiles().get("placements.json")!, "utf8"));
   assert.equal(placements.filter((p: { asset: string }) => p.asset === "crystal_violet_cluster_a").length, 0);
   const entries = placements.filter((p: { asset: string }) => p.asset === "crystal_cluster_b");
   const crystals = entries.filter((p: { scatter?: unknown }) => !p.scatter);
@@ -86,14 +94,14 @@ test("approved violet accents replace proof placements and are partly buried", (
     assert.ok(p.y_offset <= -0.4, `pit crystal at ${p.x},${p.z} is not partly sunken`);
     assert.ok(Math.abs(p.pitch) > 0 && Math.abs(p.roll) > 0, `pit crystal at ${p.x},${p.z} lacks fracture tilt`);
   }
-  const slice: Slice = JSON.parse(readFileSync(worldFiles().get("slice.json")!, "utf8"));
+  const slice: Slice = JSON.parse(readFileSync(sharedWorldFiles().get("slice.json")!, "utf8"));
   const crystalOptions = slice.asset_options?.crystal_cluster_b;
   assert.ok(crystalOptions.maxDistance >= 600 && crystalOptions.maxDistance <= 800);
   assert.equal(crystalOptions.shadowLODs, 1);
 });
 
 test("western spire is ringed by a small varied mineral-fracture group", () => {
-  const { placements } = JSON.parse(readFileSync(worldFiles().get("placements.json")!, "utf8"));
+  const { placements } = JSON.parse(readFileSync(sharedWorldFiles().get("placements.json")!, "utf8"));
   const group = placements.filter((p: { asset: string; x: number; z: number; scatter?: unknown }) =>
     p.asset === "crystal_cluster_b" && !p.scatter && Math.hypot(p.x - 424, p.z - 1412) < 12);
   assert.ok(group.length >= 3 && group.length <= 5, `expected 3-5 fracture crystals around the western spire, got ${group.length}`);
@@ -109,7 +117,7 @@ test("western spire is ringed by a small varied mineral-fracture group", () => {
 });
 
 test("grove pilot replaces nine G2/G4 trees 1:1 with approved fantasy species", () => {
-  const { placements } = JSON.parse(readFileSync(worldFiles().get("placements.json")!, "utf8"));
+  const { placements } = JSON.parse(readFileSync(sharedWorldFiles().get("placements.json")!, "utf8"));
   const centre = (p: { scatter?: { polygon?: [number, number][] } }) => {
     const polygon = p.scatter?.polygon ?? [];
     return [polygon.reduce((x, pt) => x + pt[0], 0) / polygon.length, polygon.reduce((z, pt) => z + pt[1], 0) / polygon.length];
@@ -146,7 +154,7 @@ test("grove pilot replaces nine G2/G4 trees 1:1 with approved fantasy species", 
 });
 
 test("grove pilot converts only three fern rings near G2/G4 to fern_lush_a", () => {
-  const { placements } = JSON.parse(readFileSync(worldFiles().get("placements.json")!, "utf8"));
+  const { placements } = JSON.parse(readFileSync(sharedWorldFiles().get("placements.json")!, "utf8"));
   const centre = (p: { scatter?: { polygon?: [number, number][] } }) => {
     const polygon = p.scatter?.polygon ?? [];
     return [polygon.reduce((x, pt) => x + pt[0], 0) / polygon.length, polygon.reduce((z, pt) => z + pt[1], 0) / polygon.length];
@@ -163,7 +171,7 @@ test("grove pilot converts only three fern rings near G2/G4 to fern_lush_a", () 
     assert.equal(p.scatter.count, 16);
   }
   assert.ok(placements.some((p: { asset: string }) => p.asset === "fern_cluster_a"));
-  const slice: Slice = JSON.parse(readFileSync(worldFiles().get("slice.json")!, "utf8"));
+  const slice: Slice = JSON.parse(readFileSync(sharedWorldFiles().get("slice.json")!, "utf8"));
   for (const asset of ["tree_oak_a", "tree_beech_a", "tree_ancient_a", "tree_willow_a", "fern_lush_a"]) {
     assert.equal(slice.asset_options?.[asset]?.maxLOD, 3);
     assert.equal(slice.asset_options?.[asset]?.lodRatio, asset.startsWith("fern") ? 4 : 6);
@@ -171,7 +179,7 @@ test("grove pilot converts only three fern rings near G2/G4 to fern_lush_a", () 
 });
 
 test("split-disc monument is grounded on a visible island shoal", () => {
-  const { placements } = JSON.parse(readFileSync(worldFiles().get("placements.json")!, "utf8"));
+  const { placements } = JSON.parse(readFileSync(sharedWorldFiles().get("placements.json")!, "utf8"));
   const island = placements.filter((p: { asset: string }) => p.asset === "island_shoal_a");
   assert.equal(island.length, 1, "exactly one exported shoal island carries the split-disc monument");
   assert.equal(island[0].x, 680);
@@ -186,7 +194,7 @@ test("split-disc monument is grounded on a visible island shoal", () => {
 });
 
 test("rib crown keeps its monumental scale but is seated deeply enough for the sloped shore", () => {
-  const { placements } = JSON.parse(readFileSync(worldFiles().get("placements.json")!, "utf8"));
+  const { placements } = JSON.parse(readFileSync(sharedWorldFiles().get("placements.json")!, "utf8"));
   const crown = placements.find((p: { asset: string; x: number; z: number }) => p.asset === "monument_rib_crown_a" && p.x === 150 && p.z === 1830);
   assert.ok(crown, "the monumental rib crown is missing");
   assert.equal(crown.scale, 1, "the authored >100 m crown scale remains intact");
@@ -195,7 +203,7 @@ test("rib crown keeps its monumental scale but is seated deeply enough for the s
 });
 
 test("ruin field forms a distributed slope band with restrained debris", () => {
-  const { placements } = JSON.parse(readFileSync(worldFiles().get("placements.json")!, "utf8"));
+  const { placements } = JSON.parse(readFileSync(sharedWorldFiles().get("placements.json")!, "utf8"));
   const walls = placements.filter((p: { asset: string; scatter?: unknown }) => p.asset === "ruin_wall_a" && !p.scatter);
   const inCore = (p: { x: number; z: number }) => p.x >= 510 && p.x <= 565 && p.z >= 1425 && p.z <= 1475;
   const inWest = (p: { x: number; z: number }) => p.x >= 496 && p.x <= 515 && p.z >= 1478 && p.z <= 1492;
@@ -223,7 +231,7 @@ test("ruin field forms a distributed slope band with restrained debris", () => {
 });
 
 test("colonnade has only three standing, individually tilted columns", () => {
-  const document = JSON.parse(readFileSync(worldFiles().get("placements.json")!, "utf8"));
+  const document = JSON.parse(readFileSync(sharedWorldFiles().get("placements.json")!, "utf8"));
   const columns = document.placements.filter((p: { asset: string }) => p.asset === "column_white_a");
   assert.equal(columns.length, 3);
   for (const p of columns) {
@@ -235,7 +243,7 @@ test("colonnade has only three standing, individually tilted columns", () => {
 });
 
 test("shore path frames the gate and landmark branch paths stay in the realistic width band", () => {
-  const slice: Slice = JSON.parse(readFileSync(worldFiles().get("slice.json")!, "utf8"));
+  const slice: Slice = JSON.parse(readFileSync(sharedWorldFiles().get("slice.json")!, "utf8"));
   for (const [x, z] of [[494.5, 1489.5], [522, 1510], [570, 1495.8], [437.5, 1429], [488, 1444], [240, 1655], [590, 1474]]) assert.equal(pathMask(slice.paths, x, z), 1);
   assert.equal(pathMask(slice.paths, 550, 1460), 0);
   assert.equal(pathMask(slice.paths, 530, 1475), 0);
@@ -251,7 +259,7 @@ test("shore path frames the gate and landmark branch paths stay in the realistic
 });
 
 test("a narrow spur branches from the main path to the western crystal spire", () => {
-  const slice: Slice = JSON.parse(readFileSync(worldFiles().get("slice.json")!, "utf8"));
+  const slice: Slice = JSON.parse(readFileSync(sharedWorldFiles().get("slice.json")!, "utf8"));
   const spur = slice.paths?.find((p) => p.polyline.length >= 2 && p.polyline[0][0] === 445 && p.polyline[0][1] === 1440 && p.width < 2);
   assert.ok(spur, "no narrow spur branches off the main path at (445,1440)");
   const end = spur.polyline[spur.polyline.length - 1];
@@ -260,7 +268,7 @@ test("a narrow spur branches from the main path to the western crystal spire", (
 });
 
 test("ruin path links the main path through the prescribed waypoints to the colonnade", () => {
-  const files = worldFiles();
+  const files = sharedWorldFiles();
   const slice: Slice = JSON.parse(readFileSync(files.get("slice.json")!, "utf8"));
   const ruin = slice.paths?.find((p) => p.polyline.length >= 6 && p.polyline[0][0] === 440 && p.polyline[0][1] === 1460);
   assert.ok(ruin, "no ruin path branches off the main path at (440,1460)");
@@ -279,7 +287,7 @@ test("ruin path links the main path through the prescribed waypoints to the colo
 });
 
 test("crystal-pit path links the colonnade around the pit rim back to the shore path", () => {
-  const files = worldFiles();
+  const files = sharedWorldFiles();
   const slice: Slice = JSON.parse(readFileSync(files.get("slice.json")!, "utf8"));
   const pit = slice.paths?.find((p) => p.polyline.length >= 6 && p.polyline[0][0] === 552 && p.polyline[0][1] === 1448);
   assert.ok(pit, "no crystal-pit path branches off at the eastern colonnade");
@@ -299,7 +307,7 @@ test("crystal-pit path links the colonnade around the pit rim back to the shore 
 });
 
 test("meadow path leaves the G3 camera toward the rib crown without crossing water", () => {
-  const files = worldFiles();
+  const files = sharedWorldFiles();
   const slice: Slice = JSON.parse(readFileSync(files.get("slice.json")!, "utf8"));
   const meadow = slice.paths?.find((p) => p.polyline.length >= 6 && p.polyline[0][0] === 360 && p.polyline[0][1] === 1680);
   assert.ok(meadow, "no meadow path starts at the G3 camera (360,1680)");
@@ -317,8 +325,8 @@ test("meadow path leaves the G3 camera toward the rib crown without crossing wat
 });
 
 test("no static ruin, rock or crystal singles sit on the new branch paths", () => {
-  const slice: Slice = JSON.parse(readFileSync(worldFiles().get("slice.json")!, "utf8"));
-  const { placements } = JSON.parse(readFileSync(worldFiles().get("placements.json")!, "utf8"));
+  const slice: Slice = JSON.parse(readFileSync(sharedWorldFiles().get("slice.json")!, "utf8"));
+  const { placements } = JSON.parse(readFileSync(sharedWorldFiles().get("placements.json")!, "utf8"));
   const starts = [[445, 1440], [440, 1460], [552, 1448], [360, 1680]];
   const branches = (slice.paths ?? []).filter((p) => starts.some(([x, z]) => p.polyline[0][0] === x && p.polyline[0][1] === z));
   assert.equal(branches.length, 4);
@@ -335,7 +343,7 @@ test("no static ruin, rock or crystal singles sit on the new branch paths", () =
 });
 
 test("targeted lush undergrowth rings reach the acacia grove at the G3 sight axis", () => {
-  const { placements } = JSON.parse(readFileSync(worldFiles().get("placements.json")!, "utf8"));
+  const { placements } = JSON.parse(readFileSync(sharedWorldFiles().get("placements.json")!, "utf8"));
   const centre = (p: { scatter?: { polygon?: [number, number][] } }) => {
     const polygon = p.scatter?.polygon ?? [];
     return [polygon.reduce((x, pt) => x + pt[0], 0) / polygon.length, polygon.reduce((z, pt) => z + pt[1], 0) / polygon.length];
@@ -357,7 +365,7 @@ test("targeted lush undergrowth rings reach the acacia grove at the G3 sight axi
 });
 
 test("shore and cliff densification stays sparse and continues existing groups without overlap", () => {
-  const { placements } = JSON.parse(readFileSync(worldFiles().get("placements.json")!, "utf8"));
+  const { placements } = JSON.parse(readFileSync(sharedWorldFiles().get("placements.json")!, "utf8"));
   const shore = placements.filter((p: { asset: string; scatter?: unknown }) => p.asset === "shore_rocks_wet_a" && !p.scatter);
   // The pre-package baseline is 7 shore rocks; the upper bound is the performance/composition guard.
   assert.ok(shore.length > 7 && shore.length <= 16, `expected a sparse continuation of the shore-rock groups, got ${shore.length}`);
@@ -376,13 +384,13 @@ test("shore and cliff densification stays sparse and continues existing groups w
 });
 
 test("world content includes real terrain and only registered placed assets", () => {
-  const files = worldFiles();
+  const files = sharedWorldFiles();
   assert.equal([...files.keys()].filter((p) => p.endsWith(".r16")).length, 256);
   for (const key of ["terrain/manifest.json", "slice.json", "hydrology.json", "placements.json", "assets/crystal_cluster_b.glb", "assets/crystal_spire_a.glb", "assets/bridge_arch_a.glb", "assets/lake_shore_a.glb", ...[...vegetation, ...monuments, ...pilot, ...rocks, ...sky].map((asset) => `assets/${asset}.glb`)]) assert.ok(files.has(key));
   assert.equal([...files.keys()].filter((p) => p.endsWith(".glb")).length, 5 + vegetation.length + monuments.length + pilot.length + rocks.length + sky.length);
 });
 for (const asset of ["bridge_arch_a", "lake_shore_a", "island_shoal_a", "crystal_spire_a", ...vegetation, ...monuments, ...pilot, ...rocks, ...sky]) test(`${asset} export contains the LODs declared in asset.json`, () => {
-  const glbPath = worldFiles().get(`assets/${asset}.glb`)!;
+  const glbPath = sharedWorldFiles().get(`assets/${asset}.glb`)!;
   const glb = readFileSync(glbPath);
   assert.equal(glb.toString("ascii", 0, 4), "glTF");
   const document = JSON.parse(glb.toString("utf8", 20, 20 + glb.readUInt32LE(12)));
