@@ -19,6 +19,8 @@ const {
   evaluateFarRockMask,
   evaluateMacroGroundBlend,
   evaluateMeadowMosaic,
+  evaluateMeadowReliefGradient,
+  evaluateMeadowReliefHeight,
   evaluateMeadowTintFade,
   MEADOW_MOSAIC_TINTS,
   evaluatePathEdgeWarp,
@@ -303,4 +305,32 @@ test("meadow mosaic tints are distinct hue/value families and stay out of close 
   assert.equal(evaluateMeadowTintFade(60), 1);
   assert.equal(evaluateMeadowTintFade(400), 1);
   assert.equal(evaluateMeadowTintFade(950), 0);
+});
+
+test("midfield meadow relief is an analytic, bounded 14-37 m undulation that stays out of close and far views", () => {
+  let maxSlope = 0, sumX = 0, sumZ = 0;
+  for (let x = -200; x <= 200; x += 3.7) {
+    for (let z = -200; z <= 200; z += 4.1) {
+      const m55 = 0.5 + 0.3 * Math.sin(x * 0.01), mos = 0.5 + 0.3 * Math.cos(z * 0.012);
+      const [gx, gz] = evaluateMeadowReliefGradient(x, z, m55, mos, 100);
+      maxSlope = Math.max(maxSlope, Math.hypot(gx, gz));
+      sumX += gx * gx; sumZ += gz * gz;
+    }
+  }
+  assert.ok(maxSlope < 0.35, `max tilt ${maxSlope}`);
+  assert.ok(maxSlope > 0.12, "visible light/dark rhythm");
+  assert.ok(Math.min(sumX, sumZ) / Math.max(sumX, sumZ) > 0.35, "no single-axis corduroy");
+  // Gradient is the true derivative of the mirrored height (consistent shading for fixed phase noise).
+  const e = 0.01;
+  for (const [x, z] of [[3, 7], [41, -12], [-88, 130]]) {
+    const [gx, gz] = evaluateMeadowReliefGradient(x, z, 0.4, 0.6, 100);
+    const fx = (evaluateMeadowReliefHeight(x + e, z, 0.4, 0.6) - evaluateMeadowReliefHeight(x - e, z, 0.4, 0.6)) / (2 * e);
+    const fz = (evaluateMeadowReliefHeight(x, z + e, 0.4, 0.6) - evaluateMeadowReliefHeight(x, z - e, 0.4, 0.6)) / (2 * e);
+    assert.ok(Math.abs(gx - fx) < 1e-5 && Math.abs(gz - fz) < 1e-5);
+  }
+  for (const d of [0, 8, 12]) assert.deepEqual(evaluateMeadowReliefGradient(5, 9, 0.5, 0.5, d).map(Math.abs), [0, 0]);
+  assert.deepEqual(evaluateMeadowReliefGradient(5, 9, 0.5, 0.5, 600).map(Math.abs), [0, 0]);
+  // The finest octave is gone by 220 m: beyond that only the 23/37 m waves remain.
+  const far = evaluateMeadowReliefGradient(5, 9, 0.5, 0.5, 250);
+  assert.ok(Number.isFinite(far[0]) && Math.hypot(...far) < 0.35);
 });

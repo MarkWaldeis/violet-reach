@@ -115,6 +115,19 @@ export const MEADOW_MOSAIC_TINTS = {
   flowerLilac: [1.06, 0.96, 1.08],
 } as const;
 
+// Midfield relief shading: three analytic directional undulations (14/23/37 m) on the warped macro domain,
+// phase-broken by macro55/mosaic and amplitude-modulated by the mosaic octave (tussocky vs. smooth meadows).
+// Only the gradient is needed (cos terms), each wave fades out before its wavelength aliases.
+export const MEADOW_RELIEF_WAVES = [
+  { dir: [0.83, 0.56], wavelengthM: 14, amplitudeM: 0.10, fadeEndM: 220, phase: 0.7 },
+  { dir: [-0.42, 0.91], wavelengthM: 23, amplitudeM: 0.26, fadeEndM: 380, phase: 2.9 },
+  { dir: [0.97, -0.24], wavelengthM: 37, amplitudeM: 0.50, fadeEndM: 600, phase: 5.1 },
+] as const;
+const MEADOW_RELIEF_NEAR_START = 12;
+const MEADOW_RELIEF_NEAR_END = 30;
+const MEADOW_RELIEF_PHASE_MACRO = 4.0;
+const MEADOW_RELIEF_PHASE_MOSAIC = 3.0;
+
 function clampNumber(value: number, min = 0, max = 1): number {
   return Math.min(max, Math.max(min, value));
 }
@@ -235,6 +248,39 @@ export function evaluateMeadowMosaic(mosaic01: number, macro55: number, macro18:
 export function evaluateMeadowTintFade(distanceM: number): number {
   return smoothstepNumber(MEADOW_TINT_NEAR_START, MEADOW_TINT_NEAR_END, distanceM)
     * (1 - smoothstepNumber(MEADOW_TINT_FAR_START, MEADOW_TINT_FAR_END, distanceM));
+}
+
+/** Per-wave distance fade: zero under 12 m (micro normals), each octave gone before it can alias. */
+export function evaluateMeadowReliefFade(distanceM: number, fadeEndM: number): number {
+  return smoothstepNumber(MEADOW_RELIEF_NEAR_START, MEADOW_RELIEF_NEAR_END, distanceM)
+    * (1 - smoothstepNumber(fadeEndM * 0.55, fadeEndM, distanceM));
+}
+
+/** Analytic height of the meadow undulation (m) for fixed phase/amplitude noise; mirrors the shader's waves. */
+export function evaluateMeadowReliefHeight(x: number, z: number, macro55 = 0.5, mosaic01 = 0.5): number {
+  const phaseNoise = macro55 * MEADOW_RELIEF_PHASE_MACRO + mosaic01 * MEADOW_RELIEF_PHASE_MOSAIC;
+  const amp = 0.45 + clampNumber(mosaic01) * 1.1;
+  let h = 0;
+  for (const w of MEADOW_RELIEF_WAVES) {
+    const k = (2 * Math.PI) / w.wavelengthM;
+    h += w.amplitudeM * amp * Math.sin(k * (w.dir[0] * x + w.dir[1] * z) + w.phase + phaseNoise);
+  }
+  return h;
+}
+
+/** Analytic d(height)/d(x,z) of evaluateMeadowReliefHeight with the shader's per-wave distance fades applied. */
+export function evaluateMeadowReliefGradient(x: number, z: number, macro55 = 0.5, mosaic01 = 0.5, distanceM = 100): [number, number] {
+  const phaseNoise = macro55 * MEADOW_RELIEF_PHASE_MACRO + mosaic01 * MEADOW_RELIEF_PHASE_MOSAIC;
+  const amp = 0.45 + clampNumber(mosaic01) * 1.1;
+  let gx = 0, gz = 0;
+  for (const w of MEADOW_RELIEF_WAVES) {
+    const k = (2 * Math.PI) / w.wavelengthM;
+    const c = w.amplitudeM * amp * k * Math.cos(k * (w.dir[0] * x + w.dir[1] * z) + w.phase + phaseNoise)
+      * evaluateMeadowReliefFade(distanceM, w.fadeEndM);
+    gx += c * w.dir[0];
+    gz += c * w.dir[1];
+  }
+  return [gx, gz];
 }
 
 export interface RockProjectionWeights { x: number; y: number; z: number }
@@ -1097,7 +1143,21 @@ export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContact
     .add(bw3.add(bw4).mul(0.32))
     .add(bw2.add(bw5).mul(0.65));
   const planarDeltaWorld = vec3(planarReliefXZ.x, 0, planarReliefXZ.y).mul(microNormalFade.mul(microNormalStrength));
-  const fineDelta = mix(planarDeltaWorld, cliffDeltaWorld.mul(cliffNormalFade.mul(1.15)), cliffMask);
+  // Midfield relief (see evaluateMeadowReliefGradient): soft 14-37 m sunlit/shaded rhythm on meadows, a tangent
+  // tilt of -grad(h). Off on rock, paths, shores and water margins via the same guards as the mosaic.
+  const reliefPhase = macro55.mul(MEADOW_RELIEF_PHASE_MACRO).add(mosaicNoise.mul(MEADOW_RELIEF_PHASE_MOSAIC));
+  const reliefAmp = mosaicNoise.clamp(0, 1).mul(1.1).add(0.45);
+  const reliefNear = smoothstep(MEADOW_RELIEF_NEAR_START, MEADOW_RELIEF_NEAR_END, dist);
+  let reliefGrad: Node<"vec2"> = vec2(0, 0);
+  for (const w of MEADOW_RELIEF_WAVES) {
+    const k = (2 * Math.PI) / w.wavelengthM;
+    const theta = warpedMacro.x.mul(k * w.dir[0]).add(warpedMacro.y.mul(k * w.dir[1])).add(reliefPhase).add(w.phase);
+    const fade = smoothstep(w.fadeEndM * 0.55, w.fadeEndM, dist).oneMinus();
+    reliefGrad = reliefGrad.add(vec2(w.dir[0], w.dir[1]).mul(cos(theta).mul(fade).mul(w.amplitudeM * k)));
+  }
+  const reliefMask = reliefNear.mul(reliefAmp).mul(vegetationCover).mul(cliffMask.oneMinus()).mul(mosaicGuard);
+  const meadowReliefDelta = vec3(reliefGrad.x.negate(), 0, reliefGrad.y.negate()).mul(reliefMask);
+  const fineDelta = mix(planarDeltaWorld.add(meadowReliefDelta), cliffDeltaWorld.mul(cliffNormalFade.mul(1.15)), cliffMask);
   const tangentFine = fineDelta.sub(normal.mul(fineDelta.dot(normal)));
   const finalNormal = normal.add(tangentFine).normalize();
   material.normalNode = transformNormalToView(finalNormal);
