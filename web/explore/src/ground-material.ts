@@ -88,6 +88,33 @@ const ROCK_TOP_PROJECTION_JITTER = 0.06;
 const ROCK_TOP_PROJECTION_DIST_START = 120;
 const ROCK_TOP_PROJECTION_DIST_END = 260;
 
+// Midfield meadow mosaic: one extra planar ~95 m Perlin octave crossed with the existing 55 m field splits
+// open meadow into distinct ground families (dry straw, dark clover, moss, flower tint, bare soil spots).
+// Noise units -> metres: a 0.055 edge on a ~0.014/m noise gradient is a ~4 m natural but crisp boundary.
+const MEADOW_MOSAIC_FREQ = 0.0105;
+const MEADOW_MOSAIC_EDGE = 0.055;
+const MEADOW_MOSAIC_HI = 0.58;
+const MEADOW_MOSAIC_LO = 0.42;
+const MEADOW_MOSAIC_SPLIT = 0.50;
+const MEADOW_MOSAIC_RAG_MACRO = 0.12;
+const MEADOW_MOSAIC_RAG_SMALL = 0.06;
+const MEADOW_MOSAIC_MOIST_BIAS = 0.14;
+const MEADOW_SOIL_SPOT_START = 0.70;
+const MEADOW_SOIL_SPOT_END = 0.76;
+export const MEADOW_MOSAIC_WEIGHTS = { dry: 0.62, moss: 0.55, soil: 0.50, grassSuppress: 0.55 } as const;
+const MEADOW_TINT_NEAR_START = 14;
+const MEADOW_TINT_NEAR_END = 40;
+const MEADOW_TINT_FAR_START = 520;
+const MEADOW_TINT_FAR_END = 900;
+// Linear-RGB multipliers per family (hue/value families, not brightness wobble).
+export const MEADOW_MOSAIC_TINTS = {
+  dry: [1.07, 1.02, 0.86],
+  lush: [0.74, 0.86, 0.66],
+  moss: [0.86, 0.88, 0.66],
+  flowerYellow: [1.10, 1.07, 0.88],
+  flowerLilac: [1.06, 0.96, 1.08],
+} as const;
+
 function clampNumber(value: number, min = 0, max = 1): number {
   return Math.min(max, Math.max(min, value));
 }
@@ -178,6 +205,36 @@ export function evaluateShoreLandWetDarken(aboveWaterM: number, slopeTan: number
   const reachH = clampNumber(tan * reachM, 0.03, 0.5);
   const edgeAbove = aboveWaterM + evaluateShoreEdgeHeightWarp(edgeBreak, slopeTan);
   return (1 - smoothstepNumber(0, reachH, edgeAbove)) * smoothstepNumber(-0.12, 0, aboveWaterM) * clampNumber(waterGuard) * SHORE_LAND_WET_DARKEN;
+}
+
+export interface MeadowMosaic { dry: number; lush: number; moss: number; flower: number; soil: number }
+
+/**
+ * Numeric mirror of the meadow mosaic families. `mosaic01` is the new ~95 m octave, `macro55`/`macro18`/`small01`
+ * the existing fields, `moist01` the hollow/north/damp bias that tilts patches towards lush clover and moss.
+ * The four quadrant families are mutually exclusive; soil spots only appear in the neutral middle band.
+ */
+export function evaluateMeadowMosaic(mosaic01: number, macro55: number, macro18: number, small01: number, moist01 = 0): MeadowMosaic {
+  const rag = (macro18 - 0.5) * MEADOW_MOSAIC_RAG_MACRO + (small01 - 0.5) * MEADOW_MOSAIC_RAG_SMALL;
+  const a = mosaic01 + rag;
+  const b = macro55 + rag * 0.6 - clampNumber(moist01) * MEADOW_MOSAIC_MOIST_BIAS;
+  const hiA = smoothstepNumber(MEADOW_MOSAIC_HI, MEADOW_MOSAIC_HI + MEADOW_MOSAIC_EDGE, a);
+  const loA = 1 - smoothstepNumber(MEADOW_MOSAIC_LO - MEADOW_MOSAIC_EDGE, MEADOW_MOSAIC_LO, a);
+  const hiB = smoothstepNumber(MEADOW_MOSAIC_SPLIT - MEADOW_MOSAIC_EDGE * 0.5, MEADOW_MOSAIC_SPLIT + MEADOW_MOSAIC_EDGE * 0.5, b);
+  const soilSignal = macro18 * 0.6 + small01 * 0.4;
+  return {
+    dry: hiA * hiB,
+    flower: hiA * (1 - hiB),
+    lush: loA * (1 - hiB),
+    moss: loA * hiB,
+    soil: smoothstepNumber(MEADOW_SOIL_SPOT_START, MEADOW_SOIL_SPOT_END, soilSignal) * (1 - hiA) * (1 - loA),
+  };
+}
+
+/** Distance window of the mosaic colour families: off under grass instances, gone before the far macro map dominates. */
+export function evaluateMeadowTintFade(distanceM: number): number {
+  return smoothstepNumber(MEADOW_TINT_NEAR_START, MEADOW_TINT_NEAR_END, distanceM)
+    * (1 - smoothstepNumber(MEADOW_TINT_FAR_START, MEADOW_TINT_FAR_END, distanceM));
 }
 
 export interface RockProjectionWeights { x: number; y: number; z: number }
@@ -730,6 +787,25 @@ export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContact
   let wWet: Node<"float"> = float(0);
   let wPath: Node<"float"> = screeBand.mul(0.42);
 
+  // Midfield meadow mosaic (see evaluateMeadowMosaic): a ~95 m octave crossed with macro55 gives four
+  // mutually exclusive ground families plus bare-soil spots in the neutral band. Ragged by macro18/smallNoise.
+  const mosaicNoise = mx_noise_float(warpedMacro.mul(MEADOW_MOSAIC_FREQ).add(vec2(53.0, -17.0))).mul(0.5).add(0.5);
+  const mosaicRag = macro18.sub(0.5).mul(MEADOW_MOSAIC_RAG_MACRO).add(smallNoise.sub(0.5).mul(MEADOW_MOSAIC_RAG_SMALL));
+  const mosaicMoist = hollow.mul(0.55).add(north.mul(0.35)).add(damp.mul(0.40)).clamp(0, 1);
+  const mosaicA = mosaicNoise.add(mosaicRag);
+  const mosaicB = macro55.add(mosaicRag.mul(0.6)).sub(mosaicMoist.mul(MEADOW_MOSAIC_MOIST_BIAS));
+  const mosaicHiA = smoothstep(MEADOW_MOSAIC_HI, MEADOW_MOSAIC_HI + MEADOW_MOSAIC_EDGE, mosaicA);
+  const mosaicLoA = smoothstep(MEADOW_MOSAIC_LO - MEADOW_MOSAIC_EDGE, MEADOW_MOSAIC_LO, mosaicA).oneMinus();
+  const mosaicHiB = smoothstep(MEADOW_MOSAIC_SPLIT - MEADOW_MOSAIC_EDGE * 0.5, MEADOW_MOSAIC_SPLIT + MEADOW_MOSAIC_EDGE * 0.5, mosaicB);
+  const mosaicDry = mosaicHiA.mul(mosaicHiB);
+  const mosaicFlower = mosaicHiA.mul(mosaicHiB.oneMinus());
+  const mosaicLush = mosaicLoA.mul(mosaicHiB.oneMinus());
+  const mosaicMoss = mosaicLoA.mul(mosaicHiB);
+  const mosaicSoil = smoothstep(MEADOW_SOIL_SPOT_START, MEADOW_SOIL_SPOT_END, macro18.mul(0.6).add(smallNoise.mul(0.4)))
+    .mul(mosaicHiA.oneMinus()).mul(mosaicLoA.oneMinus());
+  // Paths, shoulders, beaches, river banks and water margins keep their authored look (set in the surface block).
+  let mosaicGuard: Node<"float"> = float(1);
+
   if (surface && field) {
     const uv = planar.sub(surface.origin).div(surface.size);
     const inside = float(uv.x.greaterThanEqual(0).and(uv.y.greaterThanEqual(0)).and(uv.x.lessThanEqual(1)).and(uv.y.lessThanEqual(1)));
@@ -866,7 +942,16 @@ export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContact
     const trailSuppress = pathFill.mul(0.92).max(pathShoulder.mul(0.48)).oneMinus();
     wGrass = wGrass.mul(trailSuppress);
     wMoss = wMoss.mul(trailSuppress);
+    mosaicGuard = mix(float(1), pathShoulder.max(pathCore).oneMinus().mul(clearVeg).mul(riverBank.oneMinus())
+      .mul(waterGuard.mul(0.9).oneMinus()), inside);
   }
+
+  const mosaicWeightMask = mosaicGuard.mul(screeVegFade);
+  const mosaicPatch = mosaicDry.max(mosaicMoss).max(mosaicSoil).mul(mosaicWeightMask);
+  wGrass = wGrass.mul(mosaicPatch.mul(MEADOW_MOSAIC_WEIGHTS.grassSuppress).oneMinus());
+  wDry = wDry.add(mosaicDry.mul(mosaicWeightMask).mul(MEADOW_MOSAIC_WEIGHTS.dry));
+  wMoss = wMoss.add(mosaicMoss.mul(mosaicWeightMask).mul(MEADOW_MOSAIC_WEIGHTS.moss));
+  wSoil = wSoil.add(mosaicSoil.mul(mosaicWeightMask).mul(MEADOW_MOSAIC_WEIGHTS.soil));
 
   // Soft height-interlocked ORH blending across all 7 planar surface layers
   // Softened grass/dry/moss height variance prevents per-texel salt-and-pepper stippling at close range.
@@ -989,7 +1074,18 @@ export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContact
   const macroAO = mix(float(0.76), float(1.14), macroColorAo.a);
   const meadowLift = float(1.0).add(bw0.mul(0.06).add(bw1.mul(0.10)).mul(cliffMask.oneMinus()));
   const contactShade = mix(float(1), float(0.52), contactOcclusion);
-  const finalColor = mix(landscapeAlbedo, farMacroAlbedo, macroGroundBlend).mul(microAO).mul(macroAO).mul(shoreDampMul).mul(meadowLift).mul(contactShade);
+  // Mosaic colour families survive the far macro blend; only vegetation-covered, guarded, non-rock ground.
+  const tintVec = (t: readonly number[]) => vec3(t[0] - 1, t[1] - 1, t[2] - 1);
+  const flowerKind = smoothstep(0.42, 0.58, macro18);
+  const mosaicTintDelta = tintVec(MEADOW_MOSAIC_TINTS.dry).mul(mosaicDry)
+    .add(tintVec(MEADOW_MOSAIC_TINTS.lush).mul(mosaicLush))
+    .add(tintVec(MEADOW_MOSAIC_TINTS.moss).mul(mosaicMoss))
+    .add(mix(tintVec(MEADOW_MOSAIC_TINTS.flowerYellow), tintVec(MEADOW_MOSAIC_TINTS.flowerLilac), flowerKind)
+      .mul(mosaicFlower.mul(smoothstep(0.30, 0.70, smallNoise).mul(0.5).add(0.5))));
+  const mosaicTintFade = smoothstep(MEADOW_TINT_NEAR_START, MEADOW_TINT_NEAR_END, dist)
+    .mul(smoothstep(MEADOW_TINT_FAR_START, MEADOW_TINT_FAR_END, dist).oneMinus());
+  const mosaicTint = vec3(1, 1, 1).add(mosaicTintDelta.mul(vegetationCover.mul(cliffMask.oneMinus()).mul(mosaicGuard).mul(mosaicTintFade)));
+  const finalColor = mix(landscapeAlbedo, farMacroAlbedo, macroGroundBlend).mul(mosaicTint).mul(microAO).mul(macroAO).mul(shoreDampMul).mul(meadowLift).mul(contactShade);
 
   const dryRough = mix(planarOrh.g.max(0.91), cliffOrh.g.max(0.95), cliffMask);
   const wetGlossRough = mix(dryRough, float(0.42), bw4.mul(cliffMask.oneMinus()));

@@ -18,6 +18,9 @@ const {
   evaluateEdgeBreak,
   evaluateFarRockMask,
   evaluateMacroGroundBlend,
+  evaluateMeadowMosaic,
+  evaluateMeadowTintFade,
+  MEADOW_MOSAIC_TINTS,
   evaluatePathEdgeWarp,
   evaluateRockProjectionWeights,
   evaluateShoreEdgeHeightWarp,
@@ -248,4 +251,56 @@ test("rock projection weights stay continuous across biplanar slot swaps", () =>
   }
   assert.ok(bad.length / samples < 0.004, `${bad.length} jumps`);
   for (const [slope, az] of bad) assert.ok(Math.abs(az - 45) < 6 && slope > 44 && slope < 54, `jump at ${slope}/${az}`);
+});
+
+test("meadow mosaic splits open meadow into exclusive, crisp ground families with a neutral band", () => {
+  const counts = { dry: 0, lush: 0, moss: 0, flower: 0, soil: 0, base: 0 };
+  let n = 0;
+  for (let a = 0.15; a <= 0.85; a += 0.02) {
+    for (let b = 0.15; b <= 0.85; b += 0.02) {
+      for (const [m18, sm] of [[0.3, 0.4], [0.5, 0.5], [0.7, 0.6], [0.85, 0.8]]) {
+        const f = evaluateMeadowMosaic(a, b, m18, sm);
+        const sum = f.dry + f.lush + f.moss + f.flower + f.soil;
+        assert.ok(sum <= 1 + 1e-9, `families overlap at ${a},${b}`);
+        for (const v of Object.values(f)) assert.ok(v >= 0 && v <= 1);
+        const top = (Object.entries(f) as [keyof typeof counts, number][]).find(([, v]) => v > 0.5)?.[0] ?? "base";
+        counts[top]++;
+        n++;
+      }
+    }
+  }
+  // Every family is present, base grass keeps a real share; no family swallows the meadow.
+  for (const [k, c] of Object.entries(counts)) {
+    assert.ok(c / n > 0.01, `${k} missing`);
+    assert.ok(c / n < 0.5, `${k} dominates`);
+  }
+  // Crisp: across the hi threshold the dry family goes 0 -> 1 within one 0.055 noise step (~4 m).
+  assert.ok(evaluateMeadowMosaic(0.575, 0.7, 0.5, 0.5).dry < 0.01);
+  assert.ok(evaluateMeadowMosaic(0.64, 0.7, 0.5, 0.5).dry > 0.99);
+  // Moisture (hollow/north/damp) tilts high-B patches from dry/moss towards flower/lush, never creates new area.
+  const dryFlat = evaluateMeadowMosaic(0.7, 0.53, 0.5, 0.5, 0);
+  const dryHollow = evaluateMeadowMosaic(0.7, 0.53, 0.5, 0.5, 1);
+  assert.ok(dryHollow.dry < dryFlat.dry);
+  assert.ok(Math.abs(dryHollow.dry + dryHollow.flower - dryFlat.dry - dryFlat.flower) < 1e-9);
+  assert.ok(evaluateMeadowMosaic(0.3, 0.53, 0.5, 0.5, 1).lush > evaluateMeadowMosaic(0.3, 0.53, 0.5, 0.5, 0).lush);
+});
+
+test("meadow mosaic tints are distinct hue/value families and stay out of close and far views", () => {
+  const grass = [0.143, 0.158, 0.059]; // linear grass_green-ish olive
+  const hue = (c: readonly number[]) => {
+    const [r, g, b] = c; const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+    const h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    return (h * 60 + 360) % 360;
+  };
+  const tinted = Object.fromEntries(Object.entries(MEADOW_MOSAIC_TINTS).map(([k, t]) => [k, grass.map((v, i) => v * t[i])]));
+  const luma = (c: number[]) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  assert.ok(luma(tinted.lush) < luma(grass) * 0.88, "clover-dark lush is clearly darker");
+  assert.ok(hue(tinted.lush) > hue(grass) + 2, "lush is cooler/greener");
+  assert.ok(hue(tinted.dry) < hue(grass) - 2, "dry is warmer/straw");
+  assert.ok(luma(tinted.moss) < luma(grass) && hue(tinted.moss) < hue(tinted.lush));
+  for (const t of Object.values(MEADOW_MOSAIC_TINTS)) for (const v of t) assert.ok(v > 0.6 && v < 1.15, "no garish multipliers");
+  assert.equal(evaluateMeadowTintFade(10), 0);
+  assert.equal(evaluateMeadowTintFade(60), 1);
+  assert.equal(evaluateMeadowTintFade(400), 1);
+  assert.equal(evaluateMeadowTintFade(950), 0);
 });
