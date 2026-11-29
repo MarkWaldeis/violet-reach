@@ -29,7 +29,10 @@ const {
   evaluateRockProjectionWeights,
   evaluateShoreEdgeHeightWarp,
   evaluateShoreLandWetDarken,
+  evaluateShoreSubmergedSandShare,
+  evaluateShoreSubmergedWetness,
   evaluateSlopeTanApprox,
+  SHORE_SUBMERGED_WET_FADE,
   evaluateWallStrataWarp,
   PATH_INFLUENCE_M,
   terrainMaterial,
@@ -201,6 +204,20 @@ test("land-side shore darkening is subtle, bounded and never spreads over flat d
   for (const tan of [0.05, 0.15, 0.3]) assert.equal(evaluateShoreLandWetDarken(tan * 4.4 + 1e-6, tan, 1, -1), 0);
   assert.equal(evaluateShoreLandWetDarken(0.147, 0.02, 1, -1), 0); // gate_white_a dry sand
   assert.equal(evaluateShoreLandWetDarken(0.05, 0.2, 0.5, 0, 0), 0); // inland water guard
+});
+
+test("dark wet shore sediment fades under the first half metre of water instead of painting the shallow bed", () => {
+  assert.equal(evaluateShoreSubmergedWetness(0.2), 1, "trockenes Ufer oberhalb der Wasserlinie unverändert");
+  assert.equal(evaluateShoreSubmergedWetness(0), 1, "Meniskus bleibt voll nass");
+  assert.equal(evaluateShoreSubmergedWetness(-SHORE_SUBMERGED_WET_FADE.fullUntilDepthM), 1);
+  assert.equal(evaluateShoreSubmergedWetness(-SHORE_SUBMERGED_WET_FADE.floorAfterDepthM), SHORE_SUBMERGED_WET_FADE.floor);
+  assert.equal(evaluateShoreSubmergedWetness(-2), SHORE_SUBMERGED_WET_FADE.floor);
+  const mid = evaluateShoreSubmergedWetness(-0.30);
+  assert.ok(mid > SHORE_SUBMERGED_WET_FADE.floor && mid < 1, `weicher Übergang: ${mid}`);
+  assert.ok(evaluateShoreSubmergedWetness(-0.45) < evaluateShoreSubmergedWetness(-0.15), "monoton mit Wassertiefe");
+  assert.equal(evaluateShoreSubmergedSandShare(-0.30) + mid, 1, "die entzogene Nass-Sand-Deckung wird als helles Sediment erhalten");
+  assert.equal(evaluateShoreSubmergedSandShare(-2), 1 - SHORE_SUBMERGED_WET_FADE.floor);
+  assert.ok(SHORE_SUBMERGED_WET_FADE.floor > 0 && SHORE_SUBMERGED_WET_FADE.floor < 0.3, "kein harter Binärübergang am tiefen Ende");
 });
 
 test("slope-aware rock projection keeps fall-line texel stretch bounded with only two projections", () => {

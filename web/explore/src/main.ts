@@ -95,9 +95,9 @@ async function main() {
   await Promise.all([waitForGroundTextures(), waitForWaterTextures()]);
   mark("textures");
   compileQueue.add(atmosphere.clouds, "sky");
-  const groundMaterial = terrainMaterial();
+  const groundMaterial = terrainMaterial(undefined, undefined, { shoreSubmergedFade: qa.shoreWetFade });
   const reflTerrainMaterial = terrainReflectionMaterial();
-  const terrain = await TerrainStream.open(new URL(manifest, location.href), groundMaterial);
+  const terrain = await TerrainStream.open(new URL(manifest, location.href), groundMaterial, { reliefRefine: qa.reliefRefine });
   mark("terrainOpen");
   scene.add(terrain.group);
   const reflectionStats = { passes: 0, triangles: 0, drawCalls: 0 };
@@ -142,10 +142,10 @@ async function main() {
     status.textContent = "Gewässer und Ufermaterialien werden geladen …";
     const surface = await surfaceData(region, slice, terrain, surfaceHeightsPromise);
     mark("surfaceData");
-    groundMaterial.copy(terrainMaterial(surface, bakeTerrainContacts(placementDocument.placements, slice.bounds)));
+    groundMaterial.copy(terrainMaterial(surface, bakeTerrainContacts(placementDocument.placements, slice.bounds), { shoreSubmergedFade: qa.shoreWetFade }));
     mark("terrainMaterial");
     if (!params.has("nowater")) {
-      const water = await waterSurface(region, surface, observeReflectionPass, !qaFlag(params.get("noreflection")));
+      const water = await waterSurface(region, surface, observeReflectionPass, !qaFlag(params.get("noreflection")), qa.reflectionScatter);
       scene.add(water);
       compileQueue.add(water, "water");
     }

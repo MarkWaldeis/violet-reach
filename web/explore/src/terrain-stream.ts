@@ -3,7 +3,7 @@ import {
   chooseLOD, decodeTile, parseManifest, sampleTile, selectTiles, tileKey, worldTile,
   type HeightTile, type TerrainManifest, type TileCoords,
 } from "./heightfield.ts";
-import { buildTerrainMesh, lodStride, reflectionTileLOD, reflectsTile, stitchedHeight } from "./terrain-mesh.ts";
+import { buildTerrainMesh, heightLODError, lodStride, reflectionTileLOD, reflectsTile, reliefRefinedLOD, stitchedHeight, TERRAIN_RELIEF_REFINE } from "./terrain-mesh.ts";
 import { REFLECTION_LAYER } from "./quality.ts";
 import { type Bounds } from "./slice.ts";
 
@@ -12,9 +12,17 @@ const ACTIVE_LIMIT = 180;
 const BUILD_LIMIT = 2;
 const RETRIES = 2;
 
+export interface TerrainStreamOptions {
+  /** Refine only high-relief LOD3 backdrop tiles one step; default true. `?reliefrefine=0` disables. */
+  reliefRefine?: boolean;
+}
+
 interface Tile {
   coords: TileCoords;
   wantedLOD: number;
+  baseLOD?: number;
+  distanceM?: number;
+  reliefErrorM?: number;
   lod?: number;
   reflected?: boolean;
   data?: HeightTile;
@@ -37,17 +45,19 @@ export class TerrainStream {
   #pinned = new Map<string, HeightTile>();
   /** QA-only one-shot flag: recompute the next wanted LODs without path-dependent hysteresis. */
   #coldLOD = false;
+  #reliefRefine: boolean;
 
-  constructor(manifest: TerrainManifest, url: URL, material: Material) {
+  constructor(manifest: TerrainManifest, url: URL, material: Material, options: TerrainStreamOptions = {}) {
     this.manifest = manifest;
     this.#url = url;
     this.#material = material;
+    this.#reliefRefine = options.reliefRefine ?? true;
   }
 
-  static async open(url: URL, material: Material) {
+  static async open(url: URL, material: Material, options: TerrainStreamOptions = {}) {
     const response = await fetch(url);
     if (!response.ok) throw new Error(`Gelände-Manifest: HTTP ${response.status}`);
-    return new TerrainStream(parseManifest(await response.json()), new URL(response.url || url.href), material);
+    return new TerrainStream(parseManifest(await response.json()), new URL(response.url || url.href), material, options);
   }
 
   async preloadSlice(bounds: Bounds) {
@@ -134,9 +144,11 @@ export class TerrainStream {
           coords.z * this.manifest.tileSize + this.manifest.originZ < this.#slice.maxZ &&
           (coords.z + 1) * this.manifest.tileSize + this.manifest.originZ > this.#slice.minZ;
         const chosenLOD = chooseLOD(distance, coldLOD ? undefined : tile.lod);
-        tile.wantedLOD = this.#slice && !inSlice
+        tile.distanceM = distance;
+        tile.baseLOD = this.#slice && !inSlice
           ? this.#pinned.has(key) ? Math.max(1, chosenLOD) : 3
           : chosenLOD;
+        tile.wantedLOD = this.#withReliefRefine(tile, coldLOD ? undefined : tile.lod);
         wanted.set(key, tile);
       }
       for (const [key, tile] of this.#active) {
@@ -203,6 +215,13 @@ export class TerrainStream {
     this.#last = { x: Infinity, z: Infinity };
   }
 
+  #withReliefRefine(tile: Tile, currentLOD = tile.lod) {
+    const baseLOD = tile.baseLOD ?? tile.wantedLOD;
+    if (!this.#reliefRefine || !tile.data || baseLOD !== TERRAIN_RELIEF_REFINE.errorLOD) return baseLOD;
+    tile.reliefErrorM ??= heightLODError(this.manifest, tile.data, TERRAIN_RELIEF_REFINE.errorLOD);
+    return reliefRefinedLOD(baseLOD, tile.reliefErrorM, tile.distanceM ?? Infinity, currentLOD);
+  }
+
   #remove(tile: Tile) {
     tile.pending?.abort();
     if (tile.mesh) {
@@ -218,6 +237,10 @@ export class TerrainStream {
 
   #build(tile: Tile) {
     const m = this.manifest;
+    // Tiles usually finish loading after the coarse streaming tick that created them. Re-evaluate
+    // relief refinement here so the first QA frame already uses the data-dependent LOD instead of
+    // waiting for the camera to cross the 24 m streaming-update threshold.
+    tile.wantedLOD = this.#withReliefRefine(tile);
     const geometry = buildTerrainMesh(m, tile.coords, tile.data!, tile.wantedLOD);
     if (tile.mesh) {
       tile.mesh.geometry.dispose();

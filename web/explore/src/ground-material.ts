@@ -79,6 +79,18 @@ const RIVER_EDGE_WARP_M = 0.9;
 const SHORE_LAND_WET_DARKEN = 0.10;
 const SHORE_LAND_WET_REACH_MIN_M = 1.6;
 const SHORE_LAND_WET_REACH_MAX_M = 3.2;
+/**
+ * Intertidal wet-sand persistence below the waterline. The dark `sand_wet` layer is correct in the
+ * narrow meniscus/land rim, but without a submerged fade it covers every shallow bed texel and reads
+ * through the transparent water as a broad chocolate-brown/milky band. A gentle depth fade keeps the
+ * immediate waterline dark while letting the bed return to pale cove sand below ~0.55 m; the small
+ * floor acknowledges genuinely submerged sediment instead of creating a binary contour.
+ */
+export const SHORE_SUBMERGED_WET_FADE = Object.freeze({
+  fullUntilDepthM: 0.06,
+  floorAfterDepthM: 0.55,
+  floor: 0.18,
+});
 // Slope-aware far rock projection: |normal.y| above ~0.79 (< 38 deg) uses the top projection, below
 // ~0.56 (> 56 deg) the vertical X/Z walls, so fall-line texel stretch stays <= ~1.4x instead of 1/sin(slope).
 // Distance-gated: near cliffs keep the exact X/Z wall projection and never see a slot-switch mip seam.
@@ -239,6 +251,22 @@ export function evaluateShoreLandWetDarken(aboveWaterM: number, slopeTan: number
   const reachH = clampNumber(tan * reachM, 0.03, 0.5);
   const edgeAbove = aboveWaterM + evaluateShoreEdgeHeightWarp(edgeBreak, slopeTan);
   return (1 - smoothstepNumber(0, reachH, edgeAbove)) * smoothstepNumber(-0.12, 0, aboveWaterM) * clampNumber(waterGuard) * SHORE_LAND_WET_DARKEN;
+}
+
+/**
+ * Multiplier for dark wet-sediment coverage at signed terrain height relative to the water surface.
+ * Full at/above the meniscus, smoothly approaching SHORE_SUBMERGED_WET_FADE.floor once the bed is
+ * more than ~0.55 m submerged. Positive `aboveWaterM` always returns 1.
+ */
+export function evaluateShoreSubmergedWetness(aboveWaterM: number, tuning = SHORE_SUBMERGED_WET_FADE): number {
+  const depthM = Math.max(0, -aboveWaterM);
+  const submerged = smoothstepNumber(tuning.fullUntilDepthM, tuning.floorAfterDepthM, depthM);
+  return tuning.floor + (1 - tuning.floor) * (1 - submerged);
+}
+
+/** Complementary pale-sand share of the original wet-edge coverage; wet + sand always sums to 1. */
+export function evaluateShoreSubmergedSandShare(aboveWaterM: number, tuning = SHORE_SUBMERGED_WET_FADE): number {
+  return 1 - evaluateShoreSubmergedWetness(aboveWaterM, tuning);
 }
 
 export interface MeadowMosaic { dry: number; lush: number; moss: number; flower: number; soil: number }
@@ -582,7 +610,12 @@ export function waitForGroundTextures(timeoutMs = 8000): Promise<void> {
   return groundTexturesPromise;
 }
 
-export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContactMap) {
+export interface TerrainMaterialOptions {
+  /** Default true; false removes the submerged wet-sand fade node completely for QA A/B captures. */
+  shoreSubmergedFade?: boolean;
+}
+
+export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContactMap, options: TerrainMaterialOptions = {}) {
   const material = new MeshPhysicalNodeMaterial({ roughness: 0.94, envMapIntensity: 0.55 });
   const qaParams = typeof window === "undefined" ? null : new URLSearchParams(window.location.search);
   // Targeted P0 artefact isolation only: `?nofarscree` removes the shader-painted distant
@@ -953,14 +986,30 @@ export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContact
     const wetHeightJitter = smallNoise.sub(0.5).mul(0.032).add(macro18.sub(0.5).mul(0.022));
     // Cove beaches may only dry the rim inward, so gate_white_a's +0.147 m sand can never turn wet.
     const wetRimShift = mix(shoreEdgeDh, shoreEdgeDh.max(0), hasCove).mul(0.5);
-    const wetEdge = smoothstep(-0.02, 0.105, aboveWater.add(wetHeightJitter).add(wetRimShift)).oneMinus();
+    const submergedWetness = options.shoreSubmergedFade === false
+      ? float(1)
+      : smoothstep(
+        float(SHORE_SUBMERGED_WET_FADE.fullUntilDepthM),
+        float(SHORE_SUBMERGED_WET_FADE.floorAfterDepthM),
+        aboveWater.negate().max(0),
+      ).oneMinus().mul(float(1 - SHORE_SUBMERGED_WET_FADE.floor)).add(float(SHORE_SUBMERGED_WET_FADE.floor));
+    const wetEdgeUnfaded = smoothstep(-0.02, 0.105, aboveWater.add(wetHeightJitter).add(wetRimShift)).oneMinus();
+    const wetEdge = wetEdgeUnfaded.mul(submergedWetness);
+    // Do not simply remove the wet-sediment weight underwater: renormalisation would otherwise hand the
+    // shallow bed back to the generic meadow/soil weights. The faded portion becomes pale cove sand instead,
+    // while the small remaining wet floor keeps the sediment physically continuous.
+    const submergedSandEdge = options.shoreSubmergedFade === false
+      ? float(0)
+      : wetEdgeUnfaded.mul(submergedWetness.oneMinus());
     const lakeWaterGuard = smoothstep(-2.0, 8.0, field.b).oneMinus();
     const riverWaterGuard = smoothstep(0.4, 3.5, field.b).oneMinus();
     const waterGuard = mix(riverWaterGuard, lakeWaterGuard, isLakeShore);
     const shoreWetBreakup = smoothstep(0.26, 0.76, coveWidth.mul(1.15).add(macro18.mul(0.46)).add(earthField.mul(0.28)));
 
     const coveWetSand = wetEdge.mul(waterGuard).mul(isLakeShore).mul(hasCove).mul(inside);
-    const nonCoveDampEdge = wetEdge.mul(waterGuard).mul(shoreWetBreakup).mul(coveWetSand.oneMinus()).mul(inside);
+    const coveSubmergedSand = submergedSandEdge.mul(waterGuard).mul(isLakeShore).mul(hasCove).mul(inside);
+    const coveSediment = coveWetSand.add(coveSubmergedSand);
+    const nonCoveDampEdge = wetEdge.mul(waterGuard).mul(shoreWetBreakup).mul(coveSediment.oneMinus()).mul(inside);
 
     // Organic undulating beach height inside genuine sandy coves (full sunlit dry sand across G5 up to ~1.35 m)
     const beachHeightUndulation = mix(float(1.15), float(1.70), macro55.mul(0.60).add(macro18.mul(0.40)));
@@ -969,7 +1018,7 @@ export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContact
     const shoreAbove = smoothstep(maxBeachHeight.mul(0.10), maxBeachHeight.max(0.001), aboveWater.max(0).add(beachEdgeJitter).add(shoreEdgeDh)).oneMinus();
     const inlandCoveGuard = smoothstep(8.0, 22.0, field.b).oneMinus();
     const shore = shoreAbove.mul(isLakeShore).mul(flatBeachMask).mul(hasCove).mul(inlandCoveGuard).mul(inside);
-    const liveSand = shore.mul(coveWetSand.oneMinus());
+    const liveSand = shore.mul(coveSediment.oneMinus());
 
     // Dark matte-damp shore rim strictly at the immediate 0..0.105 m waterline (zero gloss patch in dry sand)
     const dampZone = wetEdge.mul(waterGuard).mul(coveWetSand.max(nonCoveDampEdge.mul(0.75))).mul(inside);
@@ -985,9 +1034,9 @@ export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContact
     const upperBeachFringe = smoothstep(0.48, 1.35, edgeAboveWater)
       .mul(smoothstep(0.36, 0.80, macro18.mul(0.55).add(smallNoise.mul(0.45))));
     const sandClean = liveSand.mul(upperBeachFringe.mul(0.80).oneMinus());
-    wSand = sandClean;
+    wSand = sandClean.add(coveSubmergedSand);
     wWet = coveWetSand;
-    const clearVeg = sandClean.max(coveWetSand).oneMinus();
+    const clearVeg = sandClean.max(coveSediment).oneMinus();
     wGrass = wGrass.mul(clearVeg);
     wDry = wDry.mul(clearVeg).add(shore.mul(0.44).mul(upperBeachFringe));
     wSoil = wSoil

@@ -12,6 +12,12 @@ export interface QAParams {
   hud: boolean;
   quality: Readonly<QualityLevel>;
   freeze: boolean;
+  /** Reflection-only long-swell scatter multiplier (`?reflscatter=0` disables it for A/B diagnosis). */
+  reflectionScatter: number;
+  /** High-relief backdrop one-step mesh refinement (`?reliefrefine=0` keeps the old uniform LOD3 backdrop). */
+  reliefRefine: boolean;
+  /** Submerged wet-sediment fade (`?shorewetfade=0` restores the old continuous underwater wet-sand layer). */
+  shoreWetFade: boolean;
 }
 
 export const DEFAULT_FOV = 57;
@@ -41,6 +47,8 @@ export function parseQAParams(params: URLSearchParams): QAParams {
     const shadows = (params.has("shadows") ? qaFlag(params.get("shadows")) : baseQuality.shadows) && cascades > 0;
     quality = Object.freeze({ ...baseQuality, shadowCascades: cascades, shadows });
   }
+  const reflectionScatter = params.has("reflscatter") ? Number(params.get("reflscatter")) : 1;
+  if (!Number.isFinite(reflectionScatter) || reflectionScatter < 0 || reflectionScatter > 3) throw new Error("reflscatter: Zahl 0–3 erwartet");
   return {
     cam,
     agl: qaFlag(params.get("agl")),
@@ -48,6 +56,9 @@ export function parseQAParams(params: URLSearchParams): QAParams {
     hud: params.get("hud") === null || qaFlag(params.get("hud")),
     quality,
     freeze: qaFlag(params.get("freeze")),
+    reflectionScatter,
+    reliefRefine: !params.has("reliefrefine") || qaFlag(params.get("reliefrefine")),
+    shoreWetFade: !params.has("shorewetfade") || qaFlag(params.get("shorewetfade")),
   };
 }
 

@@ -5,7 +5,7 @@ import {
   chooseLOD, decodeTile, parseManifest, sampleTile, selectTiles, worldTile,
   type TerrainManifest,
 } from "../src/heightfield.ts";
-import { buildTerrainMesh, lodStride, stitchedHeight } from "../src/terrain-mesh.ts";
+import { buildTerrainMesh, heightLODError, lodStride, reliefRefinedLOD, stitchedHeight, TERRAIN_RELIEF_REFINE } from "../src/terrain-mesh.ts";
 import { Navigation } from "../src/navigation.ts";
 
 const m: TerrainManifest = {
@@ -45,6 +45,22 @@ test("LOD hysteresis prevents churn near the boundary", () => {
   assert.equal(chooseLOD(700, 1), 1);
   assert.equal(chooseLOD(650, 1), 0);
   assert.equal(chooseLOD(2600), 3);
+});
+
+test("high-relief LOD3 error gates exactly one bounded backdrop refinement step", () => {
+  const n = m.samples;
+  const cliff = new Float32Array(n * n);
+  for (let z = 0; z < n; z++) for (let x = 0; x < n; x++) cliff[z * n + x] = x >= 128 ? 80 : 0;
+  const error3 = heightLODError(m, cliff, 3);
+  const error2 = heightLODError(m, cliff, 2);
+  assert.ok(error3 > TERRAIN_RELIEF_REFINE.minErrorM, `künstliche Steilstufe muss LOD3 verletzen: ${error3}`);
+  assert.ok(error2 < error3, `LOD2 reduziert selbst den extremen Sprungfehler: ${error2} vs ${error3}`);
+  assert.equal(reliefRefinedLOD(3, error3, 1200), 2);
+  assert.equal(reliefRefinedLOD(3, error3, TERRAIN_RELIEF_REFINE.maxDistanceM + 1), 3);
+  assert.equal(reliefRefinedLOD(3, error3, TERRAIN_RELIEF_REFINE.maxDistanceM + 1, 2), 2, "bereits verfeinerte Kacheln erhalten Hysterese");
+  assert.equal(reliefRefinedLOD(3, error3, TERRAIN_RELIEF_REFINE.maxDistanceM + TERRAIN_RELIEF_REFINE.hysteresisM + 1, 2), 3);
+  assert.equal(reliefRefinedLOD(3, TERRAIN_RELIEF_REFINE.minErrorM - 0.01, 1200), 3);
+  assert.equal(reliefRefinedLOD(1, error3, 1200), 1, "nahe/feine Kacheln werden niemals verschlechtert");
 });
 
 test("tiny terrain tiles bound the selection and spawn clearance", () => {
