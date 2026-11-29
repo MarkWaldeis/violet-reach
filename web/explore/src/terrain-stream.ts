@@ -35,6 +35,8 @@ export class TerrainStream {
   #last = { x: Infinity, z: Infinity };
   #slice?: Bounds;
   #pinned = new Map<string, HeightTile>();
+  /** QA-only one-shot flag: recompute the next wanted LODs without path-dependent hysteresis. */
+  #coldLOD = false;
 
   constructor(manifest: TerrainManifest, url: URL, material: Material) {
     this.manifest = manifest;
@@ -104,9 +106,17 @@ export class TerrainStream {
     return missing || !found ? undefined : max;
   }
 
+  /** Forget path-dependent LOD hysteresis; the next update chooses LODs as if the tiles were first seen. */
+  resetStreamingState() {
+    this.#coldLOD = true;
+    this.#last = { x: Infinity, z: Infinity };
+  }
+
   update(x: number, z: number, now: number) {
     if (Math.hypot(x - this.#last.x, z - this.#last.z) >= Math.min(24, this.manifest.tileSize / 2)) {
       this.#last = { x, z };
+      const coldLOD = this.#coldLOD;
+      this.#coldLOD = false;
       const wanted = new Map<string, Tile>();
       const candidates = selectTiles(this.manifest, x, z, this.#slice ? 8000 : undefined);
       for (const key of this.#pinned.keys()) {
@@ -123,9 +133,10 @@ export class TerrainStream {
           (coords.x + 1) * this.manifest.tileSize + this.manifest.originX > this.#slice.minX &&
           coords.z * this.manifest.tileSize + this.manifest.originZ < this.#slice.maxZ &&
           (coords.z + 1) * this.manifest.tileSize + this.manifest.originZ > this.#slice.minZ;
+        const chosenLOD = chooseLOD(distance, coldLOD ? undefined : tile.lod);
         tile.wantedLOD = this.#slice && !inSlice
-          ? this.#pinned.has(key) ? Math.max(1, chooseLOD(distance, tile.lod)) : 3
-          : chooseLOD(distance, tile.lod);
+          ? this.#pinned.has(key) ? Math.max(1, chosenLOD) : 3
+          : chosenLOD;
         wanted.set(key, tile);
       }
       for (const [key, tile] of this.#active) {

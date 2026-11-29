@@ -82,6 +82,33 @@ test("stream readiness includes unfinished LOD refinement and clears after all g
   terrain.dispose(); material.dispose();
 });
 
+test("resetStreamingState forgets terrain LOD hysteresis for order-independent captures", async (t) => {
+  const m = { version: 1 as const, tilesX: 8, tilesZ: 1, tileSize: 256, samples: 17, originX: 0, originZ: 0, minHeight: 0, maxHeight: 10 };
+  t.mock.method(globalThis, "fetch", async () => new Response(new ArrayBuffer(m.samples ** 2 * 2)));
+  const material = new MeshBasicMaterial(), terrain = new TerrainStream(m, new URL("https://terrain.test/manifest.json"), material);
+  const settle = async (x: number, start: number) => {
+    for (let i = 0; i < 32; i++) {
+      terrain.update(x, 10, start + i);
+      await setImmediate();
+    }
+    assert.equal(terrain.stats.pending, 0);
+  };
+  const tile4 = () => {
+    const mesh = terrain.group.children.find((child) => child.position.x === 1024) as Mesh | undefined;
+    assert.ok(mesh, "Kachel 4 ist aktiv");
+    return mesh.geometry.attributes.position.count;
+  };
+
+  await settle(10, 0);
+  const coarse = tile4();
+  await settle(350, 100);
+  assert.equal(tile4(), coarse, "674 m bleibt innerhalb der 90-m-Hysterese bei LOD1");
+  terrain.resetStreamingState();
+  await settle(350, 200);
+  assert.ok(tile4() > coarse, "kalte Neubewertung wählt bei 674 m wieder das feinere LOD0");
+  terrain.dispose(); material.dispose();
+});
+
 test("slice preload surfaces missing tiles", async (t) => {
   t.mock.method(globalThis, "fetch", async () => new Response(null, { status: 404 }));
   const material = new MeshBasicMaterial();

@@ -449,6 +449,26 @@ test("grass sector streaming follows rectangle distance with a small exit hyster
   sys.dispose();
 });
 
+test("grass resetStreamingState forgets geometry LOD hysteresis", () => {
+  const sys = new GrassSystem(uniformGrassSampler(), () => 10, {
+    sectorSize: 32, viewDistance: 40, density: 0.01, buildBudgetMs: 8, maxBuildPerFrame: 8,
+    geometryLodDistance: 10, geometryLodHysteresis: 2,
+  });
+  const eastMesh = () => {
+    const mesh = sys.group.children.find((m) => (m as { name?: string }).name === "grass_sector_1_0") as { geometry: { getAttribute(name: string): { count: number } } } | undefined;
+    assert.ok(mesh, "Ostsektor ist gestreamt");
+    return mesh.geometry.getAttribute("position").count;
+  };
+  pumpGrass(sys, 19, 16, undefined, 60);
+  const farVertices = eastMesh();
+  pumpGrass(sys, 22.5, 16, undefined, 60);
+  assert.equal(eastMesh(), farVertices, "9,5 m bleibt in der 8–12-m-Hysterese bei der Ferngeometrie");
+  sys.resetStreamingState();
+  pumpGrass(sys, 22.5, 16, undefined, 60);
+  assert.ok(eastMesh() > farVertices, "kalte Neubewertung stellt die gekrümmte Nahgeometrie wieder her");
+  sys.dispose();
+});
+
 test("grass sector build is frame-sliced and uploads a contiguous prefix in bounded chunks", () => {
   const options = { sectorSize: 32, viewDistance: 0, density: 1, buildBudgetMs: 0, distanceDensityStart: 1000, distanceDensityEnd: 1001 };
   const sys = new GrassSystem(uniformGrassSampler(), () => 10, options);

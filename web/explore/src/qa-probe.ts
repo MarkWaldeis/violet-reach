@@ -38,16 +38,36 @@ export interface VRStats {
   textureSizes: Record<string, { count: number; bytes: number }>;
   camera: CameraPose & { agl: number | null; fov: number; mode: string };
   terrain: TerrainStatus;
-  assets: { assets: number; total: number; lods: number[]; visibleChunks: number; chunks: number } | null;
+  assets: { assets: number; total: number; lods: number[]; visibleChunks: number; chunks: number; contentSignature?: number } | null;
   grass: Record<string, number> | null;
+  farveg: {
+    instances: number;
+    occludedInstances: number;
+    visibleInstances: number;
+    triangles: number;
+    drawCalls: number;
+    chunks: number;
+    visibleChunks: number;
+    variants: Record<string, { total: number; visible: number; triangles: number }>;
+    contentSignature?: number;
+    occlusion?: {
+      ready: boolean;
+      building: boolean;
+      revision: number;
+      centreDistance: number | null;
+      pendingBatches: number;
+    } | null;
+  } | null;
   reflection: { passes: number; triangles: number; drawCalls: number };
   frozen: boolean;
   load?: Record<string, number>;
 }
 export interface VRProbe {
   readonly ready: boolean;
+  /** True when setCamera supports resetStreaming for order-independent still captures. */
+  readonly canResetStreaming: boolean;
   stats(): VRStats;
-  setCamera(x: number, y: number, z: number, yaw: number, pitch: number, options?: { agl?: boolean }): CameraPose;
+  setCamera(x: number, y: number, z: number, yaw: number, pitch: number, options?: { agl?: boolean; resetStreaming?: boolean }): CameraPose;
   /** Resolves after the next rendered frame. */
   frame(): Promise<FrameRecord>;
   /** Callback run at the start of every animation frame (before update/render) with the rAF time and the previous frame. */

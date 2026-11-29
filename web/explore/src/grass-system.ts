@@ -295,6 +295,8 @@ export class GrassSystem {
   #streamX = 0;
   #streamZ = 0;
   #streamInitialized = false;
+  /** QA-only one-shot flag: rebuild streaming membership without the exit hysteresis tail. */
+  #coldStreaming = false;
   #scatterTarget: number;
   #scatterCapacity: number;
   #scatterOrder: Uint32Array;
@@ -366,6 +368,16 @@ export class GrassSystem {
     }
   }
 
+  /** Forget geometry-LOD hysteresis and drop the small streaming-exit tail on the next update. */
+  resetStreamingState() {
+    for (const sector of this.#sectors.values()) {
+      delete sector.farLod;
+      delete sector.aerialLod;
+    }
+    this.#coldStreaming = true;
+    this.#streamInitialized = false;
+  }
+
   update(px: number, pz: number, py?: number) {
     this.stats.updates++;
     const { sectorSize } = this.#opts;
@@ -415,6 +427,8 @@ export class GrassSystem {
   #refreshStreaming(px: number, pz: number) {
     const { sectorSize } = this.#opts;
     const viewDistance = this.#renderDistance();
+    const coldStreaming = this.#coldStreaming;
+    this.#coldStreaming = false;
     if (viewDistance <= 0) {
       const sx = Math.floor(px / sectorSize), sz = Math.floor(pz / sectorSize);
       const keepKey = `${sx},${sz}`;
@@ -430,7 +444,7 @@ export class GrassSystem {
     }
 
     const enterDistance = viewDistance + 2;
-    const exitDistance = viewDistance + Math.max(2, sectorSize * 0.125);
+    const exitDistance = coldStreaming ? enterDistance : viewDistance + Math.max(2, sectorSize * 0.125);
     for (const [k, sector] of this.#sectors) {
       if (this.#sectorSurfaceDistance(sector, px, pz) > exitDistance) {
         this.#releaseSector(sector);

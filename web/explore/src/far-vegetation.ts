@@ -200,6 +200,8 @@ export class TerrainHorizon {
   #readyCentre = new Vector3();
   #build: { data: Float32Array; bin: number; centre: Vector3 } | undefined;
   builtAt = -Infinity;
+  /** Incremented whenever a complete horizon replaces the previous active one. */
+  revision = 0;
 
   constructor(options: TerrainHorizonOptions) {
     const bins = options.bins ?? 360, nearStep = options.nearStep ?? 12, growth = options.growth ?? 0.03;
@@ -246,6 +248,7 @@ export class TerrainHorizon {
     this.#readyCentre.copy(centre);
     this.#build = undefined;
     this.builtAt = now;
+    this.revision++;
     return true;
   }
 
@@ -295,6 +298,8 @@ interface VariantBatch {
   signature?: number;
   /** last refresh time (ms); batches are refreshed round-robin, one per frame */
   updated: number;
+  /** complete terrain-horizon revision used by the last refresh (0 = no active horizon) */
+  horizonRevision: number;
   stats?: { visible: number; triangles: number; drawCalls: number; visibleChunks: number; occluded: number };
 }
 
@@ -324,6 +329,7 @@ export class FarVegetation {
   #horizon: TerrainHorizon | undefined;
   #heightAt: HeightSampler | undefined;
   #horizonSwapped = false;
+  #restartHorizon = false;
   stats = {
     instances: 0,
     occludedInstances: 0,
@@ -333,6 +339,15 @@ export class FarVegetation {
     chunks: 0,
     visibleChunks: 0,
     variants: {} as Record<string, { total: number; visible: number; triangles: number }>,
+    /** Aggregate of the per-batch visible-instance signatures; changes even when counts coincide. */
+    contentSignature: 0,
+    occlusion: null as null | {
+      ready: boolean;
+      building: boolean;
+      revision: number;
+      centreDistance: number | null;
+      pendingBatches: number;
+    },
   };
 
   private constructor(options: ResolvedFarvegOptions) {
@@ -346,11 +361,21 @@ export class FarVegetation {
     this.#horizon = heightAt && this.#options.occlusion ? new TerrainHorizon({ maxDistance: this.#options.maxDistance }) : undefined;
   }
 
+  /** Force all batch culling plus the terrain horizon to be rebuilt for the next camera position. */
+  resetStreamingState() {
+    for (const batch of this.#batches) batch.updated = -Infinity;
+    this.#restartHorizon = true;
+  }
+
   /** Resumable horizon rebuild: restarts after 6 m of camera movement or 2 s; ~0.5 ms per frame. */
   #stepHorizon(position: Vector3, now: number) {
     const horizon = this.#horizon, heightAt = this.#heightAt;
     if (!horizon || !heightAt) return;
-    if (!horizon.building && (!horizon.ready || horizon.centre.distanceTo(position) > 6 || now - horizon.builtAt > 2000)) {
+    if (this.#restartHorizon) {
+      horizon.start(position.x, position.y, position.z);
+      this.#restartHorizon = false;
+      this.#horizonSwapped = false;
+    } else if (!horizon.building && (!horizon.ready || horizon.centre.distanceTo(position) > 6 || now - horizon.builtAt > 2000)) {
       horizon.start(position.x, position.y, position.z);
     }
     // Time-sliced: at most ~0.5 ms of terrain sampling per frame, in 8-bin slices.
@@ -453,7 +478,7 @@ export class FarVegetation {
           if (!parts.length) throw new Error(`${variant}: keine renderbaren LOD-Materialgruppen`);
           const conservativeRadius = localSphere.center.length() + localSphere.radius;
           const chunks = spatialChunks(instances, (p) => conservativeRadius * p.scale, options.cellSize);
-          result.#batches.push({ id: understory ? `${variant}_understory` : variant, parts, instances, chunks, size, updated: -Infinity });
+          result.#batches.push({ id: understory ? `${variant}_understory` : variant, parts, instances, chunks, size, updated: -Infinity, horizonRevision: 0 });
         }
       }
     result.stats.instances = payload.instance_count;
@@ -474,20 +499,22 @@ export class FarVegetation {
       if (now - batch.updated < 100) continue;
       if (!pick || batch.updated < pick.updated) pick = batch;
     }
-    if (!pick) return;
-    pick.updated = now;
-    camera.updateMatrixWorld();
-    const horizon = this.#horizon?.ready ? this.#horizon : undefined;
-    // Stale-centre margin: the active horizon may lag the camera by up to ~6 m plus the in-flight rebuild.
-    const occlusionMargin = horizon ? 0.004 + horizon.centre.distanceTo(camera.position) / 400 : 0;
-    this.#projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-    this.#frustum.setFromProjectionMatrix(this.#projection, camera.coordinateSystem);
-    const planes = this.#frustum.planes.map((p) => ({ ...p.normal, constant: p.constant }));
-    this.#updateBatch(pick, camera.position, planes, horizon, occlusionMargin);
+    if (pick) {
+      pick.updated = now;
+      camera.updateMatrixWorld();
+      const horizon = this.#horizon?.ready ? this.#horizon : undefined;
+      // Stale-centre margin: the active horizon may lag the camera by up to ~6 m plus the in-flight rebuild.
+      const occlusionMargin = horizon ? 0.004 + horizon.centre.distanceTo(camera.position) / 400 : 0;
+      this.#projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      this.#frustum.setFromProjectionMatrix(this.#projection, camera.coordinateSystem);
+      const planes = this.#frustum.planes.map((p) => ({ ...p.normal, constant: p.constant }));
+      this.#updateBatch(pick, camera.position, planes, horizon, occlusionMargin);
+    }
 
-    let visibleInstances = 0, triangles = 0, drawCalls = 0, visibleChunks = 0, occludedInstances = 0;
+    let visibleInstances = 0, triangles = 0, drawCalls = 0, visibleChunks = 0, occludedInstances = 0, contentSignature = 0;
     const variants: Record<string, { total: number; visible: number; triangles: number }> = {};
     for (const batch of this.#batches) {
+      contentSignature = Math.imul(contentSignature ^ ((batch.signature ?? 0) + 0x9e3779b9), 16777619);
       const b = batch.stats;
       if (!b) continue;
       visibleInstances += b.visible;
@@ -497,10 +524,20 @@ export class FarVegetation {
       occludedInstances += b.occluded;
       variants[batch.id] = { total: batch.instances.length, visible: b.visible, triangles: b.triangles };
     }
-    this.stats = { ...this.stats, visibleInstances, triangles, drawCalls, visibleChunks, variants, occludedInstances };
+    const activeHorizon = this.#horizon;
+    const activeRevision = activeHorizon?.ready ? activeHorizon.revision : 0;
+    const occlusion = activeHorizon ? {
+      ready: activeHorizon.ready,
+      building: activeHorizon.building,
+      revision: activeRevision,
+      centreDistance: activeHorizon.ready ? activeHorizon.centre.distanceTo(camera.position) : null,
+      pendingBatches: activeHorizon.ready ? this.#batches.filter((batch) => batch.horizonRevision !== activeRevision).length : this.#batches.length,
+    } : null;
+    this.stats = { ...this.stats, visibleInstances, triangles, drawCalls, visibleChunks, variants, occludedInstances, contentSignature, occlusion };
   }
 
   #updateBatch(batch: VariantBatch, position: Vector3, planes: Array<{ x: number; y: number; z: number; constant: number }>, horizon: TerrainHorizon | undefined, occlusionMargin: number) {
+    batch.horizonRevision = horizon?.revision ?? 0;
     const options = this.#options;
     const written = batch.parts.map(() => 0);
     let batchVisible = 0, batchTriangles = 0, drawCalls = 0, visibleChunks = 0, occluded = 0;

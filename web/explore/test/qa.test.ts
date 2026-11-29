@@ -8,7 +8,7 @@ import { DEFAULT_QUALITY, QUALITY, QUALITY_NAMES, qualityLevel } from "../src/qu
 import { estimateTextureBytes, FrameHistory, FrameStability, STABLE_FRAMES, trackTextures } from "../src/qa-probe.ts";
 import { assetRenderOptions } from "../src/instance-lod.ts";
 // @ts-expect-error plain ESM tooling module without types
-import { camParam, interpolateKeys, validateBackend } from "../../../tools/qa/lib.mjs";
+import { camParam, canonicalQueryKey, interpolateKeys, parseExtraQuery, validateBackend } from "../../../tools/qa/lib.mjs";
 
 const params = (query: string) => parseQAParams(new URLSearchParams(query));
 
@@ -145,6 +145,19 @@ test("QA tooling: key interpolation, cam parameter and backend validation", () =
   assert.equal(validateBackend({ ...amd, adapter: { vendor: "intel", architecture: "gen-12lp", device: "", description: "" } }, false).valid, false);
   assert.equal(validateBackend({ backend: "WebGL2", adapter: null }, false).valid, false);
   assert.equal(validateBackend({ backend: "WebGL2", adapter: null }, true).valid, true);
+});
+
+test("QA tooling: repeated extras survive and capture reuse keys only ignore the pose", () => {
+  assert.deepEqual(parseExtraQuery("noreflection=1&qaPlacement=tree_a,1,2,0,1&qaPlacement=fern_a,3,4,0,1"), {
+    noreflection: "1",
+    qaPlacement: ["tree_a,1,2,0,1", "fern_a,3,4,0,1"],
+  });
+  const base = { hud: 0, freeze: 1, cam: "1,2,3,4,5", agl: 1, fov: 57, quality: "high", qaPlacement: ["a", "b"] };
+  assert.equal(canonicalQueryKey(base, ["cam"]), canonicalQueryKey({ ...base, cam: "9,9,9,0,0" }, ["cam"]));
+  assert.equal(canonicalQueryKey({ quality: "high", fov: 57 }), canonicalQueryKey({ fov: 57, quality: "high" }));
+  assert.notEqual(canonicalQueryKey(base, ["cam"]), canonicalQueryKey({ ...base, fov: 60 }, ["cam"]));
+  assert.notEqual(canonicalQueryKey(base, ["cam"]), canonicalQueryKey({ ...base, qaPlacement: ["b", "a"] }, ["cam"]));
+  assert.equal(canonicalQueryKey({ a: undefined, b: false, c: 1 }), canonicalQueryKey({ c: 1 }));
 });
 
 test("bookmarks: 13 fixed views inside the slice, existing references, sequences and routes", () => {

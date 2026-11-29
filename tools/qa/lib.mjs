@@ -33,6 +33,39 @@ export function parseArgs(argv, spec) {
   return out;
 }
 
+/**
+ * Parses a query string without losing repeated keys. Single values stay strings;
+ * repeated values become arrays in their original order (appURL serialises those back
+ * to repeated parameters, e.g. repeated qaPlacement entries).
+ */
+export function parseExtraQuery(value = "") {
+  const out = {};
+  for (const [key, item] of new URLSearchParams(value)) {
+    if (out[key] === undefined) out[key] = item;
+    else if (Array.isArray(out[key])) out[key].push(item);
+    else out[key] = [out[key], item];
+  }
+  return out;
+}
+
+/**
+ * Stable key for the part of a QA URL that cannot be changed safely in a running app.
+ * Keys are order-insensitive; repeated values keep their order. Values omitted by
+ * appURL (undefined/false) are omitted here as well. `cam` is normally excluded
+ * because __vr.setCamera can change the pose without reloading the world.
+ */
+export function canonicalQueryKey(query, omit = []) {
+  const skipped = new Set(omit);
+  const entries = [];
+  for (const key of Object.keys(query).sort()) {
+    if (skipped.has(key)) continue;
+    const raw = query[key];
+    const values = (Array.isArray(raw) ? raw : [raw]).filter((value) => value !== undefined && value !== false).map(String);
+    if (values.length) entries.push([key, values]);
+  }
+  return JSON.stringify(entries);
+}
+
 export function timestamp(date = new Date()) {
   const p = (n) => String(n).padStart(2, "0");
   return `${date.getFullYear()}${p(date.getMonth() + 1)}${p(date.getDate())}-${p(date.getHours())}${p(date.getMinutes())}${p(date.getSeconds())}`;
@@ -116,15 +149,22 @@ export async function openApp(context, query, { ready = true, timeout = 180_000,
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   page.on("console", (m) => { if (m.type() === "error" && !m.location()?.url?.endsWith("/favicon.ico")) errors.push(m.text()); });
-  await page.goto(appURL(query), { waitUntil: "load" });
   try {
-    await page.waitForFunction(() => !!window.__vr, null, { timeout, polling: 250 });
-  } catch {
-    const status = await page.locator("#status").textContent().catch(() => "");
-    throw new Error(`${label} __vr erscheint nicht (Status: "${status}"; Fehler: ${errors.join(" | ") || "keine"})`);
+    await page.goto(appURL(query), { waitUntil: "load" });
+    try {
+      await page.waitForFunction(() => !!window.__vr, null, { timeout, polling: 250 });
+    } catch {
+      const status = await page.locator("#status").textContent().catch(() => "");
+      throw new Error(`${label} __vr erscheint nicht (Status: "${status}"; Fehler: ${errors.join(" | ") || "keine"})`);
+    }
+    if (ready) await waitReady(page, timeout, label);
+    return { page, errors };
+  } catch (error) {
+    // A failed open must not leave a hidden GPU-rendering tab behind; callers cannot close
+    // the page because openApp never returns it in this path.
+    await page.close().catch(() => {});
+    throw error;
   }
-  if (ready) await waitReady(page, timeout, label);
-  return { page, errors };
 }
 
 export async function waitReady(page, timeout = 180_000, label = "") {

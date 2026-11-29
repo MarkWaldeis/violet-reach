@@ -36,7 +36,7 @@ try {
   const check = validateBackend(await page.evaluate(() => window.__vr.stats()), false);
   console.log(check.valid ? check.label : `UNGÜLTIG: ${check.reason}`);
   for (const { id, v, agl } of parsed) {
-    await page.evaluate(([v, agl]) => window.__vr.setCamera(v[0], v[1], v[2], v[3], v[4], { agl }), [v, agl]);
+    await page.evaluate(([v, agl]) => window.__vr.setCamera(v[0], v[1], v[2], v[3], v[4], { agl, resetStreaming: true }), [v, agl]);
     await waitReady(page, 120_000, id);
     const s = await page.evaluate(() => window.__vr.stats());
     await writeFile(join(dir, `${id}.stats.json`), JSON.stringify(s, null, 2));

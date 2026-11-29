@@ -316,6 +316,7 @@ async function main() {
   };
   const probe: VRProbe = {
     get ready() { return probeReady; },
+    canResetStreaming: true,
     stats() {
       const p = camera.position, info = renderer.info, records = history.records;
       const ground = groundAt(p.x, p.z);
@@ -333,6 +334,13 @@ async function main() {
     },
     setCamera(x, y, z, yaw, pitch, options = {}) {
       if (![x, y, z, yaw, pitch].every(Number.isFinite)) throw new Error("setCamera: endliche Zahlen erwartet");
+      if (options.resetStreaming) {
+        nav.keys.clear();
+        terrain.resetStreamingState();
+        assets?.resetStreamingState();
+        grass?.resetStreamingState();
+        farveg?.resetStreamingState();
+      }
       pose = { x, y, z, yaw, pitch, agl: !!options.agl };
       ready = applyPose();
       stability.reset();
@@ -388,10 +396,18 @@ async function main() {
     const renderDone = performance.now();
     frames++;
     frameId++;
-    const p = camera.position, t = terrainStatus(), a = assets?.stats;
-    const grassPending = grass?.stats.suspended ? 0 : grass?.stats.pendingVisible ?? 0;
-    const signature = [ready, t.complete, t.lods, t.pending, a?.lods, a?.visibleChunks, grassPending, farveg?.stats.visibleInstances, p.x, p.y, p.z, nav.yaw, nav.pitch].join("|");
-    probeReady = ready && t.complete && grassPending === 0 && stability.observe(signature) >= STABLE_FRAMES;
+    const p = camera.position, t = terrainStatus(), a = assets?.stats, g = grass?.stats, f = farveg?.stats;
+    const grassPending = g?.suspended ? 0 : g?.pendingVisible ?? 0;
+    const occlusion = f?.occlusion;
+    const farvegSettled = !occlusion || (!occlusion.building && occlusion.ready && occlusion.pendingBatches === 0 && (occlusion.centreDistance ?? 0) <= 6.5);
+    const signature = [
+      ready, t.complete, t.lods, t.pending,
+      a?.lods, a?.visibleChunks, a?.contentSignature,
+      grassPending, g?.cells, g?.visibleInstances, g?.triangles, g?.building,
+      f?.visibleInstances, f?.contentSignature, occlusion?.revision, occlusion?.pendingBatches, occlusion?.building,
+      p.x, p.y, p.z, nav.yaw, nav.pitch, camera.fov,
+    ].join("|");
+    probeReady = ready && t.complete && grassPending === 0 && farvegSettled && stability.observe(signature) >= STABLE_FRAMES;
     const record = {
       now, frameMs, cpuMs: performance.now() - cpuStart, triangles: renderer.info.render.triangles, drawCalls: renderer.info.render.drawCalls,
       terrainMs: grassStart - terrainStart, grassMs: grassDone - grassStart, farvegMs, assetsMs: renderStart - assetsStart, renderMs: renderDone - renderStart,

@@ -141,7 +141,7 @@ export class InstanceAssets {
   #projection = new Matrix4();
   #matrix = new Matrix4();
   #updated = -Infinity;
-  stats = { assets: 0, total: 0, lods: [] as number[], visibleChunks: 0, chunks: 0, byAsset: {} as Record<string, { lods: number[]; reflections: number; shadows: number }> };
+  stats = { assets: 0, total: 0, lods: [] as number[], visibleChunks: 0, chunks: 0, byAsset: {} as Record<string, { lods: number[]; reflections: number; shadows: number }>, contentSignature: 0 };
 
   static async load(
     placements: InstancePlacement[],
@@ -290,6 +290,14 @@ export class InstanceAssets {
     return result;
   }
 
+  /** Forget per-instance LOD hysteresis and force one cold LOD classification on the next update. */
+  resetStreamingState() {
+    for (const batch of this.#batches) {
+      for (const chunk of batch.chunks) for (const instance of chunk.items) instance.lod = -1;
+    }
+    this.#updated = -Infinity;
+  }
+
   update(camera: PerspectiveCamera, viewportHeight: number, now: number, heightAboveGround = 0, mirror?: HorizontalMirrorView) {
     if (now - this.#updated < (heightAboveGround < 40 ? 33 : 100)) return;
     this.#updated = now;
@@ -299,7 +307,8 @@ export class InstanceAssets {
     const planes = this.#frustum.planes.map((p) => ({ ...p.normal, constant: p.constant }));
     const counts: number[] = [];
     const byAsset: Record<string, { lods: number[]; reflections: number; shadows: number }> = {};
-    let visibleChunks = 0, chunks = 0;
+    let visibleChunks = 0, chunks = 0, contentSignature = 0;
+    const mixSignature = (a: number, b: number) => Math.imul(a ^ (b + 0x9E3779B9), 16777619);
     for (const batch of this.#batches) {
       const distances = aerialLODDistances(lodDistances(batch.size * batch.lodScale, batch.parts.length, viewportHeight, camera.fov, batch.maxDistance, batch.lodRatio), heightAboveGround, batch.aerialLODScale);
       const written = batch.parts.map(() => 0);
@@ -370,6 +379,9 @@ export class InstanceAssets {
       batch.partSignatures = partSignatures;
       batch.reflectionSignature = reflectionSignature;
       batch.shadowSignature = shadowSignature;
+      for (const signature of [...partSignatures, reflectionSignature, shadowSignature]) {
+        contentSignature = mixSignature(contentSignature, signature);
+      }
       batch.parts.forEach((parts, lod) => {
         counts[lod] = (counts[lod] ?? 0) + written[lod];
         for (const part of parts) {
@@ -414,6 +426,6 @@ export class InstanceAssets {
       });
       byAsset[batch.id] = { lods: batchCounts, reflections: reflectionWritten, shadows: shadowWritten };
     }
-    this.stats = { ...this.stats, lods: counts, visibleChunks, chunks, byAsset };
+    this.stats = { ...this.stats, lods: counts, visibleChunks, chunks, byAsset, contentSignature };
   }
 }

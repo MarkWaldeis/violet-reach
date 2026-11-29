@@ -101,6 +101,11 @@ test("terrain horizon occludes only crowns certainly behind a ridge and never wi
   for (let i = 0; i < 1000 && !done; i++) done = horizon.step(ridge, 16, 5);
   assert.ok(done && horizon.ready && !horizon.building);
   assert.equal(horizon.builtAt, 5);
+  assert.equal(horizon.revision, 1, "completed horizons are versioned for capture readiness");
+  horizon.start(10, 2, 0);
+  assert.equal(horizon.building, true);
+  while (!horizon.step(ridge, 64, 6)) { /* march */ }
+  assert.equal(horizon.revision, 2);
   // Behind the ridge, low crown: tangent (12-2)/2000 far below ridge tangent 58/1000.
   assert.equal(horizon.occluded(2000, 12, 0), true);
   // Tall enough to clear the ridge line: (200-2)/2000 = 0.099 > 0.058.

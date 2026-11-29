@@ -209,13 +209,28 @@ node tools/qa/bench.mjs [--run <name>] [--quality high] [--webgl] [--only ground
 node tools/qa/shot.mjs --run <name> G9=x,agl,z,yaw,pitch ...
 ```
 
-`capture.mjs` öffnet je Lesezeichen eine frische Seite mit
+`capture.mjs` öffnet die erste Stillseite mit
 `?hud=0&freeze=1&cam=…&agl=1&fov=…&quality=…`, wartet auf `__vr.ready`
 (Zeitlimit mit Zustandsmeldung) und schreibt `<id>.png`, `<id>_compare.jpg`
 (links Referenz, rechts Spiel, je 960 × 540), `metrics.json` (aus
 `tools/qa/compare.py`: Helligkeit, Kontrast p5–p95, Sättigung, Farbton von
 Grünflächen und Himmel für Referenz und Spiel) und `index.json` (Dateien, URLs,
-Soll- und Ist-Posen, Zähler). Mit `--seq` werden die Bildfolgen Bild für Bild
+Soll- und Ist-Posen, Zähler). Seit der Reuse-Version bleibt diese Seite
+standardmäßig für weitere Still-Lesezeichen offen: `capture.mjs` setzt die Kamera
+per `__vr.setCamera(..., { resetStreaming: true })` neu, verwirft dabei die
+pfadabhängigen Terrain-/Instanz-/Gras-LOD-Hysteresen und startet den
+Farveg-Horizont neu. `__vr.ready` wird erst wieder wahr, wenn Terrain und Gras
+vollständig sind, die LOD/Culling-Inhaltssignaturen stabil sind und alle
+Farveg-Batches auf den aktuellen Horizont aktualisiert wurden. Pose, FOV,
+Terrain-, Gras- und Horizontzustand werden vor jedem Bild zusätzlich geprüft;
+schlägt ein Reset fehl, wird diese Seite verworfen und das Lesezeichen frisch
+geladen. Alle Nicht-Kamera-Query-Werte (`fov`, `quality`, `--extra` usw.) bilden
+einen kanonischen Schlüssel — bei einem Unterschied wird ebenfalls frisch
+geladen. `--no-reuse` stellt das alte Verhalten mit einer frischen Seite je
+Lesezeichen wieder her; `--reuse` ist die explizite Schreibweise des Defaults.
+`index.json` protokolliert unter `reuse` Anzahl der Seiten, erfolgreiche
+Wiederverwendungen und Fallbacks sowie je Bild das Feld `reused`. Mit `--seq`
+werden die Bildfolgen weiterhin bewusst in jeweils frischen Seiten Bild für Bild
 gesetzt; je Schritt rendert die Seite 4 Bilder wie ein 60-Hz-Monitor, damit
 Nachladen und LOD-Wechsel wie im Spiel sichtbar werden.
 

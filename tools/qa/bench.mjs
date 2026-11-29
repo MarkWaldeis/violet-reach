@@ -6,7 +6,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  EXPLORE, bookmarks, camParam, ensureServer, interpolateKeys, launchChrome, openApp, parseArgs, readJSON, runDir,
+  EXPLORE, bookmarks, camParam, ensureServer, interpolateKeys, launchChrome, openApp, parseArgs, parseExtraQuery, readJSON, runDir,
   timestamp, validateBackend,
 } from "./lib.mjs";
 
@@ -19,7 +19,7 @@ const routes = doc.routes.filter((r) => !args.only || args.only.split(",").inclu
 const budgetFile = readJSON(join(EXPLORE, "perf-budget.json"));
 const budget = budgetFile.levels[quality];
 const dir = runDir(run);
-const extraQuery = args.extra ? Object.fromEntries(new URLSearchParams(args.extra)) : {};
+const extraQuery = parseExtraQuery(args.extra ?? "");
 
 const sum = (a) => a.reduce((x, y) => x + y, 0);
 const mean = (a) => a.length ? sum(a) / a.length : 0;
