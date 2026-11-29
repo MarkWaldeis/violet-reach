@@ -85,7 +85,7 @@
       ],
       "metres_per_pixel": 4.0,
       "color_space": "linear",
-      "bytes": 7023580,
+      "bytes": 7111276,
       "channels": {
         "R": "grass_density (0..1) — zero in water, on gravel paths, on steep rock >=32 deg, and on dry beach sand",
         "G": "grass_height_scale (0..1)",

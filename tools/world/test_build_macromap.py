@@ -31,6 +31,21 @@ def main():
         expected = np.clip(np.round(arr * 255.0), 0, 255).astype(np.uint8)
         expect("exact channel-packed RGBA survives zero alpha byte-identically", np.array_equal(roundtrip, expected))
 
+    axis = np.linspace(-600.0, 600.0, 301, dtype=np.float32)
+    gx, gz = np.meshgrid(axis, axis)
+    patches = 0.5 + 0.5 * (0.6 * macro.value_noise(gx, gz, 52.0, 104) + 0.4 * macro.value_noise(gx, gz, 18.0, 105))
+    tussock = 0.5 + 0.5 * (0.46 * macro.value_noise(gx, gz, 15.0, 108) + 0.54 * macro.value_noise(gx, gz, 38.0, 109))
+    moisture = np.clip(0.5 + 0.2 * macro.value_noise(gx, gz, 240.0, 101), 0.0, 1.0)
+    soil = np.zeros_like(gx)
+    mask = np.ones_like(gx)
+    mask[:, :40] = 0.0
+    density = macro.grass_patch_density(mask, moisture, patches, tussock, soil)
+    smooth = np.clip(0.82 + 0.18 * moisture + 0.12 * (patches - 0.5), 0.0, 1.0)
+    expect("grass patch density stays in 0..1", float(density.min()) >= 0.0 and float(density.max()) <= 1.0)
+    expect("grass patch density keeps hard zero masks", float(np.abs(density[:, :40]).max()) == 0.0)
+    expect("grass patch density mean stays close to smooth cover", abs(float(density[:, 40:].mean()) / float(smooth[:, 40:].mean()) - 1.0) < 0.03)
+    expect("grass patch density has more local variance", float(density[:, 40:].std()) > 1.3 * float(smooth[:, 40:].std()))
+
     public = Path(__file__).resolve().parents[2] / "web" / "explore" / "public" / "ground"
     wa = public / "macro_weights_a.webp"
     wb = public / "macro_weights_b.webp"
