@@ -238,7 +238,7 @@ class FarvegGeneratorTests(unittest.TestCase):
             d[i] = np.inf
             nearest.append(float(d.min()))
             min_distance = min(min_distance, nearest[-1])
-        self.assertGreaterEqual(min_distance, params.core_spacing_min_m - 0.02)
+        self.assertGreaterEqual(min_distance, params.core_spacing_min_m * params.grove_spacing_tight - 0.02)
 
         # Jitter plus greedy thinning must not collapse back to exact cell-grid
         # coordinates or a single repeated nearest-neighbour distance.
@@ -248,6 +248,49 @@ class FarvegGeneratorTests(unittest.TestCase):
         self.assertGreater(len(x_mods), 20)
         self.assertGreater(len(z_mods), 20)
         self.assertGreater(max(nearest) - min(nearest), 1.0)
+
+    def test_grove_field_clusters_without_losing_exclusions(self):
+        # Larger synthetic world so the 85-210 m grove noise forms several groves.
+        spacing, n = 8.0, 151
+        heights = np.full((n, n), 20.0, dtype=np.float32)
+        far = np.full((n, n), 10000.0, dtype=np.float32)
+        env = farveg.FarvegEnvironment(
+            heightfield=farveg.Grid2D(heights, -600.0, -600.0, spacing),
+            water_dist=farveg.Grid2D(far, -600.0, -600.0, spacing),
+            water_level=farveg.Grid2D(far * 0.0 - 1000.0, -600.0, -600.0, spacing),
+            slice_bounds={"minX": -60.0, "minZ": -60.0, "maxX": 60.0, "maxZ": 60.0},
+            paths=[{"width": 4.0, "polyline": [[-600.0, 300.0], [600.0, 300.0]]}],
+        )
+
+        def clark_evans(result):
+            pts = np.array([[i["x"], i["z"]] for i in result.instances], dtype=np.float64)
+            d = np.hypot(pts[:, None, 0] - pts[None, :, 0], pts[:, None, 1] - pts[None, :, 1])
+            np.fill_diagonal(d, np.inf)
+            return float(d.min(axis=1).mean() / (0.5 / math.sqrt(len(pts) / (1200.0 * 1200.0)))), pts
+
+        kw = dict(target_instances=5000, max_instances=5000, candidate_cell_size_m=10.0)
+        even = farveg.generate_instances(env, make_params(grove_strength=0.0, **kw), constant_density(0.6))
+        grove = farveg.generate_instances(env, make_params(grove_bias=farveg.FarvegParams.grove_bias, **kw), constant_density(0.6))
+        ce_even, _ = clark_evans(even)
+        ce_grove, pts = clark_evans(grove)
+        self.assertGreater(ce_even, 1.0)  # min-distance thinning alone is regular
+        self.assertLess(ce_grove, 0.9 * ce_even)
+        self.assertFalse(np.any((np.abs(pts[:, 0]) <= 60.0) & (np.abs(pts[:, 1]) <= 60.0)))
+        self.assertTrue(np.all(np.abs(pts[:, 1] - 300.0) >= 5.0 - 1e-3))
+
+    def test_grove_field_prefers_hollows_and_water(self):
+        x = np.zeros(2)
+        z = np.zeros(2)
+        bowl = farveg.Grid2D(((AXIS[None, :] ** 2 + AXIS[:, None] ** 2) * 0.0005).astype(np.float32), ORIGIN, ORIGIN, GRID_SPACING)
+        dome = farveg.Grid2D((-(AXIS[None, :] ** 2 + AXIS[:, None] ** 2) * 0.0005).astype(np.float32), ORIGIN, ORIGIN, GRID_SPACING)
+        dist = np.array([5.0, 500.0], dtype=np.float32)
+        forest = np.zeros(2, dtype=np.float32)
+        hollow = farveg.grove_field(bowl, x, z, np.zeros(2), dist, forest, -0.2)
+        ridge = farveg.grove_field(dome, x, z, np.zeros(2), dist, forest, -0.2)
+        self.assertTrue(np.all(hollow >= ridge))
+        self.assertGreater(float(hollow[0] - ridge[0]), 0.1)
+        self.assertGreater(float(hollow[0]), float(hollow[1]))
+        np.testing.assert_array_equal(hollow, farveg.grove_field(bowl, x, z, np.zeros(2), dist, forest, -0.2))
 
     def test_path_and_monument_exclusions(self):
         paths = [{"width": 4.0, "polyline": [[-120.0, 0.0], [120.0, 0.0]]}]

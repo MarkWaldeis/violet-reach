@@ -119,6 +119,16 @@ def forest_macro_density(
     return forest.astype(np.float32)
 
 
+def grass_patch_density(
+    mask: np.ndarray, moisture: np.ndarray, patches: np.ndarray, tussock: np.ndarray, soil: np.ndarray
+) -> np.ndarray:
+    """Patchy meadow density: 52/18 m patches plus 15/38 m tussock grain give open gaps and
+    thick tufts instead of a uniform carpet, while ``mask`` keeps hard zeros exact."""
+    return (
+        mask * np.clip(0.83 + 0.18 * moisture + 0.50 * (patches - 0.5) + 0.22 * (tussock - 0.5) - 0.25 * soil, 0.0, 1.0)
+    ).astype(np.float32)
+
+
 def box_blur_2d(arr: np.ndarray, radius: int, passes: int = 2) -> np.ndarray:
     """Fast separable mirror-padded box blur in pure NumPy."""
     if radius <= 0:
@@ -975,16 +985,16 @@ def main(argv: list[str] | None = None) -> None:
     not_steep_rock = 1.0 - smoothstep(23.5, 31.5, slope_deg_4k)
     not_beach_sand = 1.0 - smoothstep(0.25, 0.70, dry_beach_4k + wet_shore_4k)
 
-    grass_density_4k = (
-        not_water
-        * not_path
-        * not_steep_rock
-        * not_beach_sand
+    grass_mask_4k = not_water * not_path * not_steep_rock * not_beach_sand
+    grass_cover_4k = (
+        grass_mask_4k
         * np.clip(0.82 + 0.18 * moisture_4k + 0.12 * (noise_patches_4k - 0.5) - 0.25 * soil_raw_4k, 0.0, 1.0)
     ).astype(np.float32)
+    # Blade height keeps following the smooth cover; only the density channel becomes patchy.
+    grass_density_4k = grass_patch_density(grass_mask_4k, moisture_4k, noise_patches_4k, meadow_fine_4k, soil_raw_4k)
 
     grass_height_4k = (
-        grass_density_4k
+        grass_cover_4k
         * np.clip(
             0.52 + 0.34 * moisture_4k + 0.18 * hollow_4k - 0.20 * ridge_4k + 0.15 * (noise_macro_4k - 0.5),
             0.18,

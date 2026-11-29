@@ -121,6 +121,10 @@ class FarvegParams:
     edge_spacing_min_m: float = 40.0
     edge_spacing_max_m: float = 65.0
     savanna_spacing_m: float = 120.0
+    grove_strength: float = 1.0
+    grove_spacing_tight: float = 0.6
+    grove_spacing_open: float = 1.4
+    grove_bias: float = -0.259
 
 
 @dataclass
@@ -250,6 +254,43 @@ def savanna_open_density(
     shaped = np.power(clump, 1.7)
     density = float(floor) * (0.15 + float(clump_multiplier) * shaped)
     return np.clip(density, 0.0, 1.0).astype(np.float32), clump.astype(np.float32)
+
+
+def terrain_relief(heightfield: Grid2D, x: np.ndarray, z: np.ndarray, centre: np.ndarray, radius_m: float) -> np.ndarray:
+    """Mean ring height minus centre height: positive in hollows, negative on ridges."""
+    ring = np.zeros_like(centre, dtype=np.float64)
+    for k in range(8):
+        a = k * math.pi / 4.0
+        ring += sample_grid_bilinear(heightfield, x + radius_m * math.cos(a), z + radius_m * math.sin(a))
+    return (ring / 8.0 - centre).astype(np.float32)
+
+
+def grove_field(
+    heightfield: Grid2D,
+    x: np.ndarray,
+    z: np.ndarray,
+    terrain_y: np.ndarray,
+    water_dist: np.ndarray,
+    forest_density: np.ndarray,
+    bias: float = 0.0,
+) -> np.ndarray:
+    """Organic grove/clearing occupancy in [0, 1].
+
+    Multi-octave noise forms groves and clearings; concave hollows, water margins, forest
+    cores and the band just inside forest edges favour groves while convex ridges open up.
+    """
+    noise = (
+        0.50 * macro.value_noise(x, -z, 210.0, 81)
+        + 0.32 * macro.value_noise(x, -z, 85.0, 82)
+        + 0.18 * macro.value_noise(x, -z, 34.0, 83)
+    )
+    relief = 0.6 * np.clip(terrain_relief(heightfield, x, z, terrain_y, 45.0) / 4.0, -1.0, 1.0)
+    relief += 0.4 * np.clip(terrain_relief(heightfield, x, z, terrain_y, 140.0) / 12.0, -1.0, 1.0)
+    near_water = 1.0 - macro.smoothstep(6.0, 90.0, water_dist)
+    edge_band = macro.smoothstep(0.08, 0.3, forest_density) * (1.0 - macro.smoothstep(0.35, 0.75, forest_density))
+    core = macro.smoothstep(0.6, 0.95, forest_density)
+    raw = 0.5 + float(bias) + 0.62 * noise + 0.30 * relief + 0.18 * near_water * (0.6 + 0.4 * noise) + 0.22 * edge_band + 0.16 * core
+    return macro.smoothstep(0.22, 0.78, raw).astype(np.float32)
 
 
 def path_edge_distance_points(x: np.ndarray, z: np.ndarray, paths: list[dict]) -> np.ndarray:
@@ -527,6 +568,15 @@ def generate_instances(
         x, z, env.slice_bounds, params.slice_transition_m, params.slice_noise_m
     )
     density = np.clip(density, 0.0, 1.0).astype(np.float32)
+    # Grove/clearing modulation: density and minimum spacing both follow the grove
+    # field, so crowns bunch into groves with open clearings instead of salted dots.
+    grove_strength = float(np.clip(params.grove_strength, 0.0, 1.0))
+    if grove_strength > 0.0:
+        grove = grove_field(hf, x, z, terrain_y, water_dist, forest_density, params.grove_bias)
+        grove = 0.5 + grove_strength * (grove - 0.5)
+        density = np.clip(density * (0.12 + 1.9 * np.power(grove, 1.4)), 0.0, 1.0).astype(np.float32)
+    else:
+        grove = np.full(len(x), 0.5, dtype=np.float32)
 
     accept_probability = density
     accept_key = hash01(ix, iz, params.seed, 11)
@@ -543,6 +593,8 @@ def generate_instances(
     candidate_indices = candidate_indices[np.argsort(-order_score, kind="stable")]
 
     spacing = target_spacing_for_density(density, params)
+    spacing_mod = float(params.grove_spacing_open) + (float(params.grove_spacing_tight) - float(params.grove_spacing_open)) * grove
+    spacing = (spacing * np.where(grove_strength > 0.0, spacing_mod, 1.0)).astype(np.float32)
     thinned_positions = enforce_variable_spacing(
         x[candidate_indices], z[candidate_indices], spacing[candidate_indices]
     )
@@ -559,6 +611,7 @@ def generate_instances(
         "rejected_steep_slope": int(np.count_nonzero(slope_deg >= float(params.hard_slope_deg))),
         "treeline_faded_candidates": int(np.count_nonzero(altitude_factor < 0.999)),
         "mean_effective_density": round(float(density[hard_valid].mean()) if np.any(hard_valid) else 0.0, 5),
+        "mean_grove": round(float(grove[hard_valid].mean()) if np.any(hard_valid) else 0.0, 5),
         "mean_savanna_clump": round(float(savanna_clump[hard_valid].mean()) if np.any(hard_valid) else 0.0, 5),
     }
 
@@ -779,12 +832,18 @@ def build_payload(result: GenerationResult, env: FarvegEnvironment, params: Farv
                 "forest_edge": [float(params.edge_spacing_min_m), float(params.edge_spacing_max_m)],
                 "savanna_accent": float(params.savanna_spacing_m),
             },
+            "grove": {
+                "strength": float(params.grove_strength),
+                "bias": float(params.grove_bias),
+                "spacing_factor": [float(params.grove_spacing_tight), float(params.grove_spacing_open)],
+            },
             "assumptions": [
                 "forest_macro is a canopy occupancy/opacity field; density_scale is an optional planting-density calibration knob (1.0 keeps the macro distribution exact)",
                 "slope is sampled by central differences from the full-resolution R16 heightfield rather than from the macro map's cell-averaged 2 m slope raster",
                 "hydrology distance/level are bilinearly sampled from the same 4 m analytical lake/river field used by build_macromap.py",
                 "path and monument exclusions are coarse centreline/circle clearances; current monuments mostly lie inside the hard-excluded hand-dressed slice",
                 "variable spacing uses the larger local spacing of each pair, so density transitions are conservative",
+                "a grove field (noise, terrain hollows/ridges, water margins, forest cores/edges) scales density and spacing into groves and clearings",
             ],
             "stats": result.stats,
         },
@@ -797,7 +856,7 @@ def write_farveg_json(payload: dict, path: Path) -> int:
     path.parent.mkdir(parents=True, exist_ok=True)
     text = json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + "\n"
     tmp_path = path.with_name(path.name + ".tmp")
-    tmp_path.write_text(text, encoding="utf-8")
+    tmp_path.write_text(text, encoding="utf-8", newline="\n")
     tmp_path.replace(path)
     return path.stat().st_size
 
