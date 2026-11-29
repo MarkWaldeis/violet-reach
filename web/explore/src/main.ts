@@ -151,8 +151,14 @@ async function main() {
     }
     mark("water");
   }
-  const landmarkEffects = slice && effectConfig && !params.has("noeffects") && hasLandmarkEffects(effectConfig)
-    ? createLandmarkEffects(effectConfig, {
+  const runtimeEffectConfig = effectConfig
+    ? {
+      light_columns: params.has("nolightcolumns") ? [] : effectConfig.light_columns,
+      crystal_glows: params.has("nocrystalglows") ? [] : effectConfig.crystal_glows,
+    }
+    : undefined;
+  const landmarkEffects = slice && runtimeEffectConfig && !params.has("noeffects") && hasLandmarkEffects(runtimeEffectConfig)
+    ? createLandmarkEffects(runtimeEffectConfig, {
       quality,
       bounds: slice.bounds,
       heightAt: (x, z) => terrain.fullHeightAt(x, z),

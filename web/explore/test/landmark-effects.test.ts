@@ -17,6 +17,8 @@ const {
   createLandmarkEffects,
   crystalGlowQuality,
   deterministicEffectPhase,
+  LIGHT_COLUMN_STYLE,
+  lightColumnCrossProfile,
   parseSliceEffects,
   selectCrystalPointLights,
   validateSliceEffects,
@@ -128,6 +130,21 @@ test("point-light selection is sparse, deterministic, strongest-first and stable
   assert.deepEqual(selectCrystalPointLights(entries, 0), []);
 });
 
+test("light-column cross profile is halo-led, soft-edged and less razor-core dominated", () => {
+  const centre = lightColumnCrossProfile(0);
+  const nearCore = lightColumnCrossProfile(0.2);
+  const midHalo = lightColumnCrossProfile(0.45);
+  const edge = lightColumnCrossProfile(1);
+  assert.ok(centre.total > 0);
+  assert.ok(edge.glow === 0 && edge.halo === 0, "the wide glow lobes must reach exactly zero at the quad edge");
+  assert.ok(edge.core < 0.0002, "even the narrow core is numerically invisible at the quad edge");
+  assert.ok(nearCore.total / centre.total > 0.55, `near-core shoulder too narrow: ${nearCore.total / centre.total}`);
+  assert.ok(midHalo.total / centre.total > 0.16, `mid halo too weak: ${midHalo.total / centre.total}`);
+  assert.ok(midHalo.halo > 0, "outer halo lobe missing");
+  assert.ok(LIGHT_COLUMN_STYLE.coreBrightness < 2.0, "HDR core must not dominate the atmospheric halo");
+  assert.ok(LIGHT_COLUMN_STYLE.glowBrightness + LIGHT_COLUMN_STYLE.haloBrightness > LIGHT_COLUMN_STYLE.coreBrightness * 0.45);
+});
+
 test("constructed columns and crystal halos are additive, transparent, depth-write-free and shadowless", () => {
   const input = {
     light_columns: [{ x: 1, z: 2, height: 40, radius: 2, y_offset: 1 }],
@@ -237,7 +254,9 @@ test("effect animation is world-time driven and main integrates effects after sl
   assert.doesNotMatch(source, /performance\.now|Date\.now|Math\.random/);
   const main = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8");
   assert.match(main, /validateSliceEffects\(slice\.effects, slice\.bounds\)/);
-  assert.match(main, /createLandmarkEffects\(effectConfig/);
+  assert.match(main, /createLandmarkEffects\(runtimeEffectConfig/);
   assert.match(main, /!params\.has\("noeffects"\)/, "?noeffects must isolate landmark billboards during artifact QA");
+  assert.match(main, /params\.has\("nolightcolumns"\)/, "?nolightcolumns must isolate only the beam instances");
+  assert.match(main, /params\.has\("nocrystalglows"\)/, "?nocrystalglows must isolate only the crystal halo instances");
   assert.match(main, /heightAt: \(x, z\) => terrain\.fullHeightAt\(x, z\)/);
 });
