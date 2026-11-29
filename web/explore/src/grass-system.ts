@@ -66,6 +66,15 @@ export const GRASS_DISTANCE_DENSITY_FACTOR = 0.50;
 /** Default macro handoff envelope as fractions of the configured maximum grass view distance. */
 export const GRASS_DISTANCE_FADE_START_FRACTION = 0.40;
 export const GRASS_DISTANCE_FADE_END_FRACTION = 0.80;
+/**
+ * Start of the shader height fade as a fraction of the view distance. It is deliberately decoupled
+ * from (later than) the count ramp: the uniform prefix already thins the carpet from 0.40×, so
+ * shrinking every remaining blade from the same radius collapsed visible coverage to ~15 % at 60 m
+ * and read as a hard grass edge ~35-45 m in front of walking views. Holding full height until
+ * 0.58× and collapsing over the last 0.22× keeps the identical instance count but moves the
+ * visible carpet edge out by ~12-15 m and spreads it over a wider band.
+ */
+export const GRASS_HEIGHT_FADE_START_FRACTION = 0.58;
 /** Extra positional decorrelation in metres; small enough not to thin the close carpet. */
 export const GRASS_SCATTER_DECORRELATION_RADIUS = 0.10;
 /** Elevated-view thinning keeps low-frequency coverage but removes part of the moiré energy. */
@@ -101,6 +110,8 @@ export interface GrassSystemOptions {
   distanceDensityStart?: number;
   /** metres; distanceDensityFactor reached here and the material scale fade reaches exactly zero */
   distanceDensityEnd?: number;
+  /** metres; shader height/width fade start (clamped into [distanceDensityStart, distanceDensityEnd)) */
+  heightFadeStart?: number;
   /** metres; beyond this distance curved clumps switch to straight one-triangle blades */
   geometryLodDistance?: number;
   /** metres of dead zone around geometryLodDistance; defaults to sectorSize/8 (4 m at 32 m) */
@@ -180,6 +191,14 @@ export function grassSectorSlotUpperBound(viewDistance: number, sectorSize = 32,
   const exitRadius = renderDistance + Math.max(2, sectorSize * 0.125);
   const expandedRadius = exitRadius + sectorSize * Math.SQRT1_2;
   return Math.ceil(Math.PI * (expandedRadius / sectorSize) ** 2) + 8;
+}
+
+/** Shader fade envelope: ends exactly where the count ramp ends, starts no earlier than the count ramp. */
+export function grassFadeEnvelope(densityStart: number, densityEnd: number, heightFadeStart = densityStart) {
+  const fadeEnd = densityEnd;
+  const lo = Math.min(densityStart, fadeEnd), hi = Math.max(lo, fadeEnd - 1);
+  const fadeStart = Number.isFinite(heightFadeStart) ? Math.min(hi, Math.max(lo, heightFadeStart)) : lo;
+  return { fadeStart, fadeEnd };
 }
 
 /** Visible uniform-prefix count for the distance-density ramp (pure helper, also used by tests). */
@@ -309,6 +328,7 @@ export class GrassSystem {
       // fade and the no-rebuild density prefix use exactly this envelope.
       distanceDensityStart: options.distanceDensityStart ?? viewDistance * GRASS_DISTANCE_FADE_START_FRACTION,
       distanceDensityEnd: options.distanceDensityEnd ?? viewDistance * GRASS_DISTANCE_FADE_END_FRACTION,
+      heightFadeStart: options.heightFadeStart ?? viewDistance * GRASS_HEIGHT_FADE_START_FRACTION,
       // Curvature is sub-pixel well before the old 0.44× fade envelope; switching to the
       // straight clump at about a quarter of the view distance removes a large share of
       // vertex/triangle load without changing the close-range silhouette.
@@ -332,7 +352,7 @@ export class GrassSystem {
     };
     this.#nearTriangles = clumpTriangles({ ...clump, curved: true });
     this.#farTriangles = clumpTriangles({ ...clump, curved: false });
-    this.#material = grassMaterial(undefined, { fadeStart: this.#opts.distanceDensityStart, fadeEnd: this.#opts.distanceDensityEnd });
+    this.#material = grassMaterial(undefined, grassFadeEnvelope(this.#opts.distanceDensityStart, this.#opts.distanceDensityEnd, this.#opts.heightFadeStart));
     this.#scatterTarget = Math.round(sectorSize * sectorSize * this.#opts.density);
     this.#scatterCapacity = cellScatterCapacity(this.#scatterTarget);
     // A different seed family than the positional hashes avoids correlating the prefix order
