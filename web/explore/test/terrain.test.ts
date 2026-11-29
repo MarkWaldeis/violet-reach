@@ -86,7 +86,8 @@ test("every render LOD stitches to the full-resolution edge without vertical ski
   assert.equal(lodStride(m, 0), 2);
   assert.ok(a.index!.count > 20 * b.index!.count);
   assert.ok(a.index!.array.every((idx) => idx < fine.count));
-  for (const geometry of [a, b]) {
+  const mid = [1, 2].map((lod) => buildTerrainMesh(m, { x: 1, z: 0 }, data, lod));
+  for (const geometry of [a, ...mid, b]) {
     const p = geometry.getAttribute("position"), indices = geometry.index!;
     let area = 0;
     for (let i = 0; i < p.count; i++) assert.equal(p.getY(i), 50 + p.getX(i) / 2);
@@ -102,8 +103,7 @@ test("every render LOD stitches to the full-resolution edge without vertical ski
       assert.ok(Math.abs(stitchedHeight(geometry, x, m.tileSize)! - 50 - x / 2) < 1e-6);
     }
   }
-  a.dispose();
-  b.dispose();
+  for (const geometry of [a, ...mid, b]) geometry.dispose();
 });
 
 test("flight has clearance, landing reaches eye height, and walk waits for terrain", () => {
