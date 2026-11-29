@@ -4,7 +4,7 @@ import {
   TextureLoader, type Material, type Node,
 } from "three/webgpu";
 import {
-  abs, attribute, cameraPosition, cameraViewMatrix, cos, dot, float, materialColor, materialEmissive,
+  abs, attribute, cameraPosition, cameraViewMatrix, cos, dot, float, Fn, If, materialColor, materialEmissive,
   materialNormal, materialRoughness, mix, mx_noise_float, normalViewGeometry, normalWorldGeometry,
   positionGeometry, positionWorld, sin, smoothstep, texture, vec2, vec3, vec4,
 } from "three/tsl";
@@ -189,6 +189,71 @@ function mineralWeatheringNode(p: Node<"vec3">, tileM: number) {
   return sin(phase(fa, k).add(sin(phase(wa, K)).mul(wa[3]))).mul(fa[3])
     .add(cos(phase(fb, k).add(cos(phase(wb, K)).mul(wb[3]))).mul(fb[3]))
     .add(sin(phase(broad, K).add(1.8)).mul(broad[3]));
+}
+
+/** Near-only MaterialX noise octave for pale stone/chalk. Pixels beyond `endM` take a real WGSL
+ * branch around the noise (no ALU cost); `fadeStartM..endM` blends it out over the cheap trig field.
+ * `tileM` is the noise period (finer than the trig field), `gain` normalizes signed Perlin to ~±1. */
+export const STONE_NEAR_NOISE = Object.freeze({
+  fadeStartM: 45,
+  endM: 70,
+  gain: 2.6,
+  tileM: Object.freeze({ stone_white: 2.6, rock_chalk: 3.4 } as Record<string, number>),
+  amplitude: Object.freeze({ stone_white: 0.045, rock_chalk: 0.055 } as Record<string, number>),
+});
+
+/** Near-noise blend weight (1 inside fadeStartM, 0 at/after endM, where the shader skips the noise). */
+export function stoneNearNoiseWeight(distanceM: number, tuning = STONE_NEAR_NOISE) {
+  if (distanceM >= tuning.endM) return 0;
+  const t = Math.min(1, Math.max(0, (distanceM - tuning.fadeStartM) / (tuning.endM - tuning.fadeStartM)));
+  return 1 - t * t * (3 - 2 * t);
+}
+
+/** Large-scale weathering tint for stone_white/chalk slabs: a broad world-space luminance drift
+ * (`broadTileM` waves, ±`broadAmp`, slightly warm when bright), runoff streaks on vertical faces
+ * (thin in x/z, long in y; periodic in height so streaks start and fade) and grime under ledges
+ * (downward-facing normals). Grime pulls toward the warm `grimeTint` by at most `grimeMax`. */
+export const STONE_GRIME = Object.freeze({
+  broadTileM: [37, 23] as const,
+  broadAmp: 0.045,
+  broadWarm: [1.0, 0.92, 0.75] as const,
+  streakTileM: 1.7,
+  streakWarpTileM: 5.3,
+  dripTileM: 6.5,
+  runoff: 0.62,
+  underside: 0.5,
+  grimeMax: 0.6,
+  grimeTint: [0.86, 0.81, 0.73] as const,
+});
+const STONE_GRIME_CLASSES = new Set(["stone_white", "rock_chalk"]);
+
+const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+/** CPU mirror: { broad in [-1,1], grime in [0, grimeMax] } for world point and world normal y. */
+export function stoneGrime(x: number, y: number, z: number, ny: number, g = STONE_GRIME) {
+  const TAU = 2 * Math.PI;
+  const broad = Math.sin((0.8 * x + 0.6 * z + 0.25 * y) * TAU / g.broadTileM[0]) * 0.6
+    + Math.sin((-0.55 * x + 0.83 * z) * TAU / g.broadTileM[1] + 2.1) * 0.4;
+  const side = smooth(0.55, 0.92, 1 - Math.abs(ny));
+  const streak = smooth(0.25, 0.9, 0.5 + 0.5 * Math.sin((0.8 * x + 0.6 * z) * TAU / g.streakTileM
+    + Math.sin((-0.6 * x + 0.8 * z) * TAU / g.streakWarpTileM) * 1.3 + y * 0.06));
+  const drip = 0.5 + 0.5 * Math.sin(y * TAU / g.dripTileM + (0.37 * x - 0.52 * z));
+  const under = smooth(0.2, 0.7, -ny);
+  const grime = Math.min(g.grimeMax, side * streak * drip * g.runoff + under * g.underside);
+  return { broad, grime };
+}
+
+function stoneGrimeTint(p: Node<"vec3">, ny: Node<"float">, g = STONE_GRIME) {
+  const TAU = 2 * Math.PI;
+  const broad = sin(dot(p, vec3(0.8, 0.25, 0.6)).mul(TAU / g.broadTileM[0])).mul(0.6)
+    .add(sin(dot(p.xz, vec2(-0.55, 0.83)).mul(TAU / g.broadTileM[1]).add(2.1)).mul(0.4));
+  const side = smoothstep(0.55, 0.92, abs(ny).oneMinus());
+  const streak = smoothstep(0.25, 0.9, sin(dot(p.xz, vec2(0.8, 0.6)).mul(TAU / g.streakTileM)
+    .add(sin(dot(p.xz, vec2(-0.6, 0.8)).mul(TAU / g.streakWarpTileM)).mul(1.3)).add(p.y.mul(0.06))).mul(0.5).add(0.5));
+  const drip = sin(p.y.mul(TAU / g.dripTileM).add(dot(p.xz, vec2(0.37, -0.52)))).mul(0.5).add(0.5);
+  const under = smoothstep(0.2, 0.7, ny.negate());
+  const grime = side.mul(streak).mul(drip).mul(g.runoff).add(under.mul(g.underside)).min(g.grimeMax);
+  const broadTint = vec3(1).add(vec3(...g.broadWarm).mul(broad.mul(g.broadAmp)));
+  return broadTint.mul(mix(vec3(1), vec3(...g.grimeTint), grime));
 }
 
 const assetClassMap = new Map<string, string>();
@@ -444,6 +509,20 @@ export function applyAssetDetailMap(material: Material, assetId: string, contact
     luminanceDetail = luminanceDetail.add(mx_noise_float(noisePos).mul(tuning.noiseGain ?? 1).clamp(-1, 1).mul(tuning.albedoNoise).mul(noiseFade));
   } else if (MINERAL_WEATHERING_CLASSES.has(cls) && tuning.albedoNoise > 0) {
     luminanceDetail = luminanceDetail.add(mineralWeatheringNode(p, tuning.noiseTileM).mul(tuning.albedoNoise).mul(noiseFade));
+    const nearTile = STONE_NEAR_NOISE.tileM[cls];
+    if (nearTile && proceduralNoiseEnabled()) {
+      // Real branch: fragments beyond endM never evaluate the 3D noise. No texture sampling inside,
+      // so the non-uniform control flow is valid WGSL.
+      const nearNoise = Fn(() => {
+        const n = float(0).toVar("stoneNearNoise");
+        If(detailDistance.lessThan(STONE_NEAR_NOISE.endM), () => {
+          const w = smoothstep(STONE_NEAR_NOISE.fadeStartM, STONE_NEAR_NOISE.endM, detailDistance).oneMinus();
+          n.assign(mx_noise_float(p.mul(1 / nearTile).add(vec3(5.3, 23.9, 11.7))).mul(STONE_NEAR_NOISE.gain).clamp(-1, 1).mul(w));
+        });
+        return n;
+      })();
+      luminanceDetail = luminanceDetail.add(nearNoise.mul(STONE_NEAR_NOISE.amplitude[cls]));
+    }
   }
   // The packed mineral detail already carries the broad pores/cracks used for ordinary pale stone;
   // expensive freeform procedural noise is reserved for crystal interiors and the rib crown, whose
@@ -469,7 +548,8 @@ export function applyAssetDetailMap(material: Material, assetId: string, contact
   }
   const existingColorNode = material instanceof MeshStandardNodeMaterial ? material.colorNode : null;
   const baseDiffuse = vec4((existingColorNode ?? materialColor) as unknown as Node<"vec4">);
-  nodeMat.colorNode = vec4(baseDiffuse.rgb.mul(albedoScale).mul(contactShade).mul(contactTint), baseDiffuse.a);
+  const grimeTint = STONE_GRIME_CLASSES.has(cls) ? stoneGrimeTint(p, nW.y) : vec3(1, 1, 1);
+  nodeMat.colorNode = vec4(baseDiffuse.rgb.mul(albedoScale).mul(contactShade).mul(contactTint).mul(grimeTint), baseDiffuse.a);
 
   if (cls === "stone_white") {
     nodeMat.color = nodeMat.color.clone().multiply(new Color(0.94, 0.90, 0.82));
