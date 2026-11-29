@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { readFileSync } from "node:fs";
 import { aerialLODDistances, assetRenderOptions, chunkVisible, instanceLOD, instanceLODDistanceFactor, instanceTint, lodDistances, spatialChunks, vegetationInstanceShape } from "../src/instance-lod.ts";
 import { contactBand, contactBandCurve, contactBandHeight, contactBandMask, contactBaseFade, medianLocalEmbed, simplifiedReflectionLOD } from "../src/instance-assets.ts";
 
@@ -181,4 +182,35 @@ test("canopy reflection proxy uses the first simplified LOD and respects LOD0-on
   assert.equal(simplifiedReflectionLOD([0, 2, 3]), 2);
   assert.equal(simplifiedReflectionLOD([0]), -1);
   assert.equal(simplifiedReflectionLOD([]), -1);
+});
+
+test("coarse understory LODs drop bark sheets that spread over the whole foliage footprint", async () => {
+  const { BufferAttribute, BufferGeometry, Matrix4 } = await import("three/webgpu");
+  const { drawRangeFootprint, oversizedLowLodBark } = await import("../src/instance-assets.ts");
+  const geometry = new BufferGeometry();
+  geometry.setAttribute("position", new BufferAttribute(new Float32Array([-1, 0, -0.5, 1, 0, 0.5, 0, 1, 0, 3, 0, 3]), 3));
+  geometry.setIndex([0, 1, 2, 0, 2, 3]);
+  const first = drawRangeFootprint(geometry, 0, 3, new Matrix4());
+  assert.deepEqual(first, { width: 2, depth: 1 });
+  assert.deepEqual(drawRangeFootprint(geometry, 0, 6, new Matrix4().makeScale(2, 2, 2)), { width: 8, depth: 7 });
+  assert.equal(drawRangeFootprint(geometry, 6, 3, new Matrix4()), null);
+  // Exported bush_lush_a: LOD0 stems 1.07 x 1.02 m, LOD1 bark 2.93 x 3.02 m, LOD3 0.65 x 0.64 m.
+  assert.equal(oversizedLowLodBark({ width: 1.07, depth: 1.02 }, { width: 2.93, depth: 3.02 }), true);
+  assert.equal(oversizedLowLodBark({ width: 1.07, depth: 1.02 }, { width: 0.65, depth: 0.64 }), false);
+  // fern_lush_a: 5 cm LOD0 root stub vs 1.2 x 1.9 m LOD1 bark sheet.
+  assert.equal(oversizedLowLodBark({ width: 0.11, depth: 0.11 }, { width: 1.23, depth: 1.9 }), true);
+  // tree_oak_a LOD1 bark is only 1.6x the LOD0 footprint and must stay.
+  assert.equal(oversizedLowLodBark({ width: 6.46, depth: 7.35 }, { width: 7.71, depth: 9.82 }), false);
+  assert.equal(oversizedLowLodBark(null, { width: 9, depth: 9 }), false);
+});
+
+test("canopy reflections use one coarsest-LOD proxy instead of re-rendering LOD1/LOD2 meshes", async () => {
+  const { canopyReflectionLOD } = await import("../src/instance-assets.ts");
+  assert.equal(canopyReflectionLOD([0, 1, 2, 3]), 3);
+  assert.equal(canopyReflectionLOD([0, 1]), 1);
+  assert.equal(canopyReflectionLOD([0, 3]), 3);
+  assert.equal(canopyReflectionLOD([0]), -1);
+  assert.equal(canopyReflectionLOD([]), -1);
+  const source = readFileSync(new URL("../src/instance-assets.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(source, /mesh\.layers\.enable\(REFLECTION_LAYER\)/, "main canopy LOD meshes must not join the reflection layer");
 });

@@ -8,11 +8,14 @@ import {
 } from "three/webgpu";
 import { loadAssetGLB } from "./asset-gltf.ts";
 import { chunkVisible, instanceTint, spatialChunks, type Chunk } from "./instance-lod.ts";
+import type { SinglePlacement } from "./placements.ts";
 
 export const FARVEG_FORMAT = "violet-reach-farveg-json";
 export const FARVEG_VERSION = 1;
 export const FARVEG_VARIANTS = ["tree_oak_a", "tree_beech_a", "tree_willow_a", "tree_ancient_a"] as const;
 export type FarvegVariant = typeof FARVEG_VARIANTS[number];
+/** Instances below this scale are grove-edge understory crowns (canopy trees start at 0.95). */
+export const FARVEG_UNDERSTORY_SCALE = 0.75;
 
 export interface FarvegInstanceData {
   x: number;
@@ -45,6 +48,8 @@ export interface FarvegOptions {
   tintVariation?: number;
   canopyBrightness?: number;
   canopyEmissionScale?: number;
+  /** CPU terrain-horizon occlusion culling (needs setHeightSampler); default on */
+  occlusion?: boolean;
 }
 
 export interface ResolvedFarvegOptions {
@@ -55,6 +60,7 @@ export interface ResolvedFarvegOptions {
   tintVariation: number;
   canopyBrightness: number;
   canopyEmissionScale: number;
+  occlusion: boolean;
 }
 
 const VARIANT_SET = new Set<string>(FARVEG_VARIANTS);
@@ -92,6 +98,29 @@ export function parseFarvegPayload(value: unknown): FarvegPayload {
     if (instances[i - 1].priority < instances[i].priority) throw new Error(`farveg.json Instanz ${i}: Prioritäten müssen absteigend sortiert sein`);
   }
   return { format: FARVEG_FORMAT, version: FARVEG_VERSION, instance_count: raw.instance_count as number, instances };
+}
+
+export const GROVES_FORMAT = "violet-reach-slice-groves";
+export const GROVES_VERSION = 1;
+const GROVE_ASSETS = new Set<string>([...FARVEG_VARIANTS, "bush_lush_a"]);
+
+/**
+ * Validate the offline slice grove-fill payload (tools/world/build_farveg.py --groves-out): additive
+ * full-LOD tree/bush singles that go through the regular slice InstanceAssets batches (same draw calls).
+ */
+export function parseSliceGrovesPayload(value: unknown): SinglePlacement[] {
+  if (!value || typeof value !== "object") throw new Error("groves.json: Objekt erwartet");
+  const raw = value as Record<string, unknown>;
+  if (raw.format !== GROVES_FORMAT) throw new Error(`groves.json: format ${GROVES_FORMAT} erwartet`);
+  if (raw.version !== GROVES_VERSION) throw new Error(`groves.json: version ${GROVES_VERSION} erwartet`);
+  if (!Array.isArray(raw.placements) || raw.placements.length !== raw.placement_count) throw new Error("groves.json: placement_count passt nicht zu placements");
+  return raw.placements.map((entry, index) => {
+    const p = (entry ?? {}) as Record<string, unknown>;
+    if (typeof p.asset !== "string" || !GROVE_ASSETS.has(p.asset)) throw new Error(`groves.json Eintrag ${index}: unbekanntes Asset`);
+    if (![p.x, p.z, p.yaw, p.y_offset ?? 0].every(finite)) throw new Error(`groves.json Eintrag ${index}: x/z/yaw/y_offset müssen endlich sein`);
+    if (!finite(p.scale) || p.scale <= 0) throw new Error(`groves.json Eintrag ${index}: scale muss positiv sein`);
+    return { asset: p.asset, x: p.x as number, z: p.z as number, yaw: p.yaw as number, scale: p.scale, y_offset: (p.y_offset as number | undefined) ?? 0 };
+  });
 }
 
 /** Deterministic small non-uniform shape scale for distant tree instances. Uniformly scaled
@@ -134,7 +163,9 @@ export function resolveFarvegOptions(assetDistanceScale = 1, options: FarvegOpti
   if (!Number.isFinite(assetDistanceScale) || assetDistanceScale <= 0) throw new Error("Invalid far vegetation distance settings");
   const maxDistance = options.maxDistance ?? 3800 * assetDistanceScale;
   const trunkDistance = options.trunkDistance ?? Math.min(1400, maxDistance * 0.75);
-  const distantPriorityCut = options.distantPriorityCut ?? 0;
+  // Understory crowns carry priorities 0.02-0.17 and fade out between ~2.3 and 3.5 km; only ~1.5 %
+  // of canopy crowns (priority < 0.2) are thinned in the last few hundred metres.
+  const distantPriorityCut = options.distantPriorityCut ?? 0.2;
   const cellSize = options.cellSize ?? 256;
   const tintVariation = options.tintVariation ?? 0.08;
   const canopyBrightness = options.canopyBrightness ?? 0.72;
@@ -144,7 +175,7 @@ export function resolveFarvegOptions(assetDistanceScale = 1, options: FarvegOpti
   }
   if (!Number.isFinite(distantPriorityCut) || distantPriorityCut < 0 || distantPriorityCut > 1) throw new Error("Invalid far vegetation priority thinning");
   if (!Number.isFinite(tintVariation) || tintVariation < 0 || tintVariation > 1 || !Number.isFinite(canopyBrightness) || canopyBrightness < 0.4 || canopyBrightness > 1 || !Number.isFinite(canopyEmissionScale) || canopyEmissionScale < 0 || canopyEmissionScale > 1) throw new Error("Invalid far vegetation tint variation");
-  return { maxDistance, trunkDistance, distantPriorityCut, cellSize, tintVariation, canopyBrightness, canopyEmissionScale };
+  return { maxDistance, trunkDistance, distantPriorityCut, cellSize, tintVariation, canopyBrightness, canopyEmissionScale, occlusion: options.occlusion ?? true };
 }
 
 /**
@@ -157,6 +188,112 @@ export function farvegPriorityVisible(priority: number, distance: number, maxDis
   if (thinning <= 0 || distance <= maxDistance * 0.55) return true;
   const t = Math.min(1, Math.max(0, (distance - maxDistance * 0.55) / (maxDistance * 0.45)));
   return priority >= t * thinning;
+}
+
+export type HeightSampler = (x: number, z: number) => number | undefined;
+
+export interface TerrainHorizonOptions {
+  /** metres; farthest horizon sample (normally the far-vegetation maxDistance) */
+  maxDistance: number;
+  /** azimuth bins over 360 degrees */
+  bins?: number;
+  /** metres; first radial sample step */
+  nearStep?: number;
+  /** fractional step growth with distance: step(r) = nearStep + growth * r */
+  growth?: number;
+  /** metres; instances closer than this are never occlusion-culled */
+  minDistance?: number;
+  /** metres; occluder samples must lie at least this far in front of the tested instance */
+  safety?: number;
+}
+
+/**
+ * Conservative CPU terrain-horizon occlusion for far vegetation. From one camera position it
+ * marches every azimuth bin outwards and stores the running maximum terrain elevation tangent
+ * (h - cameraY) / r per radial sample. An instance is occluded only when the tangent to its crown
+ * top lies below the horizon of its own and both neighbouring bins at a sample that is clearly in
+ * front of it. Missing terrain (unloaded tile) never occludes. The march is resumable so rebuilds
+ * are spread over frames; the previous complete horizon stays active meanwhile.
+ */
+export class TerrainHorizon {
+  readonly bins: number;
+  readonly radii: Float32Array;
+  readonly minDistance: number;
+  readonly safety: number;
+  #ready: Float32Array | undefined;
+  #readyCentre = new Vector3();
+  #build: { data: Float32Array; bin: number; centre: Vector3 } | undefined;
+  builtAt = -Infinity;
+
+  constructor(options: TerrainHorizonOptions) {
+    const bins = options.bins ?? 360, nearStep = options.nearStep ?? 12, growth = options.growth ?? 0.03;
+    if (!Number.isSafeInteger(bins) || bins < 8 || !(nearStep > 0) || !(growth >= 0) || !(options.maxDistance > nearStep)) throw new Error("Invalid terrain horizon settings");
+    this.bins = bins;
+    this.minDistance = options.minDistance ?? 350;
+    this.safety = options.safety ?? 30;
+    const radii: number[] = [];
+    for (let r = nearStep; r <= options.maxDistance; r += nearStep + growth * r) radii.push(r);
+    this.radii = Float32Array.from(radii);
+  }
+
+  get ready() { return this.#ready !== undefined; }
+  get building() { return this.#build !== undefined; }
+  /** camera position of the active (complete) horizon */
+  get centre(): Readonly<Vector3> { return this.#readyCentre; }
+
+  start(x: number, y: number, z: number) {
+    this.#build = { data: new Float32Array(this.bins * this.radii.length), bin: 0, centre: new Vector3(x, y, z) };
+  }
+
+  /** Continue the current rebuild for at most ``maxBins`` azimuth bins; returns true when it completed. */
+  step(heightAt: HeightSampler, maxBins = Infinity, now = 0): boolean {
+    const build = this.#build;
+    if (!build) return false;
+    const { data, centre } = build, steps = this.radii.length;
+    const end = Math.min(this.bins, build.bin + Math.max(1, Math.floor(maxBins)));
+    for (let b = build.bin; b < end; b++) {
+      const a = (b + 0.5) / this.bins * Math.PI * 2, cx = Math.cos(a), cz = Math.sin(a);
+      let best = -Infinity;
+      for (let k = 0; k < steps; k++) {
+        const r = this.radii[k];
+        const h = heightAt(centre.x + cx * r, centre.z + cz * r);
+        if (h !== undefined && Number.isFinite(h)) {
+          const t = (h - centre.y) / r;
+          if (t > best) best = t;
+        }
+        data[b * steps + k] = best;
+      }
+    }
+    build.bin = end;
+    if (end < this.bins) return false;
+    this.#ready = data;
+    this.#readyCentre.copy(centre);
+    this.#build = undefined;
+    this.builtAt = now;
+    return true;
+  }
+
+  /** True when the point (x, yTop, z) is certainly hidden behind terrain from the horizon centre. */
+  occluded(x: number, yTop: number, z: number, margin = 0.004): boolean {
+    const data = this.#ready;
+    if (!data) return false;
+    const c = this.#readyCentre, dx = x - c.x, dz = z - c.z, d = Math.hypot(dx, dz);
+    if (d < this.minDistance) return false;
+    // last radial sample at least ``safety`` metres in front of the instance
+    const limit = d - this.safety;
+    let lo = 0, hi = this.radii.length - 1, k = -1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (this.radii[mid] <= limit) { k = mid; lo = mid + 1; } else hi = mid - 1;
+    }
+    if (k < 0) return false;
+    let a = Math.atan2(dz, dx) / (Math.PI * 2);
+    a -= Math.floor(a);
+    const bin = Math.min(this.bins - 1, Math.floor(a * this.bins)), steps = this.radii.length;
+    let horizon = Infinity;
+    for (let o = -1; o <= 1; o++) horizon = Math.min(horizon, data[((bin + o + this.bins) % this.bins) * steps + k]);
+    return (yTop - c.y) / d < horizon - margin;
+  }
 }
 
 interface RuntimeInstance extends FarvegInstanceData {
@@ -174,12 +311,15 @@ interface FarvegPart {
 }
 
 interface VariantBatch {
-  id: FarvegVariant;
+  id: string;
   parts: FarvegPart[];
   instances: RuntimeInstance[];
   chunks: Chunk<RuntimeInstance>[];
   size: number;
   signature?: number;
+  /** last refresh time (ms); batches are refreshed round-robin, one per frame */
+  updated: number;
+  stats?: { visible: number; triangles: number; drawCalls: number; visibleChunks: number; occluded: number };
 }
 
 function meshTriangles(geometry: BufferGeometry): number {
@@ -204,10 +344,13 @@ export class FarVegetation {
   #projection = new Matrix4();
   #matrix = new Matrix4();
   #white = new Color(1, 1, 1);
-  #updated = -Infinity;
   #options: ResolvedFarvegOptions;
+  #horizon: TerrainHorizon | undefined;
+  #heightAt: HeightSampler | undefined;
+  #horizonSwapped = false;
   stats = {
     instances: 0,
+    occludedInstances: 0,
     visibleInstances: 0,
     triangles: 0,
     drawCalls: 0,
@@ -219,6 +362,26 @@ export class FarVegetation {
   private constructor(options: ResolvedFarvegOptions) {
     this.#options = options;
     this.group.name = "far_vegetation";
+  }
+
+  /** Enables terrain-horizon occlusion culling with the rendered terrain height (undefined = unknown). */
+  setHeightSampler(heightAt: HeightSampler | undefined) {
+    this.#heightAt = heightAt;
+    this.#horizon = heightAt && this.#options.occlusion ? new TerrainHorizon({ maxDistance: this.#options.maxDistance }) : undefined;
+  }
+
+  /** Resumable horizon rebuild: restarts after 6 m of camera movement or 2 s; ~0.5 ms per frame. */
+  #stepHorizon(position: Vector3, now: number) {
+    const horizon = this.#horizon, heightAt = this.#heightAt;
+    if (!horizon || !heightAt) return;
+    if (!horizon.building && (!horizon.ready || horizon.centre.distanceTo(position) > 6 || now - horizon.builtAt > 2000)) {
+      horizon.start(position.x, position.y, position.z);
+    }
+    // Time-sliced: at most ~0.5 ms of terrain sampling per frame, in 8-bin slices.
+    const start = performance.now();
+    while (horizon.building && performance.now() - start < 0.5) {
+      if (horizon.step(heightAt, 8, now)) this.#horizonSwapped = true;
+    }
   }
 
   static async load(
@@ -251,58 +414,69 @@ export class FarVegetation {
         for (const node of lodNodes) bounds.expandByObject(node);
         const size = bounds.getSize(new Vector3()).length();
         const localSphere = bounds.getBoundingSphere(new Sphere());
-        const instances: RuntimeInstance[] = sourceInstances.map((p, order) => {
-          const rotation = new Quaternion().setFromAxisAngle(Y_AXIS, p.yaw);
-          const shapeScale = farvegShapeScale(p.x, p.z);
-          const matrix = new Matrix4().compose(
-            new Vector3(p.x, p.y, p.z),
-            rotation,
-            new Vector3(p.scale * shapeScale[0], p.scale * shapeScale[1], p.scale * shapeScale[2]),
-          );
-          const sphere = localSphere.clone().applyMatrix4(matrix);
-          return {
-            ...p,
-            order,
-            matrix,
-            sphere: { centre: sphere.center, radius: sphere.radius },
-            tint: new Color(...instanceTint(p.x, p.z, options.tintVariation)).multiplyScalar(options.canopyBrightness),
-          };
-        });
-
-        const parts: FarvegPart[] = [];
+        // Grove-edge understory (scale < FARVEG_UNDERSTORY_SCALE) gets its own batches: no bark part,
+        // and the round-robin refresh splits the two dominant oak/beech instance sets in half.
         const farMaterials = new Map<Material, Material>();
-        for (const source of lodNodes) {
-          const materials = Array.isArray(source.material) ? source.material : [source.material];
-          const groups = Array.isArray(source.material)
-            ? source.geometry.groups
-            : [{ start: 0, count: source.geometry.index?.count ?? source.geometry.attributes.position.count, materialIndex: 0 }];
-          for (const group of groups) {
-            const geometry = source.geometry.clone();
-            geometry.clearGroups();
-            geometry.setDrawRange(group.start, group.count);
-            const sourceMaterial = materials[group.materialIndex ?? 0];
-            if (!sourceMaterial) continue;
-            const bark = isBarkMaterial(sourceMaterial);
-            let material = sourceMaterial;
-            if (!bark) {
-              material = farMaterials.get(sourceMaterial) ?? cloneFarCanopyMaterial(sourceMaterial, options.canopyEmissionScale);
-              farMaterials.set(sourceMaterial, material);
+        const groups: Array<[boolean, FarvegInstanceData[]]> = [
+          [false, sourceInstances.filter((p) => p.scale >= FARVEG_UNDERSTORY_SCALE)],
+          [true, sourceInstances.filter((p) => p.scale < FARVEG_UNDERSTORY_SCALE)],
+        ];
+        for (const [understory, group] of groups) {
+          if (!group.length) continue;
+          const instances: RuntimeInstance[] = group.map((p, order) => {
+            const rotation = new Quaternion().setFromAxisAngle(Y_AXIS, p.yaw);
+            const shapeScale = farvegShapeScale(p.x, p.z);
+            const matrix = new Matrix4().compose(
+              new Vector3(p.x, p.y, p.z),
+              rotation,
+              new Vector3(p.scale * shapeScale[0], p.scale * shapeScale[1], p.scale * shapeScale[2]),
+            );
+            const sphere = localSphere.clone().applyMatrix4(matrix);
+            return {
+              ...p,
+              order,
+              matrix,
+              sphere: { centre: sphere.center, radius: sphere.radius },
+              tint: new Color(...instanceTint(p.x, p.z, options.tintVariation)).multiplyScalar(options.canopyBrightness),
+            };
+          });
+
+          const parts: FarvegPart[] = [];
+          for (const source of lodNodes) {
+            const materials = Array.isArray(source.material) ? source.material : [source.material];
+            const groups = Array.isArray(source.material)
+              ? source.geometry.groups
+              : [{ start: 0, count: source.geometry.index?.count ?? source.geometry.attributes.position.count, materialIndex: 0 }];
+            for (const group of groups) {
+              const geometry = source.geometry.clone();
+              geometry.clearGroups();
+              geometry.setDrawRange(group.start, group.count);
+              const sourceMaterial = materials[group.materialIndex ?? 0];
+              if (!sourceMaterial) continue;
+              const bark = isBarkMaterial(sourceMaterial);
+              // Understory crowns are sunk to their crown base; their trunks are never visible.
+              if (bark && understory) continue;
+              let material = sourceMaterial;
+              if (!bark) {
+                material = farMaterials.get(sourceMaterial) ?? cloneFarCanopyMaterial(sourceMaterial, options.canopyEmissionScale);
+                farMaterials.set(sourceMaterial, material);
+              }
+              const mesh = new InstancedMesh(geometry, material, instances.length);
+              mesh.name = `${variant}_far${understory ? "_understory" : ""}_LOD${bestLod}${bark ? "_bark" : "_canopy"}`;
+              mesh.count = 0;
+              mesh.setColorAt(0, new Color(1, 1, 1));
+              mesh.frustumCulled = false;
+              mesh.castShadow = false;
+              mesh.receiveShadow = false;
+              result.group.add(mesh);
+              parts.push({ mesh, local: source.matrixWorld.clone(), triangles: meshTriangles(geometry), bark });
             }
-            const mesh = new InstancedMesh(geometry, material, instances.length);
-            mesh.name = `${variant}_far_LOD${bestLod}${bark ? "_bark" : "_canopy"}`;
-            mesh.count = 0;
-            mesh.setColorAt(0, new Color(1, 1, 1));
-            mesh.frustumCulled = false;
-            mesh.castShadow = false;
-            mesh.receiveShadow = false;
-            result.group.add(mesh);
-            parts.push({ mesh, local: source.matrixWorld.clone(), triangles: meshTriangles(geometry), bark });
           }
+          if (!parts.length) throw new Error(`${variant}: keine renderbaren LOD-Materialgruppen`);
+          const conservativeRadius = localSphere.center.length() + localSphere.radius;
+          const chunks = spatialChunks(instances, (p) => conservativeRadius * p.scale, options.cellSize);
+          result.#batches.push({ id: understory ? `${variant}_understory` : variant, parts, instances, chunks, size, updated: -Infinity });
         }
-        if (!parts.length) throw new Error(`${variant}: keine renderbaren LOD-Materialgruppen`);
-        const conservativeRadius = localSphere.center.length() + localSphere.radius;
-        const chunks = spatialChunks(instances, (p) => conservativeRadius * p.scale, options.cellSize);
-        result.#batches.push({ id: variant, parts, instances, chunks, size });
       }
     result.stats.instances = payload.instance_count;
     result.stats.chunks = result.#batches.reduce((sum, batch) => sum + batch.chunks.length, 0);
@@ -310,74 +484,95 @@ export class FarVegetation {
   }
 
   update(camera: PerspectiveCamera, now: number) {
-    if (now - this.#updated < 100) return;
-    this.#updated = now;
+    this.#stepHorizon(camera.position, now);
+    if (this.#horizonSwapped) {
+      this.#horizonSwapped = false;
+      for (const batch of this.#batches) batch.updated = -Infinity;
+    }
+    // Staggered refresh: at most one variant batch per frame, each at most every 100 ms. With the
+    // dense grove payload a full pass over all batches cost several milliseconds in one frame.
+    let pick: VariantBatch | undefined;
+    for (const batch of this.#batches) {
+      if (now - batch.updated < 100) continue;
+      if (!pick || batch.updated < pick.updated) pick = batch;
+    }
+    if (!pick) return;
+    pick.updated = now;
     camera.updateMatrixWorld();
+    const horizon = this.#horizon?.ready ? this.#horizon : undefined;
+    // Stale-centre margin: the active horizon may lag the camera by up to ~6 m plus the in-flight rebuild.
+    const occlusionMargin = horizon ? 0.004 + horizon.centre.distanceTo(camera.position) / 400 : 0;
     this.#projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     this.#frustum.setFromProjectionMatrix(this.#projection, camera.coordinateSystem);
     const planes = this.#frustum.planes.map((p) => ({ ...p.normal, constant: p.constant }));
-    const options = this.#options;
-    let visibleInstances = 0, triangles = 0, drawCalls = 0, visibleChunks = 0;
-    const variants: Record<string, { total: number; visible: number; triangles: number }> = {};
+    this.#updateBatch(pick, camera.position, planes, horizon, occlusionMargin);
 
+    let visibleInstances = 0, triangles = 0, drawCalls = 0, visibleChunks = 0, occludedInstances = 0;
+    const variants: Record<string, { total: number; visible: number; triangles: number }> = {};
     for (const batch of this.#batches) {
-      const written = batch.parts.map(() => 0);
-      let batchVisible = 0, batchTriangles = 0;
-      let signature = 0;
-      for (const chunk of batch.chunks) {
-        if (!chunkVisible(chunk, camera.position, planes, options.maxDistance * 1.05)) continue;
-        visibleChunks++;
-        for (const instance of chunk.items) {
-          const distance = Math.hypot(instance.x - camera.position.x, instance.y - camera.position.y, instance.z - camera.position.z);
-          if (distance > options.maxDistance) continue;
-          if (!farvegPriorityVisible(instance.priority, distance, options.maxDistance, options.distantPriorityCut)) continue;
-          if (!chunkVisible(instance.sphere, camera.position, planes, Infinity)) continue;
-          const barkVisible = distance <= options.trunkDistance;
-          signature = Math.imul(signature ^ (instance.order + 1), 16777619) ^ (barkVisible ? 0x9e3779b9 : 0);
-          batchVisible++;
-          for (let partIndex = 0; partIndex < batch.parts.length; partIndex++) {
-            const part = batch.parts[partIndex];
-            if (part.bark && distance > options.trunkDistance) continue;
-            const index = written[partIndex]++;
-            this.#matrix.multiplyMatrices(instance.matrix, part.local);
-            part.mesh.setMatrixAt(index, this.#matrix);
-            part.mesh.setColorAt(index, part.bark ? this.#white : instance.tint);
-          }
+      const b = batch.stats;
+      if (!b) continue;
+      visibleInstances += b.visible;
+      triangles += b.triangles;
+      drawCalls += b.drawCalls;
+      visibleChunks += b.visibleChunks;
+      occludedInstances += b.occluded;
+      variants[batch.id] = { total: batch.instances.length, visible: b.visible, triangles: b.triangles };
+    }
+    this.stats = { ...this.stats, visibleInstances, triangles, drawCalls, visibleChunks, variants, occludedInstances };
+  }
+
+  #updateBatch(batch: VariantBatch, position: Vector3, planes: Array<{ x: number; y: number; z: number; constant: number }>, horizon: TerrainHorizon | undefined, occlusionMargin: number) {
+    const options = this.#options;
+    const written = batch.parts.map(() => 0);
+    let batchVisible = 0, batchTriangles = 0, drawCalls = 0, visibleChunks = 0, occluded = 0;
+    let signature = 0;
+    for (const chunk of batch.chunks) {
+      if (!chunkVisible(chunk, position, planes, options.maxDistance * 1.05)) continue;
+      visibleChunks++;
+      for (const instance of chunk.items) {
+        const distance = Math.hypot(instance.x - position.x, instance.y - position.y, instance.z - position.z);
+        if (distance > options.maxDistance) continue;
+        if (!farvegPriorityVisible(instance.priority, distance, options.maxDistance, options.distantPriorityCut)) continue;
+        if (!chunkVisible(instance.sphere, position, planes, Infinity)) continue;
+        if (horizon && horizon.occluded(instance.x, instance.sphere.centre.y + instance.sphere.radius, instance.z, occlusionMargin)) {
+          occluded++;
+          continue;
+        }
+        const barkVisible = distance <= options.trunkDistance;
+        signature = Math.imul(signature ^ (instance.order + 1), 16777619) ^ (barkVisible ? 0x9e3779b9 : 0);
+        batchVisible++;
+        for (let partIndex = 0; partIndex < batch.parts.length; partIndex++) {
+          const part = batch.parts[partIndex];
+          if (part.bark && !barkVisible) continue;
+          const index = written[partIndex]++;
+          this.#matrix.multiplyMatrices(instance.matrix, part.local);
+          part.mesh.setMatrixAt(index, this.#matrix);
+          part.mesh.setColorAt(index, part.bark ? this.#white : instance.tint);
         }
       }
-      for (const count of written) signature = Math.imul(signature ^ (count + 1), 16777619);
-      const unchanged = batch.signature === signature;
-      batch.signature = signature;
-      batch.parts.forEach((part, partIndex) => {
-        const count = written[partIndex];
-        part.mesh.count = count;
-        part.mesh.visible = count > 0;
-        if (count) {
-          drawCalls++;
-          batchTriangles += part.triangles * count;
-          if (!unchanged) {
-            const matrix = part.mesh.instanceMatrix, tint = part.mesh.instanceColor!;
-            matrix.clearUpdateRanges();
-            matrix.addUpdateRange(0, count * matrix.itemSize);
-            matrix.needsUpdate = true;
-            tint.clearUpdateRanges();
-            tint.addUpdateRange(0, count * tint.itemSize);
-            tint.needsUpdate = true;
-          }
-        }
-      });
-      visibleInstances += batchVisible;
-      triangles += batchTriangles;
-      variants[batch.id] = { total: batch.instances.length, visible: batchVisible, triangles: batchTriangles };
     }
-
-    this.stats = {
-      ...this.stats,
-      visibleInstances,
-      triangles,
-      drawCalls,
-      visibleChunks,
-      variants,
-    };
+    for (const count of written) signature = Math.imul(signature ^ (count + 1), 16777619);
+    const unchanged = batch.signature === signature;
+    batch.signature = signature;
+    batch.parts.forEach((part, partIndex) => {
+      const count = written[partIndex];
+      part.mesh.count = count;
+      part.mesh.visible = count > 0;
+      if (count) {
+        drawCalls++;
+        batchTriangles += part.triangles * count;
+        if (!unchanged) {
+          const matrix = part.mesh.instanceMatrix, tint = part.mesh.instanceColor!;
+          matrix.clearUpdateRanges();
+          matrix.addUpdateRange(0, count * matrix.itemSize);
+          matrix.needsUpdate = true;
+          tint.clearUpdateRanges();
+          tint.addUpdateRange(0, count * tint.itemSize);
+          tint.needsUpdate = true;
+        }
+      }
+    });
+    batch.stats = { visible: batchVisible, triangles: batchTriangles, drawCalls, visibleChunks, occluded };
   }
 }

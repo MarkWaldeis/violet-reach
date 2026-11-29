@@ -46,6 +46,10 @@ const {
   grassAerialDensityFactor,
   grassCorrectedMacroTint,
   grassDistanceVisibleCount,
+  grassFadeEnvelope,
+  GRASS_HEIGHT_FADE_START_FRACTION,
+  GRASS_DISTANCE_FADE_START_FRACTION,
+  GRASS_DISTANCE_FADE_END_FRACTION,
   grassInstanceDryMix,
   grassInstanceWidthScale,
   grassMacroShade,
@@ -800,4 +804,20 @@ test("high-tier grass budget: G7-like meadow stays within +60% triangles of the 
   assert.ok(sys.stats.triangles <= 666048 * 1.6, `G7-Proxy-Dreiecke ${sys.stats.triangles}`);
   assert.ok(sys.stats.visibleInstances > 62392 * 1.1, `G7-Proxy-Sichtinstanzen ${sys.stats.visibleInstances}`);
   sys.dispose();
+});
+
+test("grass height fade starts after the count ramp and ends exactly with it", () => {
+  const vd = GRASS_QUALITY.high.viewDistance;
+  const start = vd * GRASS_DISTANCE_FADE_START_FRACTION, end = vd * GRASS_DISTANCE_FADE_END_FRACTION;
+  const env = grassFadeEnvelope(start, end, vd * GRASS_HEIGHT_FADE_START_FRACTION);
+  assert.equal(env.fadeEnd, end);
+  assert.ok(env.fadeStart > start + 10, "height fade no longer shares the count-ramp start");
+  assert.ok(env.fadeStart < end - 15, "a wide collapse band remains instead of a hard edge");
+  assert.deepEqual(grassFadeEnvelope(40, 80, 10), { fadeStart: 40, fadeEnd: 80 }, "never earlier than the count ramp");
+  assert.deepEqual(grassFadeEnvelope(40, 80, 200), { fadeStart: 79, fadeEnd: 80 });
+  assert.deepEqual(grassFadeEnvelope(40, 80, NaN), { fadeStart: 40, fadeEnd: 80 });
+  assert.deepEqual(grassFadeEnvelope(1000, 1001, 0), { fadeStart: 1000, fadeEnd: 1001 });
+  // Instance budget is unchanged: the count ramp still uses the original envelope.
+  assert.equal(grassDistanceVisibleCount(1000, start, start, end, GRASS_DISTANCE_DENSITY_FACTOR), 1000);
+  assert.equal(grassDistanceVisibleCount(1000, end, start, end, GRASS_DISTANCE_DENSITY_FACTOR), 0);
 });

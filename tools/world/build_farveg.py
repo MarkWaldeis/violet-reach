@@ -101,8 +101,8 @@ class FarvegParams:
     candidate_jitter_fraction: float = 0.42
     density_scale: float = 1.0
     savanna_floor: float = 0.022
-    target_instances: int = 10000
-    max_instances: int = 10000
+    target_instances: int = 32000
+    max_instances: int = 32000
     hard_slope_deg: float = 31.0
     tree_line_start_m: float = 430.0
     tree_line_end_m: float = 650.0
@@ -116,15 +116,24 @@ class FarvegParams:
     embed_min_m: float = 1.0
     embed_max_m: float = 2.0
     gradient_step_m: float = 2.0
-    core_spacing_min_m: float = 16.0
-    core_spacing_max_m: float = 28.0
-    edge_spacing_min_m: float = 40.0
-    edge_spacing_max_m: float = 65.0
+    # Grove cores at 9-13 m (x0.6 grove tightening) close the ~11-15 m crowns into a continuous
+    # canopy; the former 16-28 m read as isolated broccoli crowns from flight height (review r4).
+    core_spacing_min_m: float = 9.0
+    core_spacing_max_m: float = 13.0
+    edge_spacing_min_m: float = 20.0
+    edge_spacing_max_m: float = 32.0
     savanna_spacing_m: float = 120.0
     grove_strength: float = 1.0
     grove_spacing_tight: float = 0.6
     grove_spacing_open: float = 1.4
     grove_bias: float = -0.259
+    # Grove-edge understory: small-scale oak/beech crowns sunk into the terrain read as bushes and
+    # saplings around and inside canopy groves from flight height.  0 disables the pass.
+    understory_density: float = 0.25
+    understory_reach_cells: int = 1
+    understory_spacing_m: float = 6.5
+    understory_scale: tuple[float, float] = (0.42, 0.62)
+    understory_embed_m: tuple[float, float] = (0.6, 1.2)
 
 
 @dataclass
@@ -463,6 +472,116 @@ def choose_variant_indices(
     return choice.astype(np.uint8), riparian.astype(np.float32)
 
 
+def hard_valid_points(env: FarvegEnvironment, params: FarvegParams, x: np.ndarray, z: np.ndarray):
+    """Hard exclusion mask (slope, water, slice, paths, monuments, treeline) for arbitrary points."""
+    hf = env.heightfield
+    terrain_y = sample_grid_bilinear(hf, x, z)
+    if env.slope_override is not None:
+        slope_deg = sample_grid_bilinear(env.slope_override, x, z).astype(np.float32)
+    else:
+        slope_deg = finite_difference_slope_degrees(hf, x, z, params.gradient_step_m)
+    water_dist = sample_grid_bilinear(env.water_dist, x, z).astype(np.float32)
+    above_water = (terrain_y - sample_grid_bilinear(env.water_level, x, z)).astype(np.float32)
+    altitude = 1.0 - macro.smoothstep(float(params.tree_line_start_m), float(params.tree_line_end_m), terrain_y)
+    valid = (
+        (slope_deg < float(params.hard_slope_deg))
+        & (above_water >= float(params.min_above_water_m))
+        & (water_dist >= float(params.water_edge_buffer_m))
+        & (~rect_inside_mask(x, z, env.slice_bounds))
+        & (path_edge_distance_points(x, z, env.paths) >= float(params.path_clearance_m))
+        & (exclusion_circle_edge_distance(x, z, env.exclusion_circles) >= float(params.monument_clearance_m))
+        & (altitude > 0.05)
+    )
+    return valid, terrain_y
+
+
+def understory_instances(
+    env: FarvegEnvironment,
+    params: FarvegParams,
+    canopy_x: np.ndarray,
+    canopy_z: np.ndarray,
+    grid_shape: tuple[int, int],
+    cell: tuple[float, float],
+) -> tuple[list[dict], dict]:
+    """Small sunk oak/beech crowns in candidate cells within ``understory_reach_cells`` of a canopy
+    tree.  Positions use their own jitter salts, keep ``understory_spacing_m`` to every canopy and
+    understory crown and are deterministic.  Priorities stay below typical canopy priorities so
+    the runtime distance thinning and target truncation drop them first."""
+    density = float(np.clip(params.understory_density, 0.0, 1.0))
+    if density <= 0.0 or len(canopy_x) == 0:
+        return [], {"understory_candidates": 0, "understory_instances": 0}
+    nz, nx = grid_shape
+    cell_x, cell_z = cell
+    hf = env.heightfield
+    cix = np.clip(((canopy_x - hf.min_x) / cell_x).astype(np.int64), 0, nx - 1)
+    ciz = np.clip(((canopy_z - hf.min_z) / cell_z).astype(np.int64), 0, nz - 1)
+    occupied = np.zeros((nz, nx), dtype=bool)
+    occupied[ciz, cix] = True
+    near = occupied.copy()
+    reach = max(1, int(params.understory_reach_cells))
+    for oz in range(-reach, reach + 1):
+        for ox in range(-reach, reach + 1):
+            if ox == 0 and oz == 0 or ox * ox + oz * oz > reach * reach + 1:
+                continue
+            shifted = np.zeros_like(occupied)
+            shifted[max(0, oz):nz + min(0, oz), max(0, ox):nx + min(0, ox)] = occupied[max(0, -oz):nz - max(0, oz), max(0, -ox):nx - max(0, ox)]
+            near |= shifted
+    iz, ix = np.nonzero(near)
+    ix = ix.astype(np.int64)
+    iz = iz.astype(np.int64)
+    keep = hash01(ix, iz, params.seed, 33) < density
+    ix, iz = ix[keep], iz[keep]
+    jitter = 0.45
+    x = hf.min_x + (ix + 0.5 + (hash01(ix, iz, params.seed, 31) - 0.5) * 2 * jitter) * cell_x
+    z = hf.min_z + (iz + 0.5 + (hash01(ix, iz, params.seed, 32) - 0.5) * 2 * jitter) * cell_z
+    valid, terrain_y = hard_valid_points(env, params, x, z)
+    ix, iz, x, z, terrain_y = ix[valid], iz[valid], x[valid], z[valid], terrain_y[valid]
+    candidates = int(len(x))
+
+    spacing = float(params.understory_spacing_m)
+    grid: dict[tuple[int, int], list[tuple[float, float]]] = {}
+    for px, pz in zip(canopy_x.tolist(), canopy_z.tolist()):
+        grid.setdefault((math.floor(px / spacing), math.floor(pz / spacing)), []).append((px, pz))
+    order = np.argsort(hash01(ix, iz, params.seed, 34), kind="stable")
+    accepted: list[int] = []
+    for i in order.tolist():
+        px, pz = float(x[i]), float(z[i])
+        gx, gz = math.floor(px / spacing), math.floor(pz / spacing)
+        ok = True
+        for ox in (-1, 0, 1):
+            for oz in (-1, 0, 1):
+                for qx, qz in grid.get((gx + ox, gz + oz), ()):
+                    if (px - qx) ** 2 + (pz - qz) ** 2 < spacing * spacing:
+                        ok = False
+                        break
+                if not ok:
+                    break
+            if not ok:
+                break
+        if ok:
+            accepted.append(i)
+            grid.setdefault((gx, gz), []).append((px, pz))
+
+    lo, hi = params.understory_scale
+    elo, ehi = params.understory_embed_m
+    out: list[dict] = []
+    for i in sorted(accepted):
+        a, b = int(ix[i]), int(iz[i])
+        h = lambda salt: float(hash01(np.array([a]), np.array([b]), params.seed, salt)[0])  # noqa: E731
+        embed_i = round(elo + h(35) * (ehi - elo), 3)
+        out.append({
+            "x": round(float(x[i]), 3),
+            "y": round(float(terrain_y[i]) - embed_i, 3),
+            "z": round(float(z[i]), 3),
+            "variant": "tree_oak_a" if h(36) < 0.58 else "tree_beech_a",
+            "scale": round(lo + h(37) * (hi - lo), 4),
+            "yaw": round(h(38) * 2.0 * math.pi, 5),
+            "priority": round(0.02 + 0.15 * h(39), 4),
+            "embed": embed_i,
+        })
+    return out, {"understory_candidates": candidates, "understory_instances": len(out)}
+
+
 # ---------------------------------------------------------------------------
 # Generation
 # ---------------------------------------------------------------------------
@@ -671,9 +790,6 @@ def generate_instances(
     # runtime loader.  Dropping lower-priority members can only increase spacing,
     # never violate the already enforced minimum distances.
     priority_order = np.argsort(-priority, kind="stable")
-    limit = min(int(params.target_instances), int(params.max_instances), len(priority_order))
-    culled = max(0, len(priority_order) - limit)
-    priority_order = priority_order[:limit]
 
     instances: list[dict] = []
     for local_i in priority_order:
@@ -693,6 +809,15 @@ def generate_instances(
                 "embed": embed_i,
             }
         )
+
+    understory, understory_stats = understory_instances(env, params, kept_x, kept_z, (nz, nx), (cell_x, cell_z))
+    stats.update(understory_stats)
+    if understory:
+        # Stable merge: canopy keeps its order on priority ties, understory follows.
+        instances = sorted(instances + understory, key=lambda inst: -inst["priority"])
+    limit = min(int(params.target_instances), int(params.max_instances), len(instances))
+    culled = max(0, len(instances) - limit)
+    instances = instances[:limit]
 
     variant_counts = {name: 0 for name in VALID_VARIANTS}
     for inst in instances:
@@ -832,6 +957,13 @@ def build_payload(result: GenerationResult, env: FarvegEnvironment, params: Farv
                 "forest_edge": [float(params.edge_spacing_min_m), float(params.edge_spacing_max_m)],
                 "savanna_accent": float(params.savanna_spacing_m),
             },
+            "understory": {
+                "density": float(params.understory_density),
+                "reach_cells": int(params.understory_reach_cells),
+                "spacing_m": float(params.understory_spacing_m),
+                "scale": [float(v) for v in params.understory_scale],
+                "embed_m": [float(v) for v in params.understory_embed_m],
+            },
             "grove": {
                 "strength": float(params.grove_strength),
                 "bias": float(params.grove_bias),
@@ -861,6 +993,292 @@ def write_farveg_json(payload: dict, path: Path) -> int:
     return path.stat().st_size
 
 
+# ---------------------------------------------------------------------------
+# Slice grove fill: full-LOD tree/bush singles inside the hand-dressed slice
+# ---------------------------------------------------------------------------
+GROVES_FORMAT = "violet-reach-slice-groves"
+GROVES_VERSION = 1
+SLICE_TREE_ASSETS = ("tree_oak_a", "tree_beech_a", "tree_willow_a", "tree_ancient_a")
+GROVE_TREE_SCALE = {
+    "tree_oak_a": (0.95, 1.25),
+    "tree_beech_a": (0.95, 1.25),
+    "tree_willow_a": (0.9, 1.15),
+    "tree_ancient_a": (1.0, 1.1),
+}
+# Coarse composition cores (metres) for non-vegetation singles; skyships float and never exclude.
+GROVE_STRUCTURE_RADII = {
+    "gate_white_a": 26.0, "column_white_a": 18.0, "crystal_spire_a": 22.0, "bridge_arch_a": 26.0,
+    "stair_terrace_a": 28.0, "arch_sandstone_a": 22.0, "monument_rib_crown_a": 70.0,
+    "monument_split_disc_a": 45.0, "island_shoal_a": 45.0, "cliff_chalk_corner_a": 26.0,
+    "cliff_chalk_wall_a": 26.0, "cliff_chalk_wall_b": 26.0, "rock_pillar_chalk_a": 16.0,
+    "ruin_wall_a": 10.0, "log_fallen_a": 6.0, "stump_roots_a": 4.0, "trunk_acacia_a": 9.0,
+    "trunk_acacia_b": 9.0, "trunk_baobab_a": 10.0,
+}
+
+
+@dataclass(frozen=True)
+class GroveFillParams:
+    seed: int = macro.SEED + 4711
+    cell_m: float = 6.0
+    jitter: float = 0.45
+    # existing slice trees seed groves: full occupancy within seed_full_m, none beyond seed_reach_m
+    seed_full_m: float = 14.0
+    seed_reach_m: float = 34.0
+    # additional new groves from low-frequency noise in otherwise empty slice land
+    new_grove_threshold: float = 0.26
+    # far-vegetation grove field (hollows, water margins, macro forest cores) also seeds groves
+    grove_field_start: float = 0.55
+    new_grove_strength: float = 0.85
+    accept: float = 0.85
+    core_spacing_m: float = 7.5
+    edge_spacing_m: float = 10.5
+    max_slope_deg: float = 27.0
+    # The 8 m slice-scatter rule left every lake/river meadow bare; low banks now take riparian
+    # willows (3 m above water, 10 m from the water edge) like the far-vegetation generator.
+    min_above_water_m: float = 3.0
+    min_water_distance_m: float = 10.0
+    max_above_water_m: float = 240.0
+    path_clearance_m: float = 4.0
+    route_clearance_m: float = 42.0
+    bookmark_radius_m: float = 26.0
+    bookmark_wedge_m: float = 95.0
+    bookmark_wedge_deg: float = 50.0
+    willow_water_m: float = 30.0
+    ancient_share: float = 0.04
+    ancient_spacing_m: float = 45.0
+    edge_bushes_per_tree: float = 0.55
+    bush_spacing_m: float = 2.6
+    max_trees: int = 1400
+    max_bushes: int = 600
+
+
+def _polyline_distance(x: np.ndarray, z: np.ndarray, polyline) -> np.ndarray:
+    pts = np.asarray(polyline, dtype=np.float64)
+    out = np.full(np.shape(x), 1e9)
+    for i in range(len(pts) - 1):
+        ax, az = pts[i]
+        bx, bz = pts[i + 1]
+        dx, dz = bx - ax, bz - az
+        t = np.clip(((x - ax) * dx + (z - az) * dz) / max(dx * dx + dz * dz, 1e-9), 0.0, 1.0)
+        out = np.minimum(out, np.hypot(x - ax - t * dx, z - az - t * dz))
+    return out
+
+
+def slice_vegetation_points(placements: list[dict]) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Existing slice tree positions (scatter centroids / singles) and all other vegetation centres."""
+    trees, other = [], []
+    for entry in placements:
+        asset = entry.get("asset", "")
+        scatter = entry.get("scatter")
+        if scatter and scatter.get("polygon"):
+            poly = np.asarray(scatter["polygon"], dtype=np.float64)
+            centre = (float(poly[:, 0].mean()), float(poly[:, 1].mean()))
+        elif "x" in entry:
+            centre = (float(entry["x"]), float(entry["z"]))
+        else:
+            continue
+        if asset in SLICE_TREE_ASSETS:
+            trees.append(centre)
+        elif asset.startswith(("bush_", "fern_")):
+            other.append(centre)
+    t = np.asarray(trees, dtype=np.float64).reshape(-1, 2)
+    o = np.asarray(other, dtype=np.float64).reshape(-1, 2)
+    return t[:, 0], t[:, 1], o[:, 0], o[:, 1]
+
+
+def _nearest_distance(x: np.ndarray, z: np.ndarray, px: np.ndarray, pz: np.ndarray, chunk: int = 4096) -> np.ndarray:
+    if len(px) == 0:
+        return np.full(np.shape(x), 1e9)
+    out = np.empty(len(x))
+    for i in range(0, len(x), chunk):
+        d = np.hypot(x[i:i + chunk, None] - px[None, :], z[i:i + chunk, None] - pz[None, :])
+        out[i:i + chunk] = d.min(axis=1)
+    return out
+
+
+def _poisson_accept(xs, zs, spacing, fixed_x, fixed_z, fixed_spacing) -> list[int]:
+    """Greedy ordered acceptance against fixed occupants and previously accepted points."""
+    cell = float(max(np.max(spacing) if len(spacing) else 1.0, fixed_spacing, 1.0))
+    grid: dict[tuple[int, int], list[tuple[float, float, float]]] = {}
+    for fx, fz in zip(fixed_x.tolist(), fixed_z.tolist()):
+        grid.setdefault((math.floor(fx / cell), math.floor(fz / cell)), []).append((fx, fz, fixed_spacing))
+    accepted = []
+    for i in range(len(xs)):
+        px, pz, req = float(xs[i]), float(zs[i]), float(spacing[i])
+        gx, gz = math.floor(px / cell), math.floor(pz / cell)
+        ok = True
+        for ox in (-1, 0, 1):
+            for oz in (-1, 0, 1):
+                for qx, qz, qreq in grid.get((gx + ox, gz + oz), ()):
+                    r = max(req, qreq)
+                    if (px - qx) ** 2 + (pz - qz) ** 2 < r * r:
+                        ok = False
+                        break
+                if not ok:
+                    break
+            if not ok:
+                break
+        if ok:
+            accepted.append(i)
+            grid.setdefault((gx, gz), []).append((px, pz, req))
+    return accepted
+
+
+def generate_slice_groves(env: FarvegEnvironment, slice_doc: dict, placements: list[dict], bookmarks: dict,
+                          params: GroveFillParams = GroveFillParams()) -> tuple[list[dict], dict]:
+    """Deterministic grove densification inside the slice as full-LOD singles.
+
+    Existing slice trees seed dense groves (occupancy 1 within ``seed_full_m``), a low-frequency
+    noise field adds a few new groves in empty slice land, and edge bushes soften the grove rims.
+    Hard rules mirror the slice tree scatter (slope 27 deg, 8-240 m above water, path clearance)
+    plus composition guards: the ground bench route corridor, every walk bookmark camera (radius
+    and forward view wedge), structure cores and the F3 rib-crown shore.
+    """
+    b = slice_doc["bounds"]
+    min_x, max_x, min_z, max_z = float(b["minX"]), float(b["maxX"]), float(b["minZ"]), float(b["maxZ"])
+    nx = int(math.ceil((max_x - min_x) / params.cell_m))
+    nz = int(math.ceil((max_z - min_z) / params.cell_m))
+    ix, iz = np.meshgrid(np.arange(nx, dtype=np.int64), np.arange(nz, dtype=np.int64))
+    ix, iz = ix.ravel(), iz.ravel()
+    x = min_x + (ix + 0.5 + (hash01(ix, iz, params.seed, 1) - 0.5) * 2 * params.jitter) * params.cell_m
+    z = min_z + (iz + 0.5 + (hash01(ix, iz, params.seed, 2) - 0.5) * 2 * params.jitter) * params.cell_m
+    inside = (x > min_x + 2) & (x < max_x - 2) & (z > min_z + 2) & (z < max_z - 2)
+    ix, iz, x, z = ix[inside], iz[inside], x[inside], z[inside]
+
+    terrain_y = sample_grid_bilinear(env.heightfield, x, z)
+    slope = finite_difference_slope_degrees(env.heightfield, x, z, 2.0)
+    water_y = sample_grid_bilinear(env.water_level, x, z)
+    water_d = sample_grid_bilinear(env.water_dist, x, z)
+    above = terrain_y - water_y
+    valid = (slope <= params.max_slope_deg) & (above >= params.min_above_water_m) & (above <= params.max_above_water_m)
+    valid &= water_d >= params.min_water_distance_m
+
+    path_d = path_edge_distance_points(x, z, slice_doc.get("paths", []))
+    valid &= path_d >= params.path_clearance_m
+    for route in bookmarks.get("routes", []):
+        if route.get("id") == "ground":
+            poly = [(k["x"], k["z"]) for k in route["keys"]]
+            valid &= _polyline_distance(x, z, poly) >= params.route_clearance_m
+    for bm in bookmarks.get("bookmarks", []):
+        if bm.get("mode") != "walk":
+            continue
+        dx, dz = x - float(bm["x"]), z - float(bm["z"])
+        d = np.hypot(dx, dz)
+        fx, fz = -math.sin(float(bm["yaw"])), -math.cos(float(bm["yaw"]))
+        cosang = (dx * fx + dz * fz) / np.maximum(d, 1e-6)
+        wedge = (d < params.bookmark_wedge_m) & (cosang > math.cos(math.radians(params.bookmark_wedge_deg)))
+        valid &= ~((d < params.bookmark_radius_m) | wedge)
+    for entry in placements:
+        radius = GROVE_STRUCTURE_RADII.get(entry.get("asset", ""))
+        if radius is None or "x" not in entry:
+            continue
+        valid &= np.hypot(x - float(entry["x"]), z - float(entry["z"])) >= radius * max(1.0, float(entry.get("scale", 1.0)))
+
+    tx, tz, ox, oz = slice_vegetation_points(placements)
+    seed_d = _nearest_distance(x, z, tx, tz)
+    seed_occ = 1.0 - macro.smoothstep(params.seed_full_m, params.seed_reach_m, seed_d)
+    noise = 0.62 * macro.value_noise(x, -z, 150.0, 91) + 0.38 * macro.value_noise(x, -z, 60.0, 92)
+    forest = np.clip(macro.forest_macro_density(x, z, slope, above), 0.0, 1.0)
+    grove = grove_field(env.heightfield, x, z, terrain_y, water_d, forest, FarvegParams.grove_bias)
+    new_occ = params.new_grove_strength * np.maximum(
+        macro.smoothstep(params.new_grove_threshold, params.new_grove_threshold + 0.22, noise),
+        macro.smoothstep(params.grove_field_start, params.grove_field_start + 0.3, grove),
+    )
+    occupancy = np.maximum(seed_occ, new_occ)
+    accept = valid & (hash01(ix, iz, params.seed, 3) < occupancy * params.accept)
+
+    cand = np.flatnonzero(accept)
+    order = np.argsort(-(occupancy[cand] + 0.05 * hash01(ix[cand], iz[cand], params.seed, 4)), kind="stable")
+    cand = cand[order]
+    spacing = np.where(occupancy[cand] > 0.6, params.core_spacing_m, params.edge_spacing_m)
+    kept = cand[np.asarray(_poisson_accept(x[cand], z[cand], spacing, np.concatenate([tx, ox]), np.concatenate([tz, oz]), params.core_spacing_m), dtype=np.int64)]
+    kept = kept[: params.max_trees]
+
+    # species: willows on the water, rare spaced ancients in grove cores, oak/beech noise patches
+    species_noise = macro.value_noise(x[kept], -z[kept], 120.0, 93)
+    trees: list[dict] = []
+    ancients: list[tuple[float, float]] = []
+    for n, i in enumerate(kept.tolist()):
+        h = lambda salt: float(hash01(np.array([ix[i]]), np.array([iz[i]]), params.seed, salt)[0])  # noqa: E731
+        if water_d[i] <= params.willow_water_m or (water_d[i] <= 55.0 and above[i] <= 20.0):
+            asset = "tree_willow_a"
+        elif occupancy[i] > 0.8 and h(5) < params.ancient_share and all(math.hypot(x[i] - ax, z[i] - az) >= params.ancient_spacing_m for ax, az in ancients):
+            asset = "tree_ancient_a"
+            ancients.append((float(x[i]), float(z[i])))
+        else:
+            asset = "tree_oak_a" if h(6) < 0.55 + 0.25 * float(species_noise[n]) else "tree_beech_a"
+        lo, hi = GROVE_TREE_SCALE[asset]
+        trees.append({
+            "asset": asset, "x": round(float(x[i]), 2), "z": round(float(z[i]), 2),
+            "yaw": round(h(7) * 2 * math.pi, 4), "scale": round(lo + h(8) * (hi - lo), 3), "y_offset": -0.12,
+            "_occ": float(occupancy[i]), "_ix": int(ix[i]), "_iz": int(iz[i]),
+        })
+
+    # edge bushes: rim trees (occupancy < 0.75) get bushes pushed outward/sideways at 4-7 m
+    bush_candidates = []
+    for tree in trees:
+        if tree["_occ"] >= 0.75:
+            continue
+        a0, b0 = np.array([tree["_ix"]]), np.array([tree["_iz"]])
+        count = params.edge_bushes_per_tree * 2
+        for k in range(3):
+            if float(hash01(a0, b0, params.seed, 20 + k)[0]) >= count / 3:
+                continue
+            ang = float(hash01(a0, b0, params.seed, 30 + k)[0]) * 2 * math.pi
+            r = 4.0 + 3.0 * float(hash01(a0, b0, params.seed, 40 + k)[0])
+            bush_candidates.append((tree["x"] + math.cos(ang) * r, tree["z"] + math.sin(ang) * r,
+                                    float(hash01(a0, b0, params.seed, 50 + k)[0]), float(hash01(a0, b0, params.seed, 60 + k)[0])))
+    bushes: list[dict] = []
+    if bush_candidates:
+        bx = np.array([c[0] for c in bush_candidates])
+        bz = np.array([c[1] for c in bush_candidates])
+        by = sample_grid_bilinear(env.heightfield, bx, bz)
+        babove = by - sample_grid_bilinear(env.water_level, bx, bz)
+        bslope = finite_difference_slope_degrees(env.heightfield, bx, bz, 2.0)
+        bvalid = (bslope <= 26.0) & (babove >= params.min_above_water_m) & (sample_grid_bilinear(env.water_dist, bx, bz) >= params.min_water_distance_m) & (path_edge_distance_points(bx, bz, slice_doc.get("paths", [])) >= 1.5)
+        bvalid &= (bx > min_x + 2) & (bx < max_x - 2) & (bz > min_z + 2) & (bz < max_z - 2)
+        for route in bookmarks.get("routes", []):
+            if route.get("id") == "ground":
+                bvalid &= _polyline_distance(bx, bz, [(k["x"], k["z"]) for k in route["keys"]]) >= params.route_clearance_m - 8
+        idx = np.flatnonzero(bvalid)
+        all_tx = np.concatenate([tx, np.array([t["x"] for t in trees])])
+        all_tz = np.concatenate([tz, np.array([t["z"] for t in trees])])
+        # bushes keep 3 m from every trunk and bush_spacing from each other/existing understory
+        trunk_ok = _nearest_distance(bx[idx], bz[idx], all_tx, all_tz) >= 3.0
+        idx = idx[trunk_ok]
+        acc = _poisson_accept(bx[idx], bz[idx], np.full(len(idx), params.bush_spacing_m), ox, oz, params.bush_spacing_m)
+        for j in idx[np.asarray(acc, dtype=np.int64)][: params.max_bushes].tolist():
+            c = bush_candidates[j]
+            bushes.append({"asset": "bush_lush_a", "x": round(c[0], 2), "z": round(c[1], 2),
+                           "yaw": round(c[2] * 2 * math.pi, 4), "scale": round(0.72 + c[3] * 0.33, 3), "y_offset": -0.05})
+
+    for tree in trees:
+        for key in ("_occ", "_ix", "_iz"):
+            tree.pop(key)
+    counts: dict[str, int] = {}
+    for item in trees + bushes:
+        counts[item["asset"]] = counts.get(item["asset"], 0) + 1
+    stats = {
+        "candidates": int(len(x)), "valid": int(np.count_nonzero(valid)), "accepted": int(np.count_nonzero(accept)),
+        "existing_trees": int(len(tx)), "trees": len(trees), "bushes": len(bushes), "asset_counts": dict(sorted(counts.items())),
+    }
+    return trees + bushes, stats
+
+
+def build_groves_payload(placements: list[dict], stats: dict, params: GroveFillParams) -> dict:
+    return {
+        "format": GROVES_FORMAT,
+        "version": GROVES_VERSION,
+        "generator": "tools/world/build_farveg.py --groves-out",
+        "seed": int(params.seed),
+        "note": "Additive full-LOD singles inside the slice; world/placements.json stays untouched.",
+        "params": {k: (list(v) if isinstance(v, tuple) else v) for k, v in params.__dict__.items()},
+        "stats": stats,
+        "placement_count": len(placements),
+        "placements": placements,
+    }
+
+
 def main(argv: list[str] | None = None) -> None:
     t0 = time.monotonic()
     ap = argparse.ArgumentParser(description=__doc__)
@@ -882,6 +1300,7 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--path-clearance", type=float, default=FarvegParams.path_clearance_m, help="clearance beyond path edge in metres")
     ap.add_argument("--monument-clearance", type=float, default=FarvegParams.monument_clearance_m, help="clearance beyond coarse monument circles in metres")
     ap.add_argument("--dry-run", action="store_true", help="generate and print statistics without writing output")
+    ap.add_argument("--groves-out", type=Path, default=None, help="also write the slice grove-fill singles JSON here")
     args = ap.parse_args(argv)
 
     if args.target_instances > args.max_instances:
@@ -920,6 +1339,16 @@ def main(argv: list[str] | None = None) -> None:
     else:
         print(f"[3/3] Writing {args.out}...", flush=True)
         bytes_written = write_farveg_json(payload, args.out)
+
+    if args.groves_out is not None or args.dry_run:
+        slice_doc = json.loads((args.world_dir / "slice.json").read_text(encoding="utf-8"))
+        placements_doc = load_json_if_exists(args.world_dir / "placements.json", {"placements": []})
+        bookmarks_doc = load_json_if_exists(args.world_dir / "bookmarks.json", {})
+        grove_params = GroveFillParams()
+        groves, grove_stats = generate_slice_groves(env, slice_doc, placements_doc["placements"], bookmarks_doc, grove_params)
+        print(f"GROVES: {grove_stats}", flush=True)
+        if args.groves_out is not None and not args.dry_run:
+            write_farveg_json(build_groves_payload(groves, grove_stats, grove_params), args.groves_out)
 
     dt = time.monotonic() - t0
     counts = result.stats.get("variant_counts", {})

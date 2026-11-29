@@ -20,7 +20,7 @@ import { adapterInfo, FrameHistory, FrameStability, STABLE_FRAMES, trackTextures
 import { freezeWorldTime, worldTimeFrozen } from "./world-time.ts";
 import { GrassMacroSampler } from "./grass-macro.ts";
 import { GRASS_QUALITY, GrassSystem, grassSectorSlotUpperBound } from "./grass-system.ts";
-import { FarVegetation, parseFarvegPayload, resolveFarvegOptions } from "./far-vegetation.ts";
+import { FarVegetation, parseFarvegPayload, parseSliceGrovesPayload, resolveFarvegOptions } from "./far-vegetation.ts";
 import { createLandmarkEffects, hasLandmarkEffects, validateSliceEffects } from "./landmark-effects.ts";
 
 const stage = document.querySelector<HTMLElement>("#stage")!;
@@ -126,13 +126,17 @@ async function main() {
     })
     : undefined;
   if (landmarkEffects) scene.add(landmarkEffects.group);
-  const assets = slice && !params.has("noassets") ? await sliceAssets(slice, terrain, params, quality.assetDistanceScale, renderer) : undefined;
+  const groves = slice && !params.has("noassets") && !params.has("nogroves")
+    ? parseSliceGrovesPayload(await readJSON<unknown>("./farveg/groves.json"))
+    : [];
+  const assets = slice && !params.has("noassets") ? await sliceAssets(slice, terrain, params, quality.assetDistanceScale, renderer, groves) : undefined;
   if (assets) scene.add(assets.group);
   let farveg: FarVegetation | undefined;
   if (slice && !params.has("nofarveg")) {
     status.textContent = "Fernvegetation wird geladen …";
     const payload = parseFarvegPayload(await readJSON<unknown>("./farveg/farveg.json"));
     farveg = await FarVegetation.load(payload, resolveFarvegOptions(quality.assetDistanceScale), renderer);
+    if (!params.has("nofarvegocclusion")) farveg.setHeightSampler((x, z) => terrain.heightAt(x, z));
     scene.add(farveg.group);
   }
   let grass: GrassSystem | undefined;
