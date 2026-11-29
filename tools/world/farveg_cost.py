@@ -126,7 +126,7 @@ def farveg_cost(instances: list[dict], cam: np.ndarray, yaw: float, pitch: float
     return int(ok.sum()), int(tris)
 
 
-def slice_cost(instances: list[dict], cam: np.ndarray, yaw: float, pitch: float, agl: float, asset_options: dict):
+def slice_cost(instances: list[dict], cam: np.ndarray, yaw: float, pitch: float, agl: float, asset_options: dict, old_reflection: bool = False):
     if not instances:
         return 0, 0, 0
     visible = tris = shadow_lod0 = 0
@@ -148,6 +148,16 @@ def slice_cost(instances: list[dict], cam: np.ndarray, yaw: float, pitch: float,
             lod = min(lod, len(dists) - 1)
             bark, leaf = TREE_LOD_TRIS[asset][lod]
             tris += bark + leaf
+            if asset.startswith("tree_"):
+                # LOD0 trees cast shadows through the LOD1 proxy (instance-assets.ts, shadowLODs 1)
+                if lod == 0:
+                    tris += sum(TREE_LOD_TRIS[asset][1])
+                if old_reflection:
+                    # before: LOD>=1 main meshes joined the reflection layer, LOD0 used a LOD1 proxy
+                    tris += bark + leaf if lod >= 1 else sum(TREE_LOD_TRIS[asset][1])
+                else:
+                    # now: one coarsest-LOD reflection proxy per instance (mirror frustum ~ camera frustum here)
+                    tris += sum(TREE_LOD_TRIS[asset][-1])
             visible += 1
             shadow_lod0 += lod == 0
     return visible, tris, shadow_lod0
@@ -178,15 +188,30 @@ def main(argv: list[str] | None = None) -> None:
         for p in g["placements"]:
             y = float(fv.sample_grid_bilinear(env.heightfield, np.array([p["x"]]), np.array([p["z"]]))[0])
             groves.append({**p, "y": y + float(p.get("y_offset", 0.0))})
-    print(f"farveg instances {len(farveg)}, grove fill {len(groves)}")
-    print(f"{'pose':12s} {'farveg vis':>10s} {'farveg tris':>12s} {'occl. vis':>9s} {'occl. tris':>11s} {'grove vis':>9s} {'grove tris':>11s} {'LOD0':>5s}")
+    existing = []
+    placements = json.loads((fv.WORLD_DIR / "placements.json").read_text(encoding="utf-8"))["placements"]
+    for p in placements:
+        if p["asset"] not in TREE_LOD_TRIS:
+            continue
+        if "scatter" in p:
+            poly = np.asarray(p["scatter"]["polygon"])
+            x, z, scale = float(poly[:, 0].mean()), float(poly[:, 1].mean()), float(np.mean(p["scatter"]["scale"]))
+        else:
+            x, z, scale = float(p["x"]), float(p["z"]), float(p.get("scale", 1.0))
+        y = float(fv.sample_grid_bilinear(env.heightfield, np.array([x]), np.array([z]))[0])
+        existing.append({"asset": p["asset"], "x": x, "z": z, "y": y, "scale": scale})
+    print(f"farveg instances {len(farveg)}, grove fill {len(groves)}, existing slice trees/bushes {len(existing)}")
+    print(f"{'pose':12s} {'farveg vis':>10s} {'farveg tris':>12s} {'occl. vis':>9s} {'occl. tris':>11s} {'slice old':>10s} {'slice new':>10s} {'grove vis':>9s} {'grove tris':>11s} {'LOD0':>5s}")
     for name, p in poses(fv.WORLD_DIR):
         ground = float(fv.sample_grid_bilinear(env.heightfield, np.array([p["x"]]), np.array([p["z"]]))[0])
         cam = np.array([p["x"], ground + float(p["agl"]), p["z"]])
         fvis, ftris = farveg_cost(farveg, cam, p["yaw"], p["pitch"], priority_cut=args.priority_cut)
         ovis, otris = farveg_cost(farveg, cam, p["yaw"], p["pitch"], priority_cut=args.priority_cut, horizon=horizon_table(env, cam))
-        gvis, gtris, g0 = slice_cost(groves, cam, p["yaw"], p["pitch"], float(p["agl"]), slice_doc.get("asset_options", {}))
-        print(f"{name:12s} {fvis:10d} {ftris:12,d} {ovis:9d} {otris:11,d} {gvis:9d} {gtris:11,d} {g0:5d}")
+        opts = slice_doc.get("asset_options", {})
+        _, eold, _ = slice_cost(existing, cam, p["yaw"], p["pitch"], float(p["agl"]), opts, old_reflection=True)
+        _, enew, _ = slice_cost(existing, cam, p["yaw"], p["pitch"], float(p["agl"]), opts)
+        gvis, gtris, g0 = slice_cost(groves, cam, p["yaw"], p["pitch"], float(p["agl"]), opts)
+        print(f"{name:12s} {fvis:10d} {ftris:12,d} {ovis:9d} {otris:11,d} {eold:10,d} {enew:10,d} {gvis:9d} {gtris:11,d} {g0:5d}")
 
 
 if __name__ == "__main__":

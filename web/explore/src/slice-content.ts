@@ -64,11 +64,12 @@ export function expandSlicePlacements(
   });
 }
 
-export async function sliceAssets(slice: Slice, terrain: TerrainStream, params: URLSearchParams, distanceScale = 1, renderer?: WebGPURenderer) {
+export async function sliceAssets(slice: Slice, terrain: TerrainStream, params: URLSearchParams, distanceScale = 1, renderer?: WebGPURenderer, extraPlacements: Placement[] = []) {
   const [document, hydrology] = await Promise.all([
     readJSON<{ placements: Placement[] }>("./placements.json"), readJSON<Hydrology>("./hydrology.json"),
   ]);
-  const entries = slicePlacementEntries(document.placements, slice.bounds, params);
+  // extraPlacements: additive offline grove fill (public/farveg/groves.json); same asset batches.
+  const entries = slicePlacementEntries([...document.placements, ...extraPlacements], slice.bounds, params);
   const skipAssets = new Set((params.get("skipassets") ?? "").split(",").map((id) => id.trim()).filter(Boolean));
   const instances = expandSlicePlacements(entries, slice, terrain, hydrology).filter((p) => !skipAssets.has(p.asset));
   const maxDistance = params.has("assetDistance") ? Number(params.get("assetDistance")) : undefined;
