@@ -7,6 +7,12 @@
 - Asset gate: `python tools/vr.py check`
 - World checks: `python tools/world/test_world.py` and relevant `tools/world/test_*.py`
 
+## Generative media
+
+- Always use Grok for image generation when images are needed for this project.
+- Use Grok for video generation when videos are needed or useful for this project.
+- Prefer Grok whenever it meaningfully helps with visual asset ideation or generation; do not fall back to placeholder or purely procedural substitutes when Grok can produce the needed image/video/reference.
+
 ## QA captures
 
 - Captures belong in `C:\Users\Mark Waldeis\devin-screenshots\violet-reach\`.
