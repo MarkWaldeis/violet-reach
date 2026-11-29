@@ -11,19 +11,24 @@ const hooks = registerHooks({
     return { format: "module", shortCircuit: true, source: `export default ${JSON.stringify(raw)};` };
   },
 });
-const { DEFAULT_SHADOWS, setupAtmosphere } = await import("../src/atmosphere.ts");
+const { AERIAL_PERSPECTIVE, DEFAULT_SHADOWS, aerialFogFactor, setupAtmosphere, sunDirection } = await import("../src/atmosphere.ts");
 const { DEFAULT_EXPOSURE, resolvePostConfig, resolveToneMapping } = await import("../src/post-processing.ts");
 const { QUALITY } = await import("../src/quality.ts");
 hooks.deregister();
 
-test("cream cloud fill keeps limestone warm in shade without changing its albedo", () => {
+test("coloured ambient: cool sky fill above, warm ground bounce below, warm lower sun", () => {
   const scene = new Scene();
   const { sun } = setupAtmosphere(scene);
   const fills = scene.children.filter((light): light is HemisphereLight => light instanceof HemisphereLight);
   assert.equal(fills.length, 1);
   const fill = fills[0];
-  assert.ok(fill.color.r > fill.color.b);
-  assert.ok(fill.groundColor.r > fill.groundColor.b);
+  assert.ok(fill.color.b > fill.color.r, "sky fill should be cool");
+  assert.ok(fill.groundColor.r > fill.groundColor.b * 1.1, "ground bounce should be warm");
+  assert.ok(sun.color.r > sun.color.b * 1.15, "sun should be golden");
+  const elevation = Math.asin(sunDirection.y) * 180 / Math.PI;
+  assert.ok(elevation > 22 && elevation < 30, `sun elevation ${elevation}`);
+  // Azimuth stays on the G2 backlight bookmark (yaw 0.735 rad).
+  assert.ok(Math.abs(Math.atan2(-sunDirection.x, -sunDirection.z) - 0.735) < 0.01);
   assert.ok(fill.color.b > 0.4);
   assert.ok(fill.intensity > 0 && fill.intensity <= 0.6);
   assert.equal(DEFAULT_SHADOWS.shadowCascades, 4);
@@ -68,4 +73,33 @@ test("post-processing tiers and URL switches resolve deterministically", () => {
   assert.equal(resolveToneMapping(q("tonemapping=AGX&exposure=1.05")).toneMapping, AgXToneMapping);
   assert.throws(() => resolveToneMapping(q("tonemapping=reinhard")), /tonemapping/);
   assert.throws(() => resolveToneMapping(q("exposure=0")), /exposure/);
+});
+
+test("aerial perspective keeps the foreground crisp and fades distant low terrain toward the sky", () => {
+  // Walk-level foreground (gate/pillars within ~100 m) stays untouched.
+  assert.equal(aerialFogFactor(60, 182, 182), 0);
+  assert.equal(aerialFogFactor(AERIAL_PERSPECTIVE.startM, 200, 190), 0);
+  // Midground gets a light veil, far ridges a clear lift toward the haze colour.
+  const mid = aerialFogFactor(400, 210, 190);
+  const ridge = aerialFogFactor(2000, 210, 450);
+  const far = aerialFogFactor(6000, 550, 700);
+  assert.ok(mid > 0.05 && mid < 0.2, `mid ${mid}`);
+  assert.ok(ridge > 0.38 && ridge < 0.6, `ridge ${ridge}`);
+  assert.ok(far <= AERIAL_PERSPECTIVE.maxFog && far > 0.6, `far ${far}`);
+  // Height falloff: the same distance through a low valley is hazier than along high ground.
+  assert.ok(aerialFogFactor(1500, 190, 185) > aerialFogFactor(1500, 700, 700));
+  // Monotonic in distance.
+  let previous = 0;
+  for (let d = 0; d <= 8000; d += 250) {
+    const value = aerialFogFactor(d, 300, 300);
+    assert.ok(value >= previous);
+    previous = value;
+  }
+});
+
+test("scene fog is a custom aerial-perspective node", () => {
+  const scene = new Scene();
+  setupAtmosphere(scene);
+  assert.ok(scene.fogNode);
+  assert.ok(scene.backgroundNode);
 });

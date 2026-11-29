@@ -11,7 +11,7 @@ import {
 
 // Keep detail-maps importable in bare Node tests: atmosphere.ts/palette.ts use Vite-only raw JSON.
 // These constants are the normalized values of atmosphere.ts sunDirection and palette violet_glow.
-const DETAIL_SUN_DIRECTION = vec3(-0.5690634, 0.5284160, -0.6300345);
+const DETAIL_SUN_DIRECTION = vec3(-0.5988705, 0.4491529, -0.6630352);
 const CRYSTAL_GLOW_LINEAR = vec3(0.7454042, 0.5271151, 0.7454042);
 
 interface DetailTextureEntry {
