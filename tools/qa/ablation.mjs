@@ -1,6 +1,7 @@
 // Serial ablation-matrix runner for controlled QA query overrides.
 //
 //   node tools/qa/ablation.mjs --spec tools/qa/ablation.example.json --run my-matrix [--only G1,G5] [--dry-run]
+//   node tools/qa/ablation.mjs --spec matrix.json --run existing-matrix --analyze-only   (offline report rebuild)
 //
 // Each variant is one complete capture.mjs run.  Variant processes are awaited one at a time —
 // never overlapped — because concurrent GPU captures are not valid measurements.  After the
@@ -191,7 +192,9 @@ function renderMarkdown(report) {
   lines.push("- Pixel deltas are measurements of the ablation effect, not failures. Missing files, invalid backends, broken query wiring, camera mismatch and missing content are failures.");
   lines.push("- Nonzero asset/farveg signature differences are expected for effective content/visibility knobs; equality rows help identify no-op ablations.");
   lines.push("- Texture bytes and allocation counters are diagnostic warnings because reuse may retain pooled resources without changing final pixels.");
-  lines.push("- Every capture command is present in `<variant>.capture.log`; machine-readable details are in [ablation.json](ablation.json).");
+  lines.push(report.serialExecution
+    ? "- Every capture command is present in `<variant>.capture.log`; machine-readable details are in [ablation.json](ablation.json)."
+    : "- This report was rebuilt with `--analyze-only` from existing variant captures; machine-readable details are in [ablation.json](ablation.json).");
   return `${lines.join("\n")}\n`;
 }
 
@@ -265,10 +268,6 @@ try {
   exitCode = 1;
   report.anomalies.validation.push({ severity: "error", code: "tooling-error", message: String(error.message ?? error), stack: String(error.stack ?? "") });
   console.error(error.stack ?? error);
-} finally {
-  // Analysis is intentionally outside the capture loop below; this first write preserves capture
-  // evidence even if analysis itself fails.  It is rewritten after the matrix analysis completes.
-  writeFileSync(join(outDir, "ablation.partial.json"), JSON.stringify({ ...report, matrix: undefined, anomalies: { ...report.anomalies, all: undefined } }, null, 2) + "\n");
 }
 
 function pushVariantAnomaly(variantId, item) {
@@ -389,8 +388,7 @@ try {
     changedRows: report.matrix.filter((row) => row.effect === "changed").length,
     failedRows: report.matrix.filter((row) => row.verdict === "fail").length,
   };
-  if (errors.length || (args["strict-warnings"] && warnings.length)) exitCode = Math.max(exitCode, 4);
-  else if (exitCode !== 1) exitCode = 0;
+  if (exitCode !== 1) exitCode = errors.length || (args["strict-warnings"] && warnings.length) ? 4 : 0;
   writeFileSync(join(outDir, "ablation.json"), JSON.stringify(report, null, 2) + "\n");
   writeFileSync(join(outDir, "ablation.md"), renderMarkdown(report));
 }

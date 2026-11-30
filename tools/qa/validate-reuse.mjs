@@ -129,7 +129,12 @@ function renderMarkdown(report) {
   lines.push("");
   lines.push("## Anomalies");
   lines.push("");
-  const anomalies = [...report.anomalies.fresh.map((a) => ({ ...a, source: "fresh" })), ...report.anomalies.reuse.map((a) => ({ ...a, source: "reuse" })), ...report.anomalies.validation];
+  const anomalies = [
+    ...report.anomalies.fresh.map((a) => ({ ...a, source: "fresh" })),
+    ...report.anomalies.reuse.map((a) => ({ ...a, source: "reuse" })),
+    ...(report.anomalies.pairs ?? []).map((a) => ({ ...a, source: `pair/${a.side ?? "both"}` })),
+    ...report.anomalies.validation,
+  ];
   if (!anomalies.length) lines.push("No anomalies detected.");
   else {
     lines.push("| severity | source | code | message |");
@@ -161,7 +166,7 @@ const report = {
   captures: {},
   artifacts: {},
   bookmarks: [],
-  anomalies: { fresh: [], reuse: [], validation: [] },
+  anomalies: { fresh: [], reuse: [], pairs: [], validation: [] },
   summary: {},
 };
 let exitCode = 0;
@@ -250,6 +255,7 @@ try {
     });
     allPairErrors.push(...evaluation.errors);
     allPairWarnings.push(...evaluation.warnings);
+    report.anomalies.pairs.push(...evaluation.errors, ...evaluation.warnings);
     report.bookmarks.push({
       id,
       verdict: evaluation.verdict,
