@@ -74,6 +74,7 @@ interface RtinLayout {
 }
 
 const layouts = new Map<number, RtinLayout>();
+const exactErrorCaches = new WeakMap<Float32Array, Map<number, number>>();
 
 function rtinLayout(n: number): RtinLayout {
   assertRtinGrid(n);
@@ -155,8 +156,8 @@ function propagateRtinErrorClosure(errors: Float32Array, n: number) {
 }
 
 /**
- * Builds an adaptive RTIN mesh. Boundary vertices outside the shared simplified edge set are not
- * introduced by interior refinement; active edge vertices are forced through the error pyramid.
+ * Builds an adaptive RTIN mesh. Active shared-edge vertices are forced through the error pyramid;
+ * interior relief may refine the edge further, exactly as in the underlying RTIN hierarchy.
  */
 export function buildRtinTerrainMesh(
   m: TerrainManifest,
@@ -183,33 +184,58 @@ export function buildRtinTerrainMesh(
   }
   propagateRtinErrorClosure(forcedErrors, n);
 
-  const vertexAt = new Uint32Array(n * n);
-  let numVertices = 0, numTriangles = 0;
+  let exactCache = exactErrorCaches.get(errors);
+  if (!exactCache) {
+    exactCache = new Map();
+    exactErrorCaches.set(errors, exactCache);
+  }
+  const exactTriangleError = (ax: number, ay: number, bx: number, by: number, cx: number, cy: number) => {
+    const aIndex = ay * n + ax, bIndex = by * n + bx, cIndex = cy * n + cx;
+    const cacheKey = aIndex + bIndex * 131072 + cIndex * 17179869184;
+    const cached = exactCache.get(cacheKey);
+    if (cached !== undefined) return cached;
+    const ha = heights[aIndex], hb = heights[bIndex], hc = heights[cIndex];
+    const denominator = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy);
+    let error = 0;
+    for (let z = Math.min(ay, by, cy); z <= Math.max(ay, by, cy); z++) {
+      for (let x = Math.min(ax, bx, cx); x <= Math.max(ax, bx, cx); x++) {
+        const u = ((by - cy) * (x - cx) + (cx - bx) * (z - cy)) / denominator;
+        const v = ((cy - ay) * (x - cx) + (ax - cx) * (z - cy)) / denominator;
+        if (u < -1e-9 || v < -1e-9 || u + v > 1 + 1e-9) continue;
+        const interpolated = u * ha + v * hb + (1 - u - v) * hc;
+        error = Math.max(error, Math.abs(interpolated - heights[z * n + x]));
+      }
+    }
+    exactCache.set(cacheKey, error);
+    return error;
+  };
   const shouldSplit = (ax: number, ay: number, bx: number, by: number, cx: number, cy: number) => {
     const mx = (ax + bx) >> 1, my = (ay + by) >> 1;
     if (Math.abs(ax - cx) + Math.abs(ay - cy) <= 1) return false;
-    if (forcedErrors[my * n + mx] <= toleranceM) return false;
-    return !(mx === 0 || mx === max || my === 0 || my === max) || boundaryActive(mx, my);
+    return forcedErrors[my * n + mx] > toleranceM || exactTriangleError(ax, ay, bx, by, cx, cy) > toleranceM;
   };
-  const countElements = (ax: number, ay: number, bx: number, by: number, cx: number, cy: number) => {
+  const leaves: number[] = [];
+  const collectTriangle = (ax: number, ay: number, bx: number, by: number, cx: number, cy: number) => {
     const mx = (ax + bx) >> 1, my = (ay + by) >> 1;
     if (shouldSplit(ax, ay, bx, by, cx, cy)) {
-      countElements(cx, cy, ax, ay, mx, my);
-      countElements(bx, by, cx, cy, mx, my);
-    } else {
-      const ai = ay * n + ax, bi = by * n + bx, ci = cy * n + cx;
-      vertexAt[ai] = vertexAt[ai] || ++numVertices;
-      vertexAt[bi] = vertexAt[bi] || ++numVertices;
-      vertexAt[ci] = vertexAt[ci] || ++numVertices;
-      numTriangles++;
-    }
+      collectTriangle(cx, cy, ax, ay, mx, my);
+      collectTriangle(bx, by, cx, cy, mx, my);
+    } else leaves.push(ax, ay, bx, by, cx, cy);
   };
-  countElements(0, 0, max, max, max, 0);
-  countElements(max, max, 0, 0, 0, max);
+  collectTriangle(0, 0, max, max, max, 0);
+  collectTriangle(max, max, 0, 0, 0, max);
 
+  const vertexAt = new Uint32Array(n * n);
+  let numVertices = 0;
+  for (let i = 0; i < leaves.length; i += 6) {
+    for (let v = 0; v < 6; v += 2) {
+      const at = leaves[i + v + 1] * n + leaves[i + v];
+      vertexAt[at] = vertexAt[at] || ++numVertices;
+    }
+  }
   const positions = new Float32Array(numVertices * 3);
   const normals = new Float32Array(numVertices * 3);
-  const triangles = new Uint32Array(numTriangles * 3);
+  const triangles = new Uint32Array(leaves.length / 2);
   const step = m.tileSize / max;
   let triangleIndex = 0;
   const writeVertex = (index: number, sx: number, sz: number) => {
@@ -226,25 +252,18 @@ export function buildRtinTerrainMesh(
     normals[p + 1] = 1 / length;
     normals[p + 2] = -dz / length;
   };
-  const processTriangle = (ax: number, ay: number, bx: number, by: number, cx: number, cy: number) => {
-    const mx = (ax + bx) >> 1, my = (ay + by) >> 1;
-    if (shouldSplit(ax, ay, bx, by, cx, cy)) {
-      processTriangle(cx, cy, ax, ay, mx, my);
-      processTriangle(bx, by, cx, cy, mx, my);
-    } else {
-      const a = vertexAt[ay * n + ax] - 1;
-      const b = vertexAt[by * n + bx] - 1;
-      const c = vertexAt[cy * n + cx] - 1;
-      writeVertex(a, ax, ay);
-      writeVertex(b, bx, by);
-      writeVertex(c, cx, cy);
-      triangles[triangleIndex++] = a;
-      triangles[triangleIndex++] = b;
-      triangles[triangleIndex++] = c;
-    }
-  };
-  processTriangle(0, 0, max, max, max, 0);
-  processTriangle(max, max, 0, 0, 0, max);
+  for (let i = 0; i < leaves.length; i += 6) {
+    const ax = leaves[i], ay = leaves[i + 1], bx = leaves[i + 2], by = leaves[i + 3], cx = leaves[i + 4], cy = leaves[i + 5];
+    const a = vertexAt[ay * n + ax] - 1;
+    const b = vertexAt[by * n + bx] - 1;
+    const c = vertexAt[cy * n + cx] - 1;
+    writeVertex(a, ax, ay);
+    writeVertex(b, bx, by);
+    writeVertex(c, cx, cy);
+    triangles[triangleIndex++] = a;
+    triangles[triangleIndex++] = b;
+    triangles[triangleIndex++] = c;
+  }
 
   const geometry = new BufferGeometry();
   geometry.setAttribute("position", new BufferAttribute(positions, 3));
