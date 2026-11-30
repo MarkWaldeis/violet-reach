@@ -352,8 +352,9 @@ export function createCloudBillboards(sunDir: Vector3): InstancedMesh {
   const scatteredDirect = direct.max(0).pow(1.05);
   const undersideBounce = ny.mul(0.26).add(0.14);
   const viewOut = frontAttr.xyz.negate();
-  const sunForward = dot(viewOut, sVec).max(0);
-  const rimGlow = sunForward.pow(6).mul(smoothstep(0.95, 0.2, rawAlpha)).mul(0.55);
+  const sunCos = dot(viewOut, sVec);
+  const sunForward = sunCos.max(0);
+  const rimGlow = sunForward.pow(6).mul(smoothstep(0.95, 0.2, rawAlpha)).mul(0.68);
 
   const litCream = color(new Color("#FFF6E4")).mul(1.38);
   const warmShadow = color(new Color("#8891A4")).mul(0.88);
@@ -366,8 +367,17 @@ export function createCloudBillboards(sunDir: Vector3): InstancedMesh {
     .add(cloudShade.mul(amb.mul(0.46).add(undersideBounce.mul(0.12))))
     .mul(tint);
 
-  // Subtle horizon veil integration without washing out volumetric cloud relief
-  const horizonVeil = color(new Color("#E4DCCB")).mul(1.02);
+  // Subtle horizon veil integration without washing out volumetric cloud relief. The fixed
+  // cream veil now leans warm only in the sun-forward direction and slightly cool anti-sun,
+  // matching the aerial inscatter instead of sitting on the sky ring as a constant wash.
+  const neutralHorizonVeil = color(new Color("#E4DCCB")).mul(1.02);
+  const warmHorizonVeil = color(swatch("cloud_cream").clone().lerp(swatch("accent_ochre"), 0.24)).mul(1.05);
+  const coolHorizonVeil = color(swatch("cloud_cream").clone().lerp(swatch("sky_blue"), 0.42)).mul(0.96);
+  const veilWarmth = sunForward.mul(sunForward).mul(0.55);
+  const antiSunward = sunCos.negate().max(0);
+  const veilCooling = antiSunward.mul(antiSunward).mul(0.22);
+  const sunwiseVeil = mix(neutralHorizonVeil, warmHorizonVeil, veilWarmth);
+  const horizonVeil = mix(sunwiseVeil, coolHorizonVeil, veilCooling);
   const horizonMix = metaAttr.w.oneMinus().mul(0.28).add(qUV.y.oneMinus().mul(0.08)).clamp(0, 0.34);
   const finalCol = mix(rawCol, horizonVeil, horizonMix);
 
