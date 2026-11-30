@@ -25,6 +25,7 @@ SEED = 73129
 DEFAULT_PREVIEWS = Path.home() / "devin-screenshots" / "violet-reach" / "terrain-r8"
 SLICE_TOUCHED_TILES = {"8_10", "8_11", "9_10", "9_11"}
 EROSION_KDT = 0.005
+DEFAULT_STAGES = "A"
 EROSION_DIFFUSE_KD = 0.01
 
 
@@ -816,7 +817,7 @@ def parse_stages(value):
     return stages
 
 
-def run(out=None, stats=False, previews=DEFAULT_PREVIEWS, stages="A,B,C", kdt=EROSION_KDT):
+def run(out=None, stats=False, previews=DEFAULT_PREVIEWS, stages=DEFAULT_STAGES, kdt=EROSION_KDT):
     started = time.perf_counter()
     selected = parse_stages(stages)
     out = Path(out) if out else ROOT / "world/terrain/runtime"
@@ -922,7 +923,7 @@ def main(argv=None):
     parser.add_argument("--out", default=str(ROOT / "world/terrain/runtime"))
     parser.add_argument("--stats", action="store_true")
     parser.add_argument("--previews", default=str(DEFAULT_PREVIEWS))
-    parser.add_argument("--stages", default="A,B,C")
+    parser.add_argument("--stages", default=DEFAULT_STAGES)
     parser.add_argument("--erode-kdt", type=float, default=EROSION_KDT)
     args = parser.parse_args(argv)
     run(args.out, args.stats, args.previews, args.stages, args.erode_kdt)
