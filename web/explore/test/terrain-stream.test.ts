@@ -131,6 +131,44 @@ test("stream readiness includes unfinished LOD refinement and clears after all g
   terrain.dispose(); material.dispose();
 });
 
+
+test("RTIN LOD switches reuse cached geometry and removal disposes the cache", async (t) => {
+  const m = { version: 1 as const, tilesX: 4, tilesZ: 1, tileSize: 512, samples: 65, originX: 0, originZ: 0, minHeight: 0, maxHeight: 100 };
+  t.mock.method(globalThis, "fetch", async () => new Response(new Uint16Array(m.samples ** 2).fill(13107).buffer));
+  const material = new MeshBasicMaterial(), terrain = new TerrainStream(m, new URL("https://terrain.test/manifest.json"), material);
+  await terrain.preloadHeights({ minX: 0, minZ: 0, maxX: 10, maxZ: 10 });
+  const directTile = () => terrain.group.children.find((child) => child.position.x === 0 && child.position.z === 0 && child.castShadow) as Mesh | undefined;
+
+  terrain.update(1600, 256, 0);
+  const mesh = directTile();
+  assert.ok(mesh, "pinned tile is active");
+  assert.ok(mesh.geometry.name.endsWith("LOD1"), `initial geometry ${mesh.geometry.name}`);
+  assert.ok(terrain.rtinPrewarmStats.pending > 0, "RTIN prewarm work is queued");
+  await terrain.prewarmRtin();
+  assert.equal(terrain.rtinPrewarmStats.pending, 0, "explicit drain empties the prewarm queue");
+  const lod1 = mesh.geometry;
+  let lod1Disposals = 0;
+  const disposeLod1 = lod1.dispose.bind(lod1);
+  lod1.dispose = () => { lod1Disposals++; disposeLod1(); };
+
+  terrain.update(2600, 256, 1);
+  assert.ok(mesh.geometry.name.endsWith("LOD2"), `switched geometry ${mesh.geometry.name}`);
+  assert.notEqual(mesh.geometry, lod1);
+  terrain.update(1600, 256, 2);
+  assert.equal(mesh.geometry, lod1, "LOD1 switch reuses the cached object");
+  assert.equal(lod1Disposals, 0, "cached LOD1 is not disposed during swaps");
+
+  const reflection = terrain.group.children.find((child) => child.position.x === 0 && child.position.z === 0 && !child.castShadow) as Mesh | undefined;
+  assert.ok(reflection, "reflection cache exists");
+  let reflectionDisposals = 0;
+  const disposeReflection = reflection.geometry.dispose.bind(reflection.geometry);
+  reflection.geometry.dispose = () => { reflectionDisposals++; disposeReflection(); };
+  terrain.dispose();
+  assert.equal(lod1Disposals, 1, "cached direct geometry is disposed exactly once on removal");
+  assert.equal(reflectionDisposals, 1, "cached reflection geometry is disposed exactly once on removal");
+  material.dispose();
+});
+
 test("resetStreamingState forgets terrain LOD hysteresis for order-independent captures", async (t) => {
   const m = { version: 1 as const, tilesX: 8, tilesZ: 1, tileSize: 256, samples: 17, originX: 0, originZ: 0, minHeight: 0, maxHeight: 10 };
   t.mock.method(globalThis, "fetch", async () => new Response(new ArrayBuffer(m.samples ** 2 * 2)));

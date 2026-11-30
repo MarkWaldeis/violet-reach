@@ -288,6 +288,9 @@ async function main() {
 
   status.textContent = "Materialien werden vorbereitet …";
   terrain.update(position.x, position.z, performance.now());
+  status.textContent = "Adaptive Gelände-Detailstufen werden vorbereitet …";
+  await terrain.prewarmRtin();
+  mark("rtinPrewarm");
   const post = createPostProcessing(renderer, scene, camera, quality, params);
   mark("post");
   await waitForCloudAtlas();
