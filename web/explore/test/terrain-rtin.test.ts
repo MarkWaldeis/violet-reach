@@ -62,6 +62,69 @@ function boundarySamples(geometry: BufferGeometry, edge: "x0" | "x1") {
   return [...result].sort((a, b) => a - b);
 }
 
+function interiorOpenEdgeCount(geometry: BufferGeometry) {
+  const positions = geometry.getAttribute("position"), index = geometry.getIndex()!;
+  const counts = new Map<string, { count: number; a: number; b: number }>();
+  for (let i = 0; i < index.count; i += 3) {
+    const tri = [index.getX(i), index.getX(i + 1), index.getX(i + 2)];
+    for (let e = 0; e < 3; e++) {
+      const a = tri[e], b = tri[(e + 1) % 3];
+      const key = a < b ? `${a}_${b}` : `${b}_${a}`;
+      const entry = counts.get(key) ?? { count: 0, a, b };
+      entry.count++;
+      counts.set(key, entry);
+    }
+  }
+  let open = 0;
+  for (const { count, a, b } of counts.values()) {
+    if (count !== 1) continue;
+    const ax = positions.getX(a), az = positions.getZ(a), bx = positions.getX(b), bz = positions.getZ(b);
+    const onVerticalBorder = ax === bx && (ax === 0 || ax === m.tileSize);
+    const onHorizontalBorder = az === bz && (az === 0 || az === m.tileSize);
+    if (!onVerticalBorder && !onHorizontalBorder) open++;
+  }
+  return open;
+}
+
+function curvedCliffHeights() {
+  const cliff = new Float32Array(n * n);
+  for (let z = 0; z < n; z++) for (let x = 0; x < n; x++) {
+    const line = 128 + Math.round(30 * Math.sin(z / max * Math.PI * 2));
+    cliff[z * n + x] = x > line ? 400 : 0;
+  }
+  return cliff;
+}
+
+function boundaryPoints(geometry: BufferGeometry, edge: "x0" | "x1") {
+  const positions = geometry.getAttribute("position"), index = geometry.getIndex()!;
+  const x = edge === "x0" ? 0 : m.tileSize;
+  const points = new Map<number, number>();
+  for (let i = 0; i < index.count; i++) {
+    const vertex = index.getX(i);
+    if (positions.getX(vertex) === x) points.set(positions.getZ(vertex), positions.getY(vertex));
+  }
+  return [...points].map(([z, y]) => ({ z, y })).sort((a, b) => a.z - b.z);
+}
+
+function maxDeviationFromPolyline(source: { z: number; y: number }[], target: { z: number; y: number }[]) {
+  let maxDeviation = 0, segmentIndex = 0;
+  for (const point of source) {
+    while (segmentIndex + 1 < target.length - 1 && target[segmentIndex + 1].z < point.z) segmentIndex++;
+    const a = target[segmentIndex], b = target[segmentIndex + 1];
+    const t = b.z === a.z ? 0 : (point.z - a.z) / (b.z - a.z);
+    if (t < -1e-6 || t > 1 + 1e-6) return Infinity;
+    maxDeviation = Math.max(maxDeviation, Math.abs(point.y - (a.y + (b.y - a.y) * Math.max(0, Math.min(1, t)))));
+  }
+  return maxDeviation;
+}
+
+function realRuntimeTile(root: URL, key: string) {
+  const manifest = parseManifest(JSON.parse(readFileSync(new URL("world/terrain/runtime/manifest.json", root), "utf8")));
+  const bytes = readFileSync(new URL(`world/terrain/runtime/${key}.r16`, root));
+  const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+  return { manifest, heights: decodeTile(buffer, manifest) };
+}
+
 test("flat RTIN tiles collapse to two full-area triangles", () => {
   const flat = new Float32Array(n * n);
   const mesh = buildRtinTerrainMesh(m, { x: 0, z: 0 }, flat, TERRAIN_RTIN_TOLERANCE_M[3], rtinErrors(flat, n));
@@ -142,4 +205,31 @@ test("worst legacy LOD3 tile keeps full area and has no degenerate RTIN triangle
   assert.equal(degenerate, 0);
   assert.ok(Math.abs(area - manifest.tileSize ** 2) < 0.01, `area ${area}`);
   mesh.dispose();
+});
+
+
+test("RTIN interiors have no T-junction open edges", () => {
+  const cliff = curvedCliffHeights(), errors = rtinErrors(cliff, n);
+  for (let lod = 1; lod <= 3; lod++) {
+    const mesh = buildRtinTerrainMesh(m, { x: 0, z: 0 }, cliff, TERRAIN_RTIN_TOLERANCE_M[lod], errors, lod);
+    assert.equal(interiorOpenEdgeCount(mesh), 0, `synthetic cliff LOD${lod}`);
+    mesh.dispose();
+  }
+  const root = new URL("../../../", import.meta.url);
+  const { manifest, heights } = realRuntimeTile(root, "1_4");
+  const real = buildRtinTerrainMesh(manifest, { x: 1, z: 4 }, heights, TERRAIN_RTIN_TOLERANCE_M[3], rtinErrors(heights, manifest.samples), 3);
+  assert.equal(interiorOpenEdgeCount(real), 0, "real tile 1_4 LOD3");
+  real.dispose();
+});
+
+test("real RTIN neighbours share one geometric boundary polyline across tolerances", () => {
+  const root = new URL("../../../", import.meta.url);
+  const aTile = realRuntimeTile(root, "3_3");
+  const bTile = realRuntimeTile(root, "4_3");
+  const a = buildRtinTerrainMesh(aTile.manifest, { x: 3, z: 3 }, aTile.heights, TERRAIN_RTIN_TOLERANCE_M[2], rtinErrors(aTile.heights, aTile.manifest.samples), 2);
+  const b = buildRtinTerrainMesh(bTile.manifest, { x: 4, z: 3 }, bTile.heights, TERRAIN_RTIN_TOLERANCE_M[3], rtinErrors(bTile.heights, bTile.manifest.samples), 3);
+  const aPoints = boundaryPoints(a, "x1"), bPoints = boundaryPoints(b, "x0");
+  assert.ok(maxDeviationFromPolyline(aPoints, bPoints) < 1e-4, `A on B: ${maxDeviationFromPolyline(aPoints, bPoints)} m`);
+  assert.ok(maxDeviationFromPolyline(bPoints, aPoints) < 1e-4, `B on A: ${maxDeviationFromPolyline(bPoints, aPoints)} m`);
+  a.dispose(); b.dispose();
 });

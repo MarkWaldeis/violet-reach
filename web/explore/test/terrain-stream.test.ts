@@ -174,6 +174,7 @@ test("render and full-resolution ground share unmodified exported heights", asyn
   await terrain.preloadSlice(bounds);
   assert.equal(terrain.fullHeightAt(128, 64), 20);
   terrain.update(128, 64, 0);
+  terrain.update(128, 64, 1);
   assert.ok(Math.abs(terrain.heightAt(128, 64)! - terrain.fullHeightAt(128, 64)!) < 0.00001);
   terrain.dispose(); material.dispose();
 });

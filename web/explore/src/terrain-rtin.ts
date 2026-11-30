@@ -156,8 +156,7 @@ function propagateRtinErrorClosure(errors: Float32Array, n: number) {
 }
 
 /**
- * Builds an adaptive RTIN mesh. Active shared-edge vertices are forced through the error pyramid;
- * interior relief may refine the edge further, exactly as in the underlying RTIN hierarchy.
+ * Builds an adaptive RTIN mesh. Active shared-edge vertices are forced through the error pyramid.
  */
 export function buildRtinTerrainMesh(
   m: TerrainManifest,
@@ -165,6 +164,7 @@ export function buildRtinTerrainMesh(
   heights: HeightTile,
   toleranceM: number,
   errors = rtinErrors(heights, m.samples),
+  lod?: number,
 ) {
   const n = m.samples, max = n - 1;
   if (heights.length !== n * n) throw new Error(`RTIN erwartet ${n * n} Höhenproben.`);
@@ -184,8 +184,34 @@ export function buildRtinTerrainMesh(
   }
   propagateRtinErrorClosure(forcedErrors, n);
 
-  // The midpoint-only Martini pyramid can miss steep samples inside a triangle. Leaf candidates
-  // are therefore verified against the full-res samples once per tile and reused across LOD rebuilds.
+  const snappedBoundaryHeight = (x: number, z: number) => {
+    let mask: Uint8Array, coord: number, heightAtCoord: (at: number) => number;
+    if (z === 0) {
+      mask = edgeMask.z0; coord = x;
+      heightAtCoord = (at) => heights[at];
+    } else if (z === max) {
+      mask = edgeMask.z1; coord = x;
+      heightAtCoord = (at) => heights[max * n + at];
+    } else if (x === 0) {
+      mask = edgeMask.x0; coord = z;
+      heightAtCoord = (at) => heights[at * n];
+    } else {
+      mask = edgeMask.x1; coord = z;
+      heightAtCoord = (at) => heights[at * n + max];
+    }
+    let lo = coord, hi = coord;
+    while (!mask[lo]) lo--;
+    while (!mask[hi]) hi++;
+    const h0 = heightAtCoord(lo);
+    if (lo === hi) return h0;
+    const h1 = heightAtCoord(hi);
+    return h0 + (h1 - h0) * ((coord - lo) / (hi - lo));
+  };
+  const renderedVertexHeight = (x: number, z: number) =>
+    x === 0 || x === max || z === 0 || z === max ? snappedBoundaryHeight(x, z) : heights[z * n + x];
+
+  // The midpoint-only Martini pyramid can miss steep samples inside a triangle. Exact leaf errors
+  // therefore feed the shared midpoint pyramid iteratively, preserving RTIN edge conformity.
   let exactCache = exactErrorCaches.get(errors);
   if (!exactCache) {
     exactCache = new Map();
@@ -196,7 +222,7 @@ export function buildRtinTerrainMesh(
     const cacheKey = aIndex + bIndex * 131072 + cIndex * 17179869184;
     const cached = exactCache.get(cacheKey);
     if (cached !== undefined) return cached;
-    const ha = heights[aIndex], hb = heights[bIndex], hc = heights[cIndex];
+    const ha = renderedVertexHeight(ax, ay), hb = renderedVertexHeight(bx, by), hc = renderedVertexHeight(cx, cy);
     const denominator = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy);
     let error = 0;
     for (let z = Math.min(ay, by, cy); z <= Math.max(ay, by, cy); z++) {
@@ -211,21 +237,49 @@ export function buildRtinTerrainMesh(
     exactCache.set(cacheKey, error);
     return error;
   };
-  const shouldSplit = (ax: number, ay: number, bx: number, by: number, cx: number, cy: number) => {
-    const mx = (ax + bx) >> 1, my = (ay + by) >> 1;
-    if (Math.abs(ax - cx) + Math.abs(ay - cy) <= 1) return false;
-    return forcedErrors[my * n + mx] > toleranceM || exactTriangleError(ax, ay, bx, by, cx, cy) > toleranceM;
+  const canSplit = (ax: number, ay: number, cx: number, cy: number) =>
+    Math.abs(ax - cx) + Math.abs(ay - cy) > 1;
+  const collectTriangles = () => {
+    const result: number[] = [];
+    const collectTriangle = (ax: number, ay: number, bx: number, by: number, cx: number, cy: number) => {
+      const mx = (ax + bx) >> 1, my = (ay + by) >> 1;
+      if (canSplit(ax, ay, cx, cy) && forcedErrors[my * n + mx] > toleranceM) {
+        collectTriangle(cx, cy, ax, ay, mx, my);
+        collectTriangle(bx, by, cx, cy, mx, my);
+      } else result.push(ax, ay, bx, by, cx, cy);
+    };
+    collectTriangle(0, 0, max, max, max, 0);
+    collectTriangle(max, max, 0, 0, 0, max);
+    return result;
   };
-  const leaves: number[] = [];
-  const collectTriangle = (ax: number, ay: number, bx: number, by: number, cx: number, cy: number) => {
-    const mx = (ax + bx) >> 1, my = (ay + by) >> 1;
-    if (shouldSplit(ax, ay, bx, by, cx, cy)) {
-      collectTriangle(cx, cy, ax, ay, mx, my);
-      collectTriangle(bx, by, cx, cy, mx, my);
-    } else leaves.push(ax, ay, bx, by, cx, cy);
-  };
-  collectTriangle(0, 0, max, max, max, 0);
-  collectTriangle(max, max, 0, 0, 0, max);
+
+  const maxExactIterations = 32;
+  let exactIterations = 0;
+  let leaves = collectTriangles();
+  for (;;) {
+    let raised = false;
+    for (let i = 0; i < leaves.length; i += 6) {
+      const ax = leaves[i], ay = leaves[i + 1], bx = leaves[i + 2], by = leaves[i + 3], cx = leaves[i + 4], cy = leaves[i + 5];
+      const exactError = exactTriangleError(ax, ay, bx, by, cx, cy);
+      if (exactError > toleranceM && canSplit(ax, ay, cx, cy)) {
+        const mid = ((ay + by) >> 1) * n + ((ax + bx) >> 1);
+        if (exactError > forcedErrors[mid]) {
+          forcedErrors[mid] = exactError;
+          raised = true;
+        }
+      }
+    }
+    if (!raised) break;
+    exactIterations++;
+    if (exactIterations >= maxExactIterations) {
+      const message = `RTIN exact-error refinement did not converge after ${maxExactIterations} iterations.`;
+      if (typeof window === "undefined") throw new Error(message);
+      console.warn(message);
+      break;
+    }
+    propagateRtinErrorClosure(forcedErrors, n);
+    leaves = collectTriangles();
+  }
 
   const vertexAt = new Uint32Array(n * n);
   let numVertices = 0;
@@ -267,6 +321,14 @@ export function buildRtinTerrainMesh(
     triangles[triangleIndex++] = c;
   }
 
+  for (let i = 0; i < numVertices; i++) {
+    const p = i * 3;
+    const sx = Math.round(positions[p] / step), sz = Math.round(positions[p + 2] / step);
+    if ((sx === 0 || sx === max || sz === 0 || sz === max) && !boundaryActive(sx, sz)) {
+      positions[p + 1] = snappedBoundaryHeight(sx, sz);
+    }
+  }
+
   const geometry = new BufferGeometry();
   geometry.setAttribute("position", new BufferAttribute(positions, 3));
   geometry.setAttribute("normal", new BufferAttribute(normals, 3));
@@ -274,8 +336,9 @@ export function buildRtinTerrainMesh(
   geometry.userData.tileSize = m.tileSize;
   geometry.userData.rtin = true;
   geometry.userData.toleranceM = toleranceM;
+  geometry.userData.rtinIterations = exactIterations;
   geometry.computeBoundingSphere();
-  const lod = TERRAIN_RTIN_TOLERANCE_M.indexOf(toleranceM);
-  geometry.name = `terrain_${tile.x}_${tile.z}_LOD${lod > 0 ? lod : 1}`;
+  const resolvedLod = lod ?? TERRAIN_RTIN_TOLERANCE_M.indexOf(toleranceM);
+  geometry.name = `terrain_${tile.x}_${tile.z}_LOD${resolvedLod > 0 ? resolvedLod : 1}`;
   return geometry;
 }

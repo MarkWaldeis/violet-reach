@@ -130,6 +130,7 @@ export class TerrainStream {
   }
 
   update(x: number, z: number, now: number) {
+    const updateStartedAt = performance.now();
     if (Math.hypot(x - this.#last.x, z - this.#last.z) >= Math.min(24, this.manifest.tileSize / 2)) {
       this.#last = { x, z };
       const coldLOD = this.#coldLOD;
@@ -167,7 +168,7 @@ export class TerrainStream {
     let built = 0;
     for (const tile of this.#active.values()) {
       if (tile.data) {
-        if (tile.lod !== tile.wantedLOD && built < BUILD_LIMIT) {
+        if (tile.lod !== tile.wantedLOD && built < BUILD_LIMIT && (built === 0 || performance.now() - updateStartedAt < 4)) {
           this.#build(tile);
           built++;
         }
@@ -262,7 +263,7 @@ export class TerrainStream {
     const rtin = this.#terrainMesh === "rtin" && tile.wantedLOD >= 1;
     if (rtin) tile.rtinErrors ??= rtinErrors(tile.data!, m.samples);
     const geometry = rtin
-      ? buildRtinTerrainMesh(m, tile.coords, tile.data!, TERRAIN_RTIN_TOLERANCE_M[tile.wantedLOD], tile.rtinErrors)
+      ? buildRtinTerrainMesh(m, tile.coords, tile.data!, TERRAIN_RTIN_TOLERANCE_M[tile.wantedLOD], tile.rtinErrors, tile.wantedLOD)
       : buildTerrainMesh(m, tile.coords, tile.data!, tile.wantedLOD);
     if (tile.mesh) {
       tile.mesh.geometry.dispose();
@@ -278,7 +279,7 @@ export class TerrainStream {
         const reflectionRtin = this.#terrainMesh === "rtin";
         if (reflectionRtin) tile.rtinErrors ??= rtinErrors(tile.data!, m.samples);
         const reflectionGeometry = reflectionRtin
-          ? buildRtinTerrainMesh(m, tile.coords, tile.data!, TERRAIN_RTIN_TOLERANCE_M[reflectionLOD], tile.rtinErrors)
+          ? buildRtinTerrainMesh(m, tile.coords, tile.data!, TERRAIN_RTIN_TOLERANCE_M[reflectionLOD], tile.rtinErrors, reflectionLOD)
           : buildTerrainMesh(m, tile.coords, tile.data!, reflectionLOD);
         tile.reflectionMesh = new Mesh(reflectionGeometry, this.#material);
         tile.reflectionMesh.castShadow = tile.reflectionMesh.receiveShadow = false;
