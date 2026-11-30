@@ -15,11 +15,17 @@ import type { HorizontalMirrorView } from "./planar-mirror.ts";
 const REFLECTED_HERO_ASSETS = new Set(["gate_white_a", "bridge_arch_a", "column_white_a", "stair_terrace_a", "trunk_acacia_a", "trunk_acacia_b", "trunk_baobab_a", "monument_split_disc_a", "monument_rib_crown_a", "island_shoal_a", "arch_sandstone_a", "ruin_wall_a", "lake_shore_a", "shore_rocks_wet_a"]);
 const REFLECTED_CANOPY_ASSETS = new Set(["tree_oak_a", "tree_beech_a", "tree_ancient_a", "tree_willow_a"]);
 
-// Runtime canopy resampling is kept as an opt-in experiment (`?canopyresample=1`) until the
-// leaf-atlas UV duplication and LOD1/LOD2 transition are solved. The r5 visual review showed
-// better close-range massing, but also repeated stem/streamer artifacts that are not shippable.
-const CANOPY_RESAMPLE_EXPERIMENT = typeof window !== "undefined" &&
-  qaFlag(new URLSearchParams(window.location.search).get("canopyresample"));
+// Anchored broadleaf canopy redistribution is enabled by default for LOD0-LOD2 after the
+// r6 structural rework: generated UV windows are leaf-dominant subregions of the authored
+// cards rather than repeated whole stem-bearing quadrants.  `?canopyresample=0` preserves
+// a capture/debug escape hatch; `?canopyresample=all` additionally evaluates the sparse
+// LOD3 chain.  LOD3/farveg remain conservative by default because their alpha-mip thinning
+// behaviour needs dedicated capture evidence.
+const CANOPY_RESAMPLE_PARAM = typeof window !== "undefined"
+  ? new URLSearchParams(window.location.search).get("canopyresample")
+  : null;
+const CANOPY_RESAMPLE_ENABLED = CANOPY_RESAMPLE_PARAM === null || qaFlag(CANOPY_RESAMPLE_PARAM);
+const CANOPY_RESAMPLE_ALL_LODS = !!CANOPY_RESAMPLE_PARAM && ["all", "far", "2"].includes(CANOPY_RESAMPLE_PARAM.trim().toLowerCase());
 
 /** CPU-baked visible base-contact fade in asset-local metres. Placements deliberately sink
  * hardscape into the terrain, so the contact line is not the GLB bottom. The start is derived
@@ -216,6 +222,29 @@ export class InstanceAssets {
           return { materials, groups };
         };
         const isBark = (material: Material | undefined) => !!material && material.name.toLowerCase().includes("bark");
+        const isFoliage = (material: Material | undefined) => !!material && material.name.toLowerCase().includes("foliage");
+        let canopySource: { mesh: Mesh<BufferGeometry, Material | Material[]>; start: number; count: number; material: Material } | null = null;
+        const foliageTrianglesByLevel = new Map<number, number>();
+        const foliageGroupsByLevel = new Map<number, number>();
+        for (const level of renderLevels) {
+          let triangles = 0, foliageGroups = 0;
+          for (const source of levels.get(level)!) {
+            const { materials, groups } = meshGroups(source);
+            for (const group of groups) {
+              const material = materials[group.materialIndex ?? 0];
+              if (!isFoliage(material)) continue;
+              triangles += group.count / 3;
+              foliageGroups++;
+              if (level === ordered[0] && !canopySource) {
+                canopySource = { mesh: source, start: group.start, count: group.count, material };
+              }
+            }
+          }
+          foliageTrianglesByLevel.set(level, triangles);
+          foliageGroupsByLevel.set(level, foliageGroups);
+        }
+        const canopyBaseOptions = canopyResampleOptionsForAsset(id);
+        const lod0FoliageTriangles = foliageTrianglesByLevel.get(ordered[0]) ?? 0;
         const barkFootprint = (level: number) => {
           let width = 0, depth = 0, found = false;
           for (const source of levels.get(level)!) {
@@ -236,15 +265,33 @@ export class InstanceAssets {
             const { materials, groups } = meshGroups(source);
             for (const group of groups) {
               if (dropBark && isBark(materials[group.materialIndex ?? 0])) continue;
-              const baseMat = materials[group.materialIndex ?? 0];
+              let baseMat = materials[group.materialIndex ?? 0];
               let geometry = source.geometry.clone();
               let usesResampledCanopy = false;
-              const canopyOptions = CANOPY_RESAMPLE_EXPERIMENT && level === ordered[0] ? canopyResampleOptionsForAsset(id) : null;
-              if (canopyOptions && baseMat?.name.toLowerCase().includes("foliage")) {
-                const resampled = resampleCanopyFoliage(source.geometry, group.start, group.count, source.matrixWorld, canopyOptions);
+              let canopyTransformSource = source;
+              const targetFoliageTriangles = foliageTrianglesByLevel.get(level) ?? 0;
+              const canResampleThisLod = index <= 2 || CANOPY_RESAMPLE_ALL_LODS;
+              if (
+                CANOPY_RESAMPLE_ENABLED && canResampleThisLod && canopyBaseOptions && canopySource
+                && isFoliage(baseMat) && lod0FoliageTriangles > 0 && targetFoliageTriangles > 0
+                && foliageGroupsByLevel.get(level) === 1 && foliageGroupsByLevel.get(ordered[0]) === 1
+              ) {
+                const density = Math.min(1, targetFoliageTriangles / lod0FoliageTriangles);
+                const resampled = resampleCanopyFoliage(
+                  canopySource.mesh.geometry,
+                  canopySource.start,
+                  canopySource.count,
+                  canopySource.mesh.matrixWorld,
+                  { ...canopyBaseOptions, density },
+                );
                 if (resampled) {
                   geometry.dispose();
                   geometry = resampled.geometry;
+                  // Simplified LODs normally use separately baked impostor textures.  The
+                  // resampled UVs intentionally remain in the approved LOD0 leaf atlas, so
+                  // the LOD0 foliage material must travel with this geometry.
+                  baseMat = canopySource.material;
+                  canopyTransformSource = canopySource.mesh;
                   usesResampledCanopy = true;
                 }
               }
@@ -254,7 +301,7 @@ export class InstanceAssets {
               }
               const baseFade = contactBaseFade(id);
               const contactStart = medianLocalEmbed(instances);
-              addContactBaseAttribute(geometry, source, contactStart, baseFade);
+              addContactBaseAttribute(geometry, canopyTransformSource, contactStart, baseFade);
               // Most GLB mineral exports are double-sided even when they are closed opaque solids.
               // Culling their backfaces nearly halves the fill cost of bridge/gate/cliff interiors;
               // alpha-tested leaf cards and translucent materials deliberately keep DoubleSide.
@@ -269,7 +316,7 @@ export class InstanceAssets {
               mesh.receiveShadow = index < settings.shadowLODs;
               mesh.castShadow = shadowIndex < 0 && index < settings.shadowLODs;
               result.group.add(mesh);
-              const part: Part = { mesh, local: source.matrixWorld.clone() };
+              const part: Part = { mesh, local: canopyTransformSource.matrixWorld.clone() };
               if (index === reflectionIndex) {
                 // Trees closest to the viewer use LOD0 in the main pass. Reflecting only their
                 // assigned LOD mesh would therefore omit exactly the nearest shoreline crowns.

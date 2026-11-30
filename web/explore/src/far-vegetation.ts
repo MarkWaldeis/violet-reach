@@ -8,6 +8,16 @@ import {
 } from "three/webgpu";
 import { loadAssetGLB } from "./asset-gltf.ts";
 import { chunkVisible, instanceTint, spatialChunks, type Chunk } from "./instance-lod.ts";
+import { canopyResampleOptionsForAsset, resampleCanopyFoliage } from "./canopy-resample.ts";
+import { qaFlag } from "./qa-params.ts";
+
+// `?canopyresample=all` is an evaluation harness for the sparse far chain.  The default
+// remains the approved baked LOD3 impostors until alpha-mip thinning has capture evidence.
+const CANOPY_RESAMPLE_PARAM = typeof window !== "undefined"
+  ? new URLSearchParams(window.location.search).get("canopyresample")
+  : null;
+const CANOPY_RESAMPLE_FAR = !!CANOPY_RESAMPLE_PARAM && qaFlag(CANOPY_RESAMPLE_PARAM)
+  && ["all", "far", "2"].includes(CANOPY_RESAMPLE_PARAM.trim().toLowerCase());
 
 export const FARVEG_FORMAT = "violet-reach-farveg-json";
 export const FARVEG_VERSION = 1;
@@ -403,15 +413,48 @@ export class FarVegetation {
         gltf.scene.updateMatrixWorld(true);
         const targetLod = 3;
         const lodNodes: Mesh<BufferGeometry, Material | Material[]>[] = [];
+        const lod0Nodes: Mesh<BufferGeometry, Material | Material[]>[] = [];
         gltf.scene.traverse((node) => {
           if (!(node as Mesh).isMesh) return;
           let owner = node;
           while (!/_LOD\d+$/.test(owner.name) && owner.parent && owner.parent !== gltf.scene) owner = owner.parent;
           const suffix = /_LOD(\d+)$/.exec(owner.name);
-          if (suffix && Number(suffix[1]) === targetLod) lodNodes.push(node as Mesh<BufferGeometry, Material | Material[]>);
+          if (!suffix) return;
+          if (Number(suffix[1]) === targetLod) lodNodes.push(node as Mesh<BufferGeometry, Material | Material[]>);
+          if (Number(suffix[1]) === 0) lod0Nodes.push(node as Mesh<BufferGeometry, Material | Material[]>);
         });
         if (!lodNodes.length) throw new Error(`${variant}: exakt LOD3 wird für Fernvegetation benötigt`);
         const bestLod = targetLod;
+        const materialGroups = (source: Mesh<BufferGeometry, Material | Material[]>) => {
+          const materials = Array.isArray(source.material) ? source.material : [source.material];
+          const groups = Array.isArray(source.material)
+            ? source.geometry.groups
+            : [{ start: 0, count: source.geometry.index?.count ?? source.geometry.attributes.position.count, materialIndex: 0 }];
+          return { materials, groups };
+        };
+        let lod0FoliageTriangles = 0, lod3FoliageTriangles = 0, lod3FoliageGroups = 0;
+        let canopySource: { mesh: Mesh<BufferGeometry, Material | Material[]>; start: number; count: number; material: Material } | null = null;
+        for (const source of lod0Nodes) {
+          const { materials, groups } = materialGroups(source);
+          for (const group of groups) {
+            const material = materials[group.materialIndex ?? 0];
+            if (!material || isBarkMaterial(material)) continue;
+            lod0FoliageTriangles += group.count / 3;
+            if (!canopySource) canopySource = { mesh: source, start: group.start, count: group.count, material };
+          }
+        }
+        for (const source of lodNodes) {
+          const { materials, groups } = materialGroups(source);
+          for (const group of groups) {
+            const material = materials[group.materialIndex ?? 0];
+            if (!material || isBarkMaterial(material)) continue;
+            lod3FoliageTriangles += group.count / 3;
+            lod3FoliageGroups++;
+          }
+        }
+        const farCanopyOptions = CANOPY_RESAMPLE_FAR && lod3FoliageGroups === 1 && lod0FoliageTriangles > 0 && lod3FoliageTriangles > 0
+          ? canopyResampleOptionsForAsset(variant)
+          : null;
 
         const bounds = new Box3();
         for (const node of lodNodes) bounds.expandByObject(node);
@@ -451,14 +494,32 @@ export class FarVegetation {
               ? source.geometry.groups
               : [{ start: 0, count: source.geometry.index?.count ?? source.geometry.attributes.position.count, materialIndex: 0 }];
             for (const group of groups) {
-              const geometry = source.geometry.clone();
-              geometry.clearGroups();
-              geometry.setDrawRange(group.start, group.count);
-              const sourceMaterial = materials[group.materialIndex ?? 0];
-              if (!sourceMaterial) continue;
-              const bark = isBarkMaterial(sourceMaterial);
+              const originalMaterial = materials[group.materialIndex ?? 0];
+              if (!originalMaterial) continue;
+              const bark = isBarkMaterial(originalMaterial);
               // Understory crowns are sunk to their crown base; their trunks are never visible.
               if (bark && understory) continue;
+              let geometry = source.geometry.clone();
+              geometry.clearGroups();
+              geometry.setDrawRange(group.start, group.count);
+              let sourceMaterial = originalMaterial;
+              let transformSource = source;
+              if (!bark && farCanopyOptions && canopySource) {
+                const density = Math.min(1, lod3FoliageTriangles / lod0FoliageTriangles);
+                const resampled = resampleCanopyFoliage(
+                  canopySource.mesh.geometry,
+                  canopySource.start,
+                  canopySource.count,
+                  canopySource.mesh.matrixWorld,
+                  { ...farCanopyOptions, density },
+                );
+                if (resampled) {
+                  geometry.dispose();
+                  geometry = resampled.geometry;
+                  sourceMaterial = canopySource.material;
+                  transformSource = canopySource.mesh;
+                }
+              }
               let material = sourceMaterial;
               if (!bark) {
                 material = farMaterials.get(sourceMaterial) ?? cloneFarCanopyMaterial(sourceMaterial, options.canopyEmissionScale);
@@ -472,7 +533,7 @@ export class FarVegetation {
               mesh.castShadow = false;
               mesh.receiveShadow = false;
               result.group.add(mesh);
-              parts.push({ mesh, local: source.matrixWorld.clone(), triangles: meshTriangles(geometry), bark });
+              parts.push({ mesh, local: transformSource.matrixWorld.clone(), triangles: meshTriangles(geometry), bark });
             }
           }
           if (!parts.length) throw new Error(`${variant}: keine renderbaren LOD-Materialgruppen`);
