@@ -250,11 +250,11 @@ export function resampleCanopyFoliage(
   const cardCount = Math.max(1, Math.floor(sourceTriangleCount * density / 2));
   const widthRange = options.widthRange ?? [0.58, 0.82] as const;
   const lengthRange = options.lengthRange ?? [0.72, 1.02] as const;
-  const shellThickness = options.shellThickness ?? 0.38;
-  const lateralJitter = options.lateralJitter ?? 0.11;
-  const spinRad = (options.spinDeg ?? 18) * Math.PI / 180;
-  const tiltRange = options.tiltDeg ?? [8, 28] as const;
-  const rollRad = (options.rollDeg ?? 22) * Math.PI / 180;
+  const shellThickness = options.shellThickness ?? 0.22;
+  const lateralJitter = options.lateralJitter ?? 0.055;
+  const spinRad = (options.spinDeg ?? 10) * Math.PI / 180;
+  const tiltRange = options.tiltDeg ?? [5, 15] as const;
+  const rollRad = (options.rollDeg ?? 10) * Math.PI / 180;
   const outwardPush = options.outwardPush ?? 0.11;
   const upBias = options.upBias ?? 0.08;
   const seed = Math.round(options.seed);
@@ -326,7 +326,7 @@ export function resampleCanopyFoliage(
 
   // Preserve the original surface-area budget closely.  Coverage below one is a
   // controlled opening of the overly solid canopy, not a hidden triangle/area cut.
-  const coverage = clamp01(options.coverage ?? 0.92);
+  const coverage = clamp01(options.coverage ?? 0.84);
   const rawArea = Math.max(1e-8, specs.reduce((sum, spec) => sum + spec.width * spec.length, 0));
   const dimensionScale = Math.min(1.18, Math.max(0.85, Math.sqrt((coverage * totalArea) / rawArea)));
   let meanWidth = 0, meanLength = 0;
@@ -368,9 +368,9 @@ export function resampleCanopyFoliage(
     // Canopy-style soft normals suppress the hard triangular terminator of the old
     // coplanar sheets.  Small width/tip-dependent terms fake a shallow cup even though
     // the card itself remains a cheap two-triangle quad.
-    shadingBase.copy(spec.normal).multiplyScalar(0.30)
-      .addScaledVector(spec.radial, 0.28)
-      .addScaledVector(UP, 0.42)
+    shadingBase.copy(spec.normal).multiplyScalar(0.55)
+      .addScaledVector(spec.radial, 0.20)
+      .addScaledVector(UP, 0.25)
       .normalize();
     // The atlas v axis runs from leaf tip to stem (low-to-high v).  Mirroring u
     // flips both the geometric tangent and the bitangent handedness.
@@ -475,11 +475,11 @@ export function canopyResampleOptionsForAsset(assetId: string): CanopyResampleOp
       seed: 9101,
       widthRange: [0.58, 0.82],
       lengthRange: [0.72, 1.02],
-      coverage: 0.92,
-      shellThickness: 0.38,
-      spinDeg: 18,
-      tiltDeg: [8, 28],
-      rollDeg: 22,
+      coverage: 0.84,
+      shellThickness: 0.22,
+      spinDeg: 10,
+      tiltDeg: [5, 15],
+      rollDeg: 10,
     };
   }
   if (assetId === "tree_beech_a") {
@@ -487,11 +487,11 @@ export function canopyResampleOptionsForAsset(assetId: string): CanopyResampleOp
       seed: 9201,
       widthRange: [0.54, 0.78],
       lengthRange: [0.68, 0.96],
-      coverage: 0.94,
-      shellThickness: 0.34,
-      spinDeg: 16,
-      tiltDeg: [7, 25],
-      rollDeg: 20,
+      coverage: 0.86,
+      shellThickness: 0.20,
+      spinDeg: 9,
+      tiltDeg: [4, 14],
+      rollDeg: 9,
       outwardPush: 0.095,
     };
   }

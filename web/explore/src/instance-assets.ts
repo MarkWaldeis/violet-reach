@@ -9,10 +9,17 @@ import { aerialLODDistances, assetRenderOptions, chunkVisible, instanceLOD, inst
 import { applyAssetDetailMap, prepareDetailMapsForAssets } from "./detail-maps.ts";
 import { canopyResampleOptionsForAsset, resampleCanopyFoliage } from "./canopy-resample.ts";
 import { REFLECTION_LAYER, SHADOW_PROXY_LAYER } from "./quality.ts";
+import { qaFlag } from "./qa-params.ts";
 import type { HorizontalMirrorView } from "./planar-mirror.ts";
 
 const REFLECTED_HERO_ASSETS = new Set(["gate_white_a", "bridge_arch_a", "column_white_a", "stair_terrace_a", "trunk_acacia_a", "trunk_acacia_b", "trunk_baobab_a", "monument_split_disc_a", "monument_rib_crown_a", "island_shoal_a", "arch_sandstone_a", "ruin_wall_a", "lake_shore_a", "shore_rocks_wet_a"]);
 const REFLECTED_CANOPY_ASSETS = new Set(["tree_oak_a", "tree_beech_a", "tree_ancient_a", "tree_willow_a"]);
+
+// Runtime canopy resampling is kept as an opt-in experiment (`?canopyresample=1`) until the
+// leaf-atlas UV duplication and LOD1/LOD2 transition are solved. The r5 visual review showed
+// better close-range massing, but also repeated stem/streamer artifacts that are not shippable.
+const CANOPY_RESAMPLE_EXPERIMENT = typeof window !== "undefined" &&
+  qaFlag(new URLSearchParams(window.location.search).get("canopyresample"));
 
 /** CPU-baked visible base-contact fade in asset-local metres. Placements deliberately sink
  * hardscape into the terrain, so the contact line is not the GLB bottom. The start is derived
@@ -232,7 +239,7 @@ export class InstanceAssets {
               const baseMat = materials[group.materialIndex ?? 0];
               let geometry = source.geometry.clone();
               let usesResampledCanopy = false;
-              const canopyOptions = level === ordered[0] ? canopyResampleOptionsForAsset(id) : null;
+              const canopyOptions = CANOPY_RESAMPLE_EXPERIMENT && level === ordered[0] ? canopyResampleOptionsForAsset(id) : null;
               if (canopyOptions && baseMat?.name.toLowerCase().includes("foliage")) {
                 const resampled = resampleCanopyFoliage(source.geometry, group.start, group.count, source.matrixWorld, canopyOptions);
                 if (resampled) {

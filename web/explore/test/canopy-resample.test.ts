@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { BufferAttribute, BufferGeometry, Matrix4, Vector3 } from "three/webgpu";
 import { canopyHash01, canopyResampleOptionsForAsset, resampleCanopyFoliage } from "../src/canopy-resample.ts";
@@ -174,6 +175,12 @@ test("species tuning is explicit and conservative", () => {
   assert.ok((beech.lengthRange?.[1] ?? 2) <= 0.96);
   assert.equal(canopyResampleOptionsForAsset("tree_ancient_a"), null);
   assert.equal(canopyResampleOptionsForAsset("bush_lush_a"), null);
+});
+
+test("runtime canopy resampling is opt-in until the atlas duplication is fixed", () => {
+  const source = readFileSync(new URL("../src/instance-assets.ts", import.meta.url), "utf8");
+  assert.match(source, /canopyresample/);
+  assert.match(source, /CANOPY_RESAMPLE_EXPERIMENT && level === ordered\[0\]|CANOPY_RESAMPLE_EXPERIMENT && level === ordered\(0\)|CANOPY_RESAMPLE_EXPERIMENT && level === ordered\[0\]/);
 });
 
 test("invalid or undersized draw ranges are ignored safely", () => {
