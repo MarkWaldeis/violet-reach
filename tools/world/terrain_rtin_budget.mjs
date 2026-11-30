@@ -130,6 +130,7 @@ console.log(`worst legacy LOD3 grid error: ${worstGrid.gridError3.toFixed(3)} m 
 
 function aggregateAt(tolerance) {
   let total = 0, maxPerTile = 0, maxError = 0, minCoverage = n * n;
+  const iterations = [];
   for (const tile of tiles) {
     const mesh = buildRtinTerrainMesh(manifest, tile.coords, tile.data, tolerance, tile.rtinErrors);
     const triangles = mesh.getIndex().count / 3;
@@ -138,9 +139,61 @@ function aggregateAt(tolerance) {
     maxPerTile = Math.max(maxPerTile, triangles);
     maxError = Math.max(maxError, measured.maxError);
     minCoverage = Math.min(minCoverage, measured.coveredCount);
+    iterations.push(mesh.userData.rtinIterations);
     mesh.dispose();
   }
-  return { total, mean: total / tiles.length, maxPerTile, maxError, minCoverage };
+  return { total, mean: total / tiles.length, maxPerTile, maxError, minCoverage, meanIterations: mean(iterations), maxIterations: Math.max(...iterations) };
+}
+
+function interiorOpenEdgeCount(geometry) {
+  const positions = geometry.getAttribute("position"), index = geometry.getIndex();
+  const counts = new Map();
+  for (let i = 0; i < index.count; i += 3) {
+    const tri = [index.getX(i), index.getX(i + 1), index.getX(i + 2)];
+    for (let e = 0; e < 3; e++) {
+      const a = tri[e], b = tri[(e + 1) % 3];
+      const key = a < b ? `${a}_${b}` : `${b}_${a}`;
+      const entry = counts.get(key) ?? { count: 0, a, b };
+      entry.count++;
+      counts.set(key, entry);
+    }
+  }
+  let open = 0;
+  for (const { count, a, b } of counts.values()) {
+    if (count !== 1) continue;
+    const ax = positions.getX(a), az = positions.getZ(a), bx = positions.getX(b), bz = positions.getZ(b);
+    const vertical = ax === bx && (ax === 0 || ax === manifest.tileSize);
+    const horizontal = az === bz && (az === 0 || az === manifest.tileSize);
+    if (!vertical && !horizontal) open++;
+  }
+  return open;
+}
+
+function boundaryProfile(geometry, edge) {
+  const positions = geometry.getAttribute("position"), index = geometry.getIndex();
+  const points = new Map();
+  const useX = edge === "z0" || edge === "z1";
+  const fixed = edge === "x0" || edge === "z0" ? 0 : manifest.tileSize;
+  for (let i = 0; i < index.count; i++) {
+    const vertex = index.getX(i);
+    const x = positions.getX(vertex), z = positions.getZ(vertex);
+    if ((useX ? z : x) !== fixed) continue;
+    points.set(useX ? x : z, positions.getY(vertex));
+  }
+  return [...points].map(([at, y]) => ({ at, y })).sort((a, b) => a.at - b.at);
+}
+
+function maxDeviationFromPolyline(source, target) {
+  let maxDeviation = 0, segmentIndex = 0;
+  for (const point of source) {
+    while (segmentIndex + 1 < target.length - 1 && target[segmentIndex + 1].at < point.at) segmentIndex++;
+    const a = target[segmentIndex], b = target[segmentIndex + 1];
+    if (!a || !b) return Infinity;
+    const t = b.at === a.at ? 0 : (point.at - a.at) / (b.at - a.at);
+    if (t < -1e-6 || t > 1 + 1e-6) return Infinity;
+    maxDeviation = Math.max(maxDeviation, Math.abs(point.y - (a.y + (b.y - a.y) * Math.max(0, Math.min(1, t)))));
+  }
+  return maxDeviation;
 }
 
 const tolerances = [...new Set(Object.values(candidates).flat())].sort((a, b) => a - b);
@@ -214,19 +267,53 @@ for (let lod = 1; lod <= 3; lod++) {
 for (const note of scaledNotes) console.log(note);
 console.log(`TERRAIN_RTIN_TOLERANCE_M = [0, ${chosen[1]}, ${chosen[2]}, ${chosen[3]}]`);
 
-console.log("\nRTIN build timings (error pyramid already cached; cold vs warm exact-error cache):");
+console.log("\nRTIN build timings and conformity (chosen tolerances; error pyramid already cached):");
+const quality = new Map();
 for (let lod = 1; lod <= 3; lod++) {
-  const coldTimes = [], warmTimes = [];
+  const coldTimes = [], warmTimes = [], iterations = [];
+  const profiles = new Map();
+  let interiorOpenEdges = 0, maxTileOpenEdges = 0;
   for (const tile of tiles) {
     let started = performance.now();
-    let mesh = buildRtinTerrainMesh(manifest, tile.coords, tile.data, chosen[lod], new Float32Array(tile.rtinErrors));
+    let mesh = buildRtinTerrainMesh(manifest, tile.coords, tile.data, chosen[lod], new Float32Array(tile.rtinErrors), lod);
     coldTimes.push(performance.now() - started);
+    iterations.push(mesh.userData.rtinIterations);
+    const open = interiorOpenEdgeCount(mesh);
+    interiorOpenEdges += open;
+    maxTileOpenEdges = Math.max(maxTileOpenEdges, open);
+    profiles.set(tile.key, {
+      x0: boundaryProfile(mesh, "x0"), x1: boundaryProfile(mesh, "x1"),
+      z0: boundaryProfile(mesh, "z0"), z1: boundaryProfile(mesh, "z1"),
+    });
     mesh.dispose();
     started = performance.now();
-    mesh = buildRtinTerrainMesh(manifest, tile.coords, tile.data, chosen[lod], tile.rtinErrors);
+    mesh = buildRtinTerrainMesh(manifest, tile.coords, tile.data, chosen[lod], tile.rtinErrors, lod);
     warmTimes.push(performance.now() - started);
     mesh.dispose();
   }
-  console.log(`LOD${lod}: cold mean ${mean(coldTimes).toFixed(2)} ms/tile, max ${Math.max(...coldTimes).toFixed(2)} ms; warm mean ${mean(warmTimes).toFixed(2)} ms/tile, max ${Math.max(...warmTimes).toFixed(2)} ms`);
+  quality.set(lod, { profiles });
+  console.log(`LOD${lod}: cold mean ${mean(coldTimes).toFixed(2)} ms/tile, max ${Math.max(...coldTimes).toFixed(2)} ms; warm mean ${mean(warmTimes).toFixed(2)} ms/tile, max ${Math.max(...warmTimes).toFixed(2)} ms; iterations mean ${mean(iterations).toFixed(2)}, max ${Math.max(...iterations)}; interior open edges ${interiorOpenEdges} (max/tile ${maxTileOpenEdges})`);
 }
 console.log(`error pyramid: mean ${mean(errorTimes).toFixed(2)} ms/tile, max ${Math.max(...errorTimes).toFixed(2)} ms (one-time per streamed tile)`);
+
+console.log("\nneighbour boundary geometric mismatch (same LOD on both sides, all 480 pairs per LOD):");
+for (let lod = 1; lod <= 3; lod++) {
+  const profiles = quality.get(lod).profiles;
+  let maxMismatch = 0, worstPair = "none", pairs = 0;
+  for (const tile of tiles) {
+    const neighbours = [
+      tile.coords.x + 1 < manifest.tilesX ? [`${tile.coords.x + 1}_${tile.coords.z}`, "x1", "x0"] : null,
+      tile.coords.z + 1 < manifest.tilesZ ? [`${tile.coords.x}_${tile.coords.z + 1}`, "z1", "z0"] : null,
+    ].filter(Boolean);
+    for (const [otherKey, edgeA, edgeB] of neighbours) {
+      const a = profiles.get(tile.key)[edgeA], b = profiles.get(otherKey)[edgeB];
+      const mismatch = Math.max(maxDeviationFromPolyline(a, b), maxDeviationFromPolyline(b, a));
+      if (mismatch > maxMismatch) {
+        maxMismatch = mismatch;
+        worstPair = `${tile.key}-${otherKey} ${edgeA}/${edgeB}`;
+      }
+      pairs++;
+    }
+  }
+  console.log(`LOD${lod}: ${pairs} pairs, max mismatch ${maxMismatch.toExponential(3)} m (${worstPair})`);
+}
