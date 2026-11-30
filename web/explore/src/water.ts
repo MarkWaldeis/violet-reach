@@ -64,7 +64,17 @@ export const WATER_REFLECTION_MAX_SCALE = 0.33;
  * (legacy 0.78 × 6.7 px ≈ 5.2 px). The cross is rotated per pixel (IGN) and the centre tap is
  * dithered by `centreJitter` texels so aliased low-res silhouettes do not read as staircases.
  */
-export const WATER_REFLECTION_PREFILTER = Object.freeze({ texelOffset: 0.66, centerWeight: 0.34, rotationJitter: 1, centreJitter: 0.30 });
+export const WATER_REFLECTION_PREFILTER = Object.freeze({
+  texelOffset: 0.66,
+  centerWeight: 0.34,
+  rotationJitter: 1,
+  centreJitter: 0.30,
+  farRadiusGain: 0.35,
+  farRadiusStartM: 120,
+  farRadiusEndM: 420,
+  farRadiusSteepStart: 0.22,
+  farRadiusSteepEnd: 0.68,
+});
 
 /** Planar reflection render-target size for a drawing buffer (mirrors ReflectorNode._updateResolution). */
 export function waterReflectionTargetSize(width: number, height: number, scale = WATER_REFLECTION_PASS.resolutionScale) {
@@ -111,6 +121,30 @@ export const WATER_REFLECTION_SWELL_SCATTER = Object.freeze({
   swellGainBreeze: 0.70,
 });
 
+/**
+ * Steep-view reduction of the stylised reflection floor. Grazing shore views keep the full mirror
+ * floor; looking down from H1 approaches the physical few-percent Fresnel regime so the depth body
+ * and submerged sediment carry the colour instead of a grey planar-sky film.
+ */
+export const WATER_REFLECTION_FLOOR = Object.freeze({
+  steepViewStart: 0.16,
+  steepViewEnd: 0.62,
+  steepViewScale: 0.38,
+});
+
+/** CPU mirror of the reflection-floor multiplier (1 at grazing, steepViewScale when looking down). */
+export function waterReflectionFloorScale(viewElevation: number, tuning = WATER_REFLECTION_FLOOR) {
+  const steep = smoothstepCpu(tuning.steepViewStart, tuning.steepViewEnd, clamp01Cpu(viewElevation));
+  return 1 - steep * (1 - tuning.steepViewScale);
+}
+
+/** Distance/steepness adaptive radius of the reflection colour prefilter, in reflected texels. */
+export function waterReflectionPrefilterRadius(distanceM: number, viewElevation: number, tuning = WATER_REFLECTION_PREFILTER) {
+  const far = smoothstepCpu(tuning.farRadiusStartM, tuning.farRadiusEndM, distanceM);
+  const steep = smoothstepCpu(tuning.farRadiusSteepStart, tuning.farRadiusSteepEnd, clamp01Cpu(viewElevation));
+  return tuning.texelOffset * (1 + tuning.farRadiusGain * far * steep);
+}
+
 /** Depth-derived planar-reflection coverage tuning. Geometry receives a stronger mirror term than empty sky. */
 export const WATER_REFLECTION_COVERAGE = Object.freeze({
   skyDepthStart: 0.99999,
@@ -128,12 +162,33 @@ export const WATER_DEPTH_TINT = Object.freeze({
   midHex: "#3A8A92",
   deepHex: "#215668",
   absorbPerM: 0.56,
-  midAbsorbLow: 0.05,
-  midAbsorbHigh: 0.48,
-  deepAbsorbLow: 0.40,
-  deepAbsorbHigh: 0.92,
+  midAbsorbLow: 0.07,
+  midAbsorbHigh: 0.62,
+  deepAbsorbLow: 0.45,
+  deepAbsorbHigh: 0.94,
   shallowScatter: 0.13,
 });
+
+/**
+ * Organic optical-depth breakup. The heightfield itself is quantised to ~2.5 cm; this small,
+ * already evaluated sediment/ripple signal keeps the first optical metres from resolving as
+ * concentric contour terraces. It is strongest on the shallow shelf and fades before deep water.
+ */
+export const WATER_DEPTH_BREAKUP = Object.freeze({
+  clusterAmountM: 0.12,
+  rippleAmountM: 0.025,
+  startDepthM: 0.04,
+  fullDepthM: 0.18,
+  fadeStartM: 1.4,
+  fadeEndM: 3.0,
+});
+
+/** CPU mirror of the signed shallow optical-depth offset in metres. */
+export function waterDepthBreakupOffset(depthM: number, cluster01: number, rippleSigned: number, tuning = WATER_DEPTH_BREAKUP) {
+  const shallowIn = smoothstepCpu(tuning.startDepthM, tuning.fullDepthM, depthM);
+  const deepOut = 1 - smoothstepCpu(tuning.fadeStartM, tuning.fadeEndM, depthM);
+  return ((cluster01 - 0.5) * tuning.clusterAmountM + rippleSigned * tuning.rippleAmountM) * shallowIn * deepOut;
+}
 
 /** CPU mirror of the body-colour ramp weights: [shallow→mid, mid→deep] for a bed depth in metres. */
 export function waterDepthTintWeights(depthM: number, tuning = WATER_DEPTH_TINT) {
@@ -317,7 +372,25 @@ export function waitForWaterTextures(timeoutMs = 5000): Promise<void> {
   return waterTexturesPromise;
 }
 
-export function waterMaterial(surface: SurfaceData, reflection?: ReturnType<typeof reflector>, lakeY = 180.03, contacts?: WaterContactMap, reflectionScatter = 1) {
+export interface WaterMaterialOptions {
+  /** Default true: use the water-only low-passed surface height copy. */
+  depthSmoothing?: boolean;
+  /** Default true: organic shallow optical-depth breakup. */
+  depthBreakup?: boolean;
+  /** Default true: reduce the artificial mirror floor in steep down-views. */
+  reflectionFloor?: boolean;
+  /** Default true: five-tap reflection colour prefilter; false is a diagnostic single tap. */
+  reflectionPrefilter?: boolean;
+}
+
+export function waterMaterial(
+  surface: SurfaceData,
+  reflection?: ReturnType<typeof reflector>,
+  lakeY = 180.03,
+  contacts?: WaterContactMap,
+  reflectionScatter = 1,
+  options: WaterMaterialOptions = {},
+) {
   if (!Number.isFinite(reflectionScatter) || reflectionScatter < 0 || reflectionScatter > 3) throw new Error("reflectionScatter: Zahl 0–3 erwartet");
   const qaParams = typeof window === "undefined" ? null : new URLSearchParams(window.location.search);
   // P0 diagnostic experiment (`?refldiffuse=1`): keep much more wave diffusion in distant/steep
@@ -335,7 +408,13 @@ export function waterMaterial(surface: SurfaceData, reflection?: ReturnType<type
   });
 
   const p = positionWorld;
-  const field = surface.sample(p.xz);
+  const depthSmoothing = options.depthSmoothing !== false;
+  const depthBreakupEnabled = options.depthBreakup !== false;
+  const reflectionFloorEnabled = options.reflectionFloor !== false;
+  const reflectionPrefilterEnabled = options.reflectionPrefilter !== false;
+  // The water copy contains identical hydrology channels but a low-passed terrain height in r.
+  // Using it for all water terms keeps the fetch count unchanged; terrain shading still uses the raw map.
+  const field = depthSmoothing ? surface.sampleWater(p.xz) : surface.sample(p.xz);
   const surfUv = p.xz.sub(surface.origin).div(surface.size);
   const surfEdgeFade = smoothstep(0.0, 0.025, surfUv.x)
     .mul(smoothstep(0.0, 0.025, surfUv.y))
@@ -541,10 +620,20 @@ export function waterMaterial(surface: SurfaceData, reflection?: ReturnType<type
   const ndotv = normal.dot(toEye).clamp(0.001, 1);
   const fresnel = float(0.025).add(float(0.975).mul(float(1).sub(ndotv).max(0.0001).pow(5))).clamp(0.025, 0.88);
 
+  // Patchy along-shore sediment clusters are evaluated once and shared by optical depth and foam.
+  const foamCluster = sin(p.x.mul(0.17).add(p.z.mul(0.11)).add(windLarge.mul(4.2)))
+    .add(cos(p.x.mul(0.13).sub(p.z.mul(0.21)).sub(windMed.mul(3.8))).mul(0.75))
+    .mul(0.28).add(0.5).clamp(0, 1);
+
   // Calm desaturated STYLE.md coastal slate-turquoise Beer-Lambert water body (never Caribbean neon, never murky brown-grey)
   const shallowClear = smoothstep(0.04, 0.90, depth);
   const shallowTrans = smoothstep(0.0, 0.85, depth);
-  const depthMod = depth.add(closeRipple.mul(0.04)).max(0);
+  const depthBreakupFade = smoothstep(float(WATER_DEPTH_BREAKUP.startDepthM), float(WATER_DEPTH_BREAKUP.fullDepthM), depth)
+    .mul(smoothstep(float(WATER_DEPTH_BREAKUP.fadeStartM), float(WATER_DEPTH_BREAKUP.fadeEndM), depth).oneMinus());
+  const depthBreakup = depthBreakupEnabled
+    ? foamCluster.sub(0.5).mul(float(WATER_DEPTH_BREAKUP.clusterAmountM)).add(closeRipple.mul(float(WATER_DEPTH_BREAKUP.rippleAmountM))).mul(depthBreakupFade)
+    : closeRipple.mul(0.04);
+  const depthMod = depth.add(depthBreakup).max(0);
   const absorb = float(1).sub(depthMod.mul(float(WATER_DEPTH_TINT.absorbPerM)).negate().exp());
   const effAbsorb = absorb.max(lake.oneMinus().mul(smoothstep(0.15, 1.2, depth).mul(0.52)));
   // ref_10 depth ramp: luminous (but not neon) turquoise over pale sand in the first metre,
@@ -570,10 +659,6 @@ export function waterMaterial(surface: SurfaceData, reflection?: ReturnType<type
   const foamTex1 = texture(waterFoamTex, foamUv1).r;
   const foamTex2 = texture(waterFoamTex, foamUv2).r;
 
-
-  const foamCluster = sin(p.x.mul(0.17).add(p.z.mul(0.11)).add(windLarge.mul(4.2)))
-    .add(cos(p.x.mul(0.13).sub(p.z.mul(0.21)).sub(windMed.mul(3.8))).mul(0.75))
-    .mul(0.28).add(0.5).clamp(0, 1);
   const swashWave = sin(depth.mul(25.0).sub(time.mul(1.6)).add(foamCluster.mul(5.0))).mul(0.5).add(0.5);
 
   const shallowFoamZone = smoothstep(0.008, 0.032, depth).mul(smoothstep(0.05, 0.32, depth).oneMinus());
@@ -748,20 +833,28 @@ export function waterMaterial(surface: SurfaceData, reflection?: ReturnType<type
     // and dither the centre by a fraction of a texel: aliased silhouette steps dissolve into a soft,
     // fine-grained edge at the same 5 fetches instead of a regular staircase.
     const ign = interleavedGradientNoise(screenCoordinate);
+    const prefilterRadius = float(WATER_REFLECTION_PREFILTER.texelOffset).mul(
+      smoothstep(float(WATER_REFLECTION_PREFILTER.farRadiusStartM), float(WATER_REFLECTION_PREFILTER.farRadiusEndM), dist)
+        .mul(smoothstep(float(WATER_REFLECTION_PREFILTER.farRadiusSteepStart), float(WATER_REFLECTION_PREFILTER.farRadiusSteepEnd), viewElevation))
+        .mul(float(WATER_REFLECTION_PREFILTER.farRadiusGain))
+        .add(1),
+    );
     const tapAngle = ign.mul(float(Math.PI * 2 * WATER_REFLECTION_PREFILTER.rotationJitter));
-    const tapC = cos(tapAngle).mul(float(WATER_REFLECTION_PREFILTER.texelOffset));
-    const tapS = sin(tapAngle).mul(float(WATER_REFLECTION_PREFILTER.texelOffset));
+    const tapC = cos(tapAngle).mul(prefilterRadius);
+    const tapS = sin(tapAngle).mul(prefilterRadius);
     const tapA = vec2(tapC, tapS).mul(reflectionTexel);
     const tapB = vec2(tapS.negate(), tapC).mul(reflectionTexel);
     const centreJitter = vec2(tapS, tapC.negate()).mul(reflectionTexel)
       .mul(float(WATER_REFLECTION_PREFILTER.centreJitter / WATER_REFLECTION_PREFILTER.texelOffset));
     const sampleReflection = (uv: Node<"vec2">) => reflection.sample(uv).rgb;
     const crossWeight = float((1 - WATER_REFLECTION_PREFILTER.centerWeight) / 4);
-    const filteredReflection = sampleReflection(reflectionUV.add(centreJitter)).mul(float(WATER_REFLECTION_PREFILTER.centerWeight))
-      .add(sampleReflection(reflectionUV.add(tapA)).mul(crossWeight))
-      .add(sampleReflection(reflectionUV.sub(tapA)).mul(crossWeight))
-      .add(sampleReflection(reflectionUV.add(tapB)).mul(crossWeight))
-      .add(sampleReflection(reflectionUV.sub(tapB)).mul(crossWeight));
+    const filteredReflection = reflectionPrefilterEnabled
+      ? sampleReflection(reflectionUV.add(centreJitter)).mul(float(WATER_REFLECTION_PREFILTER.centerWeight))
+        .add(sampleReflection(reflectionUV.add(tapA)).mul(crossWeight))
+        .add(sampleReflection(reflectionUV.sub(tapA)).mul(crossWeight))
+        .add(sampleReflection(reflectionUV.add(tapB)).mul(crossWeight))
+        .add(sampleReflection(reflectionUV.sub(tapB)).mul(crossWeight))
+      : sampleReflection(reflectionUV);
 
     const flatLake = smoothstep(0.35, 3.2, p.y.sub(lakeY).abs()).oneMinus();
     const skyRefl = analyticSky.mul(0.58);
@@ -780,7 +873,12 @@ export function waterMaterial(surface: SurfaceData, reflection?: ReturnType<type
 
   const shoreAlpha = smoothstep(float(0.0), float(WATER_SHORE_TUNING.depthFadeWidthM), depth).mul(waterEdgeFade).mul(surfEdgeFade);
   const riverOrDeep = shallowClear.max(lake.oneMinus().mul(0.80));
-  const reflFloor = mix(float(0.03), mix(float(0.07), float(0.18), slick), shallowClear.max(lake.oneMinus().mul(0.45)));
+  const reflectionFloorViewScale = reflectionFloorEnabled
+    ? smoothstep(float(WATER_REFLECTION_FLOOR.steepViewStart), float(WATER_REFLECTION_FLOOR.steepViewEnd), toEye.y.clamp(0, 1)).oneMinus()
+      .mul(float(1 - WATER_REFLECTION_FLOOR.steepViewScale)).add(float(WATER_REFLECTION_FLOOR.steepViewScale))
+    : float(1);
+  const reflFloor = mix(float(0.03), mix(float(0.07), float(0.18), slick), shallowClear.max(lake.oneMinus().mul(0.45)))
+    .mul(reflectionFloorViewScale);
   // Steeper Schlick response: looking down shows the depth ramp, grazing water turns into a mirror.
   const reflRaw = fresnel.mul(mix(float(WATER_SPECULAR.fresnelGainBreeze), float(WATER_SPECULAR.fresnelGainCalm), slick))
     .add(mix(float(0.02), float(0.08), slick));
@@ -837,7 +935,14 @@ export function waterMaterial(surface: SurfaceData, reflection?: ReturnType<type
   return material;
 }
 
-export async function waterSurface(region: WaterRegion, surface: SurfaceData, onReflectionPass?: (active: boolean) => void, reflectionEnabled = true, reflectionScatter = 1) {
+export async function waterSurface(
+  region: WaterRegion,
+  surface: SurfaceData,
+  onReflectionPass?: (active: boolean) => void,
+  reflectionEnabled = true,
+  reflectionScatter = 1,
+  options: WaterMaterialOptions = {},
+) {
   const group = new Group();
   const lakeY = (region.lakes[0]?.water_y ?? 180) + 0.03;
   let reflection: ReturnType<typeof reflector> | undefined;
@@ -937,7 +1042,7 @@ export async function waterSurface(region: WaterRegion, surface: SurfaceData, on
       contacts = undefined;
     }
   }
-  const mesh = new Mesh(buildWaterGeometry(region), waterMaterial(surface, reflection, lakeY, contacts, reflectionScatter));
+  const mesh = new Mesh(buildWaterGeometry(region), waterMaterial(surface, reflection, lakeY, contacts, reflectionScatter, options));
   mesh.receiveShadow = true;
   group.add(mesh);
   return group;

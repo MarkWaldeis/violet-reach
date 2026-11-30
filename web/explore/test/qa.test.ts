@@ -75,6 +75,12 @@ test("relief refinement and shore wet-fade diagnostics default on and accept exp
   assert.equal(params("shorewetfade=0").shoreWetFade, false);
   assert.equal(params("shorewetfade=off").shoreWetFade, false);
   assert.equal(params("shorewetfade=1").shoreWetFade, true);
+  for (const key of ["depthsmooth", "depthbreakup", "reflfloor", "reflprefilter"] as const) {
+    const prop = { depthsmooth: "depthSmoothing", depthbreakup: "depthBreakup", reflfloor: "reflectionFloor", reflprefilter: "reflectionPrefilter" }[key];
+    assert.equal(params("")[prop], true, `${key} default on`);
+    assert.equal(params(`${key}=0`)[prop], false, `${key}=0 off`);
+    assert.equal(params(`${key}=1`)[prop], true, `${key}=1 on`);
+  }
 });
 
 test("yaw/pitch convention matches Navigation: yaw 0 looks north (−Z), positive yaw turns west, positive pitch up", () => {

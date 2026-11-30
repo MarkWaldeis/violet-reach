@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { pathMask, placementWaterAt, polygonDistance, segmentSample, selectWater, waterSample, waterSampler, waterRowSampler, type Hydrology } from "../src/hydrology.ts";
-import { surfaceData } from "../src/surface-data.ts";
+import { smoothWaterHeightSamples, surfaceData } from "../src/surface-data.ts";
 import type { Slice } from "../src/slice.ts";
 import { buildWaterGeometry } from "../src/water-geometry.ts";
 
@@ -141,4 +141,33 @@ test("surface atlas encodes full-resolution ground, water plane, both shore dist
   assert.deepEqual(Array.from(data.slice(16, 20)), [4, 10, -1, -4]);
   surface.map.dispose();
   await assert.rejects(surfaceData(region, slice, { ...terrain, fullHeightAt: () => undefined } as never), /Höhenkachel fehlt/);
+});
+
+test("water-only surface height smoothing removes encode steps but leaves dry banks and linear slopes intact", () => {
+  const width = 7, height = 5;
+  const heights = new Float32Array(width * height);
+  const water = new Float64Array(width * height).fill(10);
+  for (let z = 0; z < height; z++) for (let x = 0; x < width; x++) {
+    // Quantised version of a gentle shallow plane: repeated 2.5 cm encode treads.
+    heights[z * width + x] = x < 2 ? 9.80 : x < 4 ? 9.825 : x < 5 ? 9.85 : 9.875;
+  }
+  const smoothed = smoothWaterHeightSamples(heights, water, width, height);
+  const mid = 2 * width;
+  const rawSteps = [2, 3, 4, 5].map((x) => heights[mid + x] - heights[mid + x - 1]);
+  const smoothSteps = [2, 3, 4, 5].map((x) => smoothed[mid + x] - smoothed[mid + x - 1]);
+  assert.ok(Math.max(...smoothSteps) < Math.max(...rawSteps), `Treppenstufe abgemildert: ${smoothSteps} vs ${rawSteps}`);
+  assert.ok(Math.min(...smoothSteps) >= 0, "kein Überschwingen/keine Inversion");
+  assert.ok(smoothed[mid + 3] > heights[mid + 3], "untere Seite einer Stufe wird angehoben");
+  assert.ok(smoothed[mid + 5] < heights[mid + 5], "obere Seite einer Stufe wird abgesenkt");
+
+  const linear = new Float32Array(width * height);
+  for (let z = 0; z < height; z++) for (let x = 0; x < width; x++) linear[z * width + x] = 8 + x * 0.01;
+  const linearOut = smoothWaterHeightSamples(linear, water, width, height);
+  for (let z = 1; z < height - 1; z++) for (let x = 1; x < width - 1; x++) {
+    assert.ok(Math.abs(linearOut[z * width + x] - linear[z * width + x]) < 1e-7, "lineare Uferböschung bleibt invariant");
+  }
+
+  water.fill(0); // terrain at ~9.8m is far above a 0m plane => dry bank must not be blurred
+  const dry = smoothWaterHeightSamples(heights, water, width, height);
+  assert.deepEqual(Array.from(dry), Array.from(heights));
 });
