@@ -78,7 +78,7 @@ async function main() {
   rendererLabel.textContent = backend;
 
   const scene = new Scene();
-  const atmosphere = setupAtmosphere(scene, quality);
+  const atmosphere = setupAtmosphere(scene, quality, qa.atmosphere);
   const camera = new PerspectiveCamera(qa.fov, 1, 0.25, 10000);
   const compileQueue = warmQueue(renderer, scene, camera, (name, ms) => { loadStages[`compile:${name}`] = ms; });
   let slice: Slice | undefined;

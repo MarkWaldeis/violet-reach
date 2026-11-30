@@ -25,7 +25,13 @@ export interface PostProcessingConfig {
   ao: boolean;
   aoResolutionScale: number;
   bloom: boolean;
+  bloomStrength: number;
+  bloomRadius: number;
+  bloomThreshold: number;
   godrays: boolean;
+  godrayStrength: number;
+  godrayExtent: number;
+  godrayLength: number;
   grade: boolean;
   vignette: boolean;
 }
@@ -40,11 +46,20 @@ export const DEFAULT_TONE_MAPPING: ToneMappingName = "aces";
 export const DEFAULT_EXPOSURE = 0.90;
 
 /**
- * Bloom: wider, slightly stronger halation so sunlit limestone, the light column core and the
- * sun aureole glow softly. Threshold stays above the sky/horizon luminance so the sky itself does
- * not haze over; resolution stays at 0.2 (the mip chain cost is unchanged by these uniforms).
+ * Bloom: narrower but slightly more energetic halation. The higher threshold keeps ordinary
+ * sky/horizon luminance out of the mip chain (less airborne milk), while the sun disk, light
+ * columns and clipped limestone still bloom locally. Resolution stays at 0.2, so the mip-chain
+ * cost is unchanged by these uniforms.
  */
-export const BLOOM_SETTINGS = { strength: 0.24, radius: 0.6, threshold: 0.84, resolutionScale: 0.2 } as const;
+export const BLOOM_SETTINGS = { strength: 0.27, radius: 0.52, threshold: 0.90, resolutionScale: 0.2 } as const;
+
+/** Screen-space sunbeam shape. Sample count (12 depth + 12 colour taps) is unchanged. */
+export const GODRAY_SETTINGS = {
+  strength: 0.60,
+  radialExtent: 0.78,
+  rayLength: 0.48,
+  decay: 0.89,
+} as const;
 
 /** Split-tone grade constants (multipliers on linear HDR colour before tonemapping). */
 export const GRADE_SPLIT = {
@@ -60,6 +75,13 @@ function parseBoolFlag(params: URLSearchParams, key: string, fallback: boolean):
   if (["0", "false", "no", "off"].includes(raw)) return false;
   if (["", "1", "true", "yes", "on"].includes(raw)) return true;
   throw new Error(`${key}: 0|1|true|false erwartet`);
+}
+
+function parseNumberParam(params: URLSearchParams, key: string, fallback: number, min: number, max: number): number {
+  if (!params.has(key)) return fallback;
+  const value = Number(params.get(key));
+  if (!Number.isFinite(value) || value < min || value > max) throw new Error(`${key}: Zahl ${min}–${max} erwartet`);
+  return value;
 }
 
 export function resolveToneMapping(params: URLSearchParams): ToneMappingConfig {
@@ -79,13 +101,25 @@ export function resolvePostConfig(quality: QualityLevel, params: URLSearchParams
   const tier = quality.name;
   const tierPost = tier !== "low";
   const postMaster = parseBoolFlag(params, "post", tierPost);
+  const bloomStrength = parseNumberParam(params, "bloomstrength", BLOOM_SETTINGS.strength, 0, 1.5);
+  const bloomRadius = parseNumberParam(params, "bloomradius", BLOOM_SETTINGS.radius, 0, 1.5);
+  const bloomThreshold = parseNumberParam(params, "bloomthreshold", BLOOM_SETTINGS.threshold, 0, 2);
+  const godrayStrength = parseNumberParam(params, "godraystrength", GODRAY_SETTINGS.strength, 0, 2);
+  const godrayExtent = parseNumberParam(params, "godrayextent", GODRAY_SETTINGS.radialExtent, 0.2, 1.4);
+  const godrayLength = parseNumberParam(params, "godraylength", GODRAY_SETTINGS.rayLength, 0.1, 1.0);
   if (!postMaster) {
     return {
       enabled: false,
       ao: false,
       aoResolutionScale: tier === "ultra" ? 0.75 : 0.5,
       bloom: false,
+      bloomStrength,
+      bloomRadius,
+      bloomThreshold,
       godrays: false,
+      godrayStrength,
+      godrayExtent,
+      godrayLength,
       grade: false,
       vignette: false,
     };
@@ -102,7 +136,13 @@ export function resolvePostConfig(quality: QualityLevel, params: URLSearchParams
     ao: aoEnabled,
     aoResolutionScale: tier === "ultra" ? 0.75 : 0.5,
     bloom: bloomEnabled,
+    bloomStrength,
+    bloomRadius,
+    bloomThreshold,
     godrays: godraysEnabled,
+    godrayStrength,
+    godrayExtent,
+    godrayLength,
     grade: gradeEnabled,
     vignette: vignetteEnabled,
   };
@@ -171,22 +211,22 @@ export function createPostProcessing(
       If(sunVisibility.greaterThan(0.01), () => {
         const toSun = sunScreenUV.sub(screenUV);
         const distToSun = toSun.length();
-        const radialFalloff = smoothstep(1.18, 0.0, distToSun);
-        const clampedRay = toSun.div(distToSun.max(0.001)).mul(distToSun.min(0.68));
+        const radialFalloff = smoothstep(config.godrayExtent, 0.0, distToSun);
+        const clampedRay = toSun.div(distToSun.max(0.001)).mul(distToSun.min(config.godrayLength));
         const jitter = interleavedGradientNoise(screenCoordinate);
 
         let shaftAcc: Node<"float"> = float(0);
         const STEPS = 12;
         let weightSum = 0;
         for (let i = 1; i <= STEPS; i++) {
-          const w = 0.91 ** i;
+          const w = GODRAY_SETTINGS.decay ** i;
           weightSum += w;
           const t = float(i - 0.5).add(jitter.sub(0.5)).div(STEPS);
           const sampleUV = screenUV.add(clampedRay.mul(t)).clamp(vec2(0.002, 0.002), vec2(0.998, 0.998));
           const d = scenePassDepth.sample(sampleUV).r;
           const skyMask = smoothstep(0.9965, 0.9998, d);
           const sampleCol = scenePassColor.sample(sampleUV).rgb;
-          const sampleLuma = dot(sampleCol, vec3(0.2126, 0.7152, 0.0722)).clamp(0.25, 2.5);
+          const sampleLuma = dot(sampleCol, vec3(0.2126, 0.7152, 0.0722)).clamp(0, 2.5);
           shaftAcc = shaftAcc.add(skyMask.mul(sampleLuma).mul(w));
         }
         shaftOut.assign(shaftAcc.div(weightSum).mul(radialFalloff).mul(sunVisibility));
@@ -194,12 +234,12 @@ export function createPostProcessing(
       return shaftOut;
     });
     const rayColor = mix(color(swatch("cloud_cream")), color(swatch("accent_ochre")), 0.62);
-    colorOut = colorOut.add(rayColor.mul(computeShaft().mul(0.54)));
+    colorOut = colorOut.add(rayColor.mul(computeShaft().mul(config.godrayStrength)));
   }
 
   // 3. Soft sunlit highlight halation bloom at 1/5 resolution (cost independent of the tuning)
   if (config.bloom) {
-    const bloomPass = bloom(scenePassColor, BLOOM_SETTINGS.strength, BLOOM_SETTINGS.radius, BLOOM_SETTINGS.threshold);
+    const bloomPass = bloom(scenePassColor, config.bloomStrength, config.bloomRadius, config.bloomThreshold);
     bloomPass.setResolutionScale(BLOOM_SETTINGS.resolutionScale);
     colorOut = colorOut.add(bloomPass.rgb);
   }

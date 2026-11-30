@@ -23,6 +23,15 @@ test("without QA parameters the runtime keeps its previous behaviour", () => {
   assert.equal(p.reflectionScatter, 1);
   assert.equal(p.reliefRefine, true);
   assert.equal(p.shoreWetFade, true);
+  assert.deepEqual(p.atmosphere, {
+    integratedHeight: true,
+    aerialScale: 1,
+    valleyMistScale: 1,
+    sunForwardScale: 1,
+    hazeSeparation: 1,
+    sunScale: 1,
+    fillScale: 1,
+  });
   assert.equal(p.quality.name, "high");
   assert.deepEqual(QUALITY.high, { name: "high", pixelRatio: 1.5, shadows: true, shadowMapSize: 2048, shadowCascades: 2, assetDistanceScale: 1 });
   assert.deepEqual(assetRenderOptions(2, { distanceScale: QUALITY.high.assetDistanceScale }), assetRenderOptions(2));
@@ -81,6 +90,26 @@ test("relief refinement and shore wet-fade diagnostics default on and accept exp
     assert.equal(params(`${key}=0`)[prop], false, `${key}=0 off`);
     assert.equal(params(`${key}=1`)[prop], true, `${key}=1 on`);
   }
+});
+
+test("atmosphere QA diagnostics parse bounded numeric A/B controls", () => {
+  const p = params("airintegral=0&airdensity=0.7&valleymist=0.4&sunforward=1.35&hazesep=0.55&sunscale=1.12&fillscale=0.86");
+  assert.deepEqual(p.atmosphere, {
+    integratedHeight: false,
+    aerialScale: 0.7,
+    valleyMistScale: 0.4,
+    sunForwardScale: 1.35,
+    hazeSeparation: 0.55,
+    sunScale: 1.12,
+    fillScale: 0.86,
+  });
+  assert.equal(params("airintegral=1").atmosphere.integratedHeight, true);
+  assert.equal(params("airintegral").atmosphere.integratedHeight, true);
+  for (const [key, value] of [
+    ["airdensity", "2.1"], ["airdensity", "-0.1"], ["airdensity", "abc"],
+    ["valleymist", "2.1"], ["sunforward", "2.1"], ["hazesep", "1.51"],
+    ["sunscale", "0.74"], ["sunscale", "1.31"], ["fillscale", "0.59"], ["fillscale", "1.31"],
+  ]) assert.throws(() => params(`${key}=${value}`), new RegExp(key));
 });
 
 test("yaw/pitch convention matches Navigation: yaw 0 looks north (−Z), positive yaw turns west, positive pitch up", () => {

@@ -1,3 +1,4 @@
+import type { AtmosphereTuning } from "./atmosphere.ts";
 import { qualityLevel, type QualityLevel } from "./quality.ts";
 
 /** Camera pose; yaw/pitch in radians with the Navigation convention (see README). */
@@ -26,11 +27,20 @@ export interface QAParams {
   reflectionFloor: boolean;
   /** Five-tap planar reflection prefilter (`?reflprefilter=0` uses the raw single tap). */
   reflectionPrefilter: boolean;
+  /** Atmosphere/light A/B tuning parsed from bounded numeric and boolean URL parameters. */
+  atmosphere: AtmosphereTuning;
 }
 
 export const DEFAULT_FOV = 57;
 export const PITCH_LIMIT = 1.42;
 export const qaFlag = (value: string | null) => value !== null && !["0", "false", "no", "off"].includes(value.trim().toLowerCase());
+
+function boundedNumber(params: URLSearchParams, key: string, fallback: number, min: number, max: number): number {
+  if (!params.has(key)) return fallback;
+  const value = Number(params.get(key));
+  if (!Number.isFinite(value) || value < min || value > max) throw new Error(`${key}: Zahl ${min}–${max} erwartet`);
+  return value;
+}
 
 export function parseCamera(value: string): CameraPose {
   const parts = value.split(",").map((s) => s.trim());
@@ -57,6 +67,15 @@ export function parseQAParams(params: URLSearchParams): QAParams {
   }
   const reflectionScatter = params.has("reflscatter") ? Number(params.get("reflscatter")) : 1;
   if (!Number.isFinite(reflectionScatter) || reflectionScatter < 0 || reflectionScatter > 3) throw new Error("reflscatter: Zahl 0–3 erwartet");
+  const atmosphere: AtmosphereTuning = {
+    integratedHeight: !params.has("airintegral") || qaFlag(params.get("airintegral")),
+    aerialScale: boundedNumber(params, "airdensity", 1, 0, 2),
+    valleyMistScale: boundedNumber(params, "valleymist", 1, 0, 2),
+    sunForwardScale: boundedNumber(params, "sunforward", 1, 0, 2),
+    hazeSeparation: boundedNumber(params, "hazesep", 1, 0, 1.5),
+    sunScale: boundedNumber(params, "sunscale", 1, 0.75, 1.3),
+    fillScale: boundedNumber(params, "fillscale", 1, 0.6, 1.3),
+  };
   return {
     cam,
     agl: qaFlag(params.get("agl")),
@@ -71,6 +90,7 @@ export function parseQAParams(params: URLSearchParams): QAParams {
     depthBreakup: !params.has("depthbreakup") || qaFlag(params.get("depthbreakup")),
     reflectionFloor: !params.has("reflfloor") || qaFlag(params.get("reflfloor")),
     reflectionPrefilter: !params.has("reflprefilter") || qaFlag(params.get("reflprefilter")),
+    atmosphere,
   };
 }
 
