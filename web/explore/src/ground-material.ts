@@ -54,6 +54,16 @@ const FAR_ROCK_MACRO_RANGE = 0.44;
 const FAR_ROCK_NOISE_JITTER = 0.032;
 const FAR_ROCK_GRAIN_JITTER = 0.020;
 const FAR_ROCK_HEIGHT_JITTER_M = 24.0;
+// Near cliffs: slope noise may erode the rock boundary, but it must not create chalk exposure
+// downhill of the geological slope threshold. Positive breakup is therefore gated on slopes that
+// are already at/inside the cliff band; negative breakup remains omnidirectional edge erosion.
+const NEAR_CLIFF_SLOPE_START = 0.228;
+const NEAR_CLIFF_SLOPE_END = 0.278;
+const NEAR_CLIFF_POSITIVE_GATE_END = NEAR_CLIFF_SLOPE_START + 0.030;
+const NEAR_CLIFF_POSITIVE_GAIN = 0.85;
+const NEAR_CLIFF_NEGATIVE_GAIN = 1.05;
+// Reuse the existing farLod ramp for midfield scree detail; full soil-matrix consolidation by farLod 0.30 (~140 m).
+const NEAR_SCREE_DETAIL_FAR_LOD_END = 0.30;
 const STRATA_FOLD_PER_TILE = 0.16;
 const STRATA_RELIEF_WEIGHT = 0.75;
 const STRATA_SLOPE_PER_TILE = 0.12;
@@ -206,6 +216,33 @@ export function evaluateFarRockMask(
   const geologicalExposure = Math.max(slopeExposure, alpineSlopeExposure, alpineCapExposure);
   const macroModulation = FAR_ROCK_MACRO_BASE + FAR_ROCK_MACRO_RANGE * clampNumber(macroHint);
   return clampNumber(geologicalExposure * macroModulation);
+}
+
+/**
+ * Numeric mirror of the near-cliff slope mask. The three noise inputs have the same ranges as the
+ * shader fields. Negative noise still erodes the boundary in either direction, while positive noise
+ * is admitted only once the unjittered terrain slope already reaches the geological cliff band.
+ * That keeps the organic rock edge but prevents speckled chalk from being synthesised on the
+ * moderate scree slope below it (the F4 fan corridor is typically slope01 0.18-0.23).
+ */
+export function evaluateNearCliffMask(slope01: number, rockGrain01 = 0.5, smallNoise01 = 0.5, macro18 = 0.5): number {
+  const breakup = (rockGrain01 - 0.5) * 0.085 + (smallNoise01 - 0.5) * 0.042 + (macro18 - 0.5) * 0.038;
+  const positiveGate = smoothstepNumber(NEAR_CLIFF_SLOPE_START, NEAR_CLIFF_POSITIVE_GATE_END, slope01);
+  const directed = Math.max(0, breakup) * positiveGate * NEAR_CLIFF_POSITIVE_GAIN
+    + Math.min(0, breakup) * NEAR_CLIFF_NEGATIVE_GAIN;
+  return smoothstepNumber(NEAR_CLIFF_SLOPE_START, NEAR_CLIFF_SLOPE_END, slope01 + directed);
+}
+
+/** Distance-dependent near-scree composition; close keeps the authored detail, midfield resolves to soil matrix. */
+export function evaluateNearScreeComposition(distanceM: number) {
+  const farLod = smoothstepNumber(70, 220, distanceM);
+  const detailFade = clampNumber(farLod / NEAR_SCREE_DETAIL_FAR_LOD_END);
+  return {
+    detailFade,
+    vegetationLoss: 0.55 + (0.36 - 0.55) * detailFade,
+    soil: 0.66 + (0.56 - 0.66) * detailFade,
+    gravel: 0.42 + (0.24 - 0.42) * detailFade,
+  };
 }
 
 /**
@@ -393,8 +430,11 @@ export function evaluateMountainTint(i: MountainTintInputs): [number, number, nu
  */
 export function evaluateFarScreeFan(slope01: number, geologicalRock: number, farRockHint: number, macroAo: number, farLod: number, breakup01 = 1): number {
   const gully = 1 - smoothstepNumber(MOUNTAIN_GULLY_AO_END, MOUNTAIN_GULLY_AO_START, macroAo);
+  // Scree is a moderate-slope deposit, not a coating: the upper slope cutoff also protects
+  // coarse-LOD curtain faces whose interpolated vertex normals under-report their true steepness.
+  const depositSlope = smoothstepNumber(0.04, 0.10, slope01) * (1 - smoothstepNumber(0.18, 0.28, slope01));
   return clampNumber(farLod) * smoothstepNumber(0.08, 0.30, farRockHint) * (1 - smoothstepNumber(0.15, 0.6, geologicalRock))
-    * smoothstepNumber(0.04, 0.10, slope01) * (0.55 + 0.45 * gully) * clampNumber(breakup01) * FAR_SCREE_MAX;
+    * depositSlope * (0.55 + 0.45 * gully) * clampNumber(breakup01) * FAR_SCREE_MAX;
 }
 
 export interface RockProjectionWeights { x: number; y: number; z: number }
@@ -646,6 +686,10 @@ export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContact
   // Targeted P0 artefact isolation only: `?nofarscree` removes the shader-painted distant
   // limestone-fan overlay while leaving authored scree_pile assets and near scree bands intact.
   const farScreeEnabled = !qaParams?.has("nofarscree");
+  // Additional narrow P0 isolators: near cliff is the noise-broken chalk exposure; near scree is
+  // the soil/gravel slope band. They are separate because the F4 smear survives asset removal.
+  const nearCliffEnabled = !qaParams?.has("nonearcliff");
+  const nearScreeEnabled = !qaParams?.has("nonearscree");
   const p = positionWorld;
   const planar = p.xz;
   const field = surface?.sample(planar);
@@ -902,9 +946,17 @@ export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContact
   // merely because a blurred macro weight or strata fraction is nonzero there.
   const farLod = smoothstep(70, 220, dist);
   const nearRockBreakup = cChalkFine.orh.b.sub(0.5).mul(0.085).add(smallNoise.sub(0.5).mul(0.042)).add(macro18.sub(0.5).mul(0.038));
-  const nearCliff = smoothstep(0.228, 0.278, geomSlope.add(nearRockBreakup.mul(1.35)));
+  // Directional breakup (see evaluateNearCliffMask): noise can erode cliff edges everywhere, but
+  // can add chalk only inside terrain that is already steep enough to be cliff. This removes the
+  // speckled noise-created chalk fan on the 35-39 deg F4 scree corridor without flattening real cliffs.
+  const positiveCliffGate = smoothstep(NEAR_CLIFF_SLOPE_START, NEAR_CLIFF_POSITIVE_GATE_END, geomSlope);
+  const directedCliffBreakup = nearRockBreakup.max(0).mul(positiveCliffGate).mul(NEAR_CLIFF_POSITIVE_GAIN)
+    .add(nearRockBreakup.min(0).mul(NEAR_CLIFF_NEGATIVE_GAIN));
+  const nearCliffBase = smoothstep(NEAR_CLIFF_SLOPE_START, NEAR_CLIFF_SLOPE_END, geomSlope.add(directedCliffBreakup));
+  const nearCliff = nearCliffEnabled ? nearCliffBase : float(0);
   const screeJitter = smallNoise.sub(0.5).mul(0.048).add(macro18.sub(0.5).mul(0.036));
-  const screeBand = smoothstep(0.135, 0.245, geomSlope.add(screeJitter)).mul(nearCliff.oneMinus()).mul(farLod.oneMinus());
+  const screeBandBase = smoothstep(0.135, 0.245, geomSlope.add(screeJitter)).mul(nearCliffBase.oneMinus()).mul(farLod.oneMinus());
+  const screeBand = nearScreeEnabled ? screeBandBase : float(0);
   const farRockHint = macroWB.b.add(macroWB.a).clamp(0, 1);
   const farRockJitter = macro18.sub(0.5).mul(FAR_ROCK_NOISE_JITTER).add(cChalkFine.orh.b.sub(0.5).mul(FAR_ROCK_GRAIN_JITTER));
   const organicRockHeight = p.y.add(macro55.sub(0.5).mul(FAR_ROCK_HEIGHT_JITTER_M));
@@ -943,18 +995,24 @@ export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContact
   const soilPatch = smoothstep(0.38, 0.88, earthField.mul(0.50).add(macro18.mul(0.32)).add(macroGrainField.mul(0.18)));
   const slopeSoil = smoothstep(0.085, 0.22, geomSlope).mul(0.30);
 
-  const screeVegFade = screeBand.mul(0.55).oneMinus();
+  // Resolved midfield scree is a soil matrix with sparse clasts, not a solid pale gravel carpet.
+  // Close range keeps the original detailed balance; by ~140 m the fan is softer and darker.
+  const screeDetailFade = farLod.div(NEAR_SCREE_DETAIL_FAR_LOD_END).clamp(0, 1);
+  const screeVegetationLoss = mix(float(0.55), float(0.36), screeDetailFade);
+  const screeSoilGain = mix(float(0.66), float(0.56), screeDetailFade);
+  const screeGravelGain = mix(float(0.42), float(0.24), screeDetailFade);
+  const screeVegFade = screeBand.mul(screeVegetationLoss).oneMinus();
   let wDry: Node<"float"> = macroWA.g.mul(0.35).add(dryIsland.mul(0.44)).mul(screeVegFade);
   let wMoss: Node<"float"> = macroWA.a.mul(0.30).add(mossIsland.mul(0.62)).mul(screeVegFade);
   let wSoil: Node<"float"> = macroWA.b.mul(0.26)
     .add(soilPatch.mul(0.38))
     .add(slopeSoil)
-    .add(screeBand.mul(0.66));
+    .add(screeBand.mul(screeSoilGain));
   const islandSuppression = dryIsland.mul(0.34).max(mossIsland.mul(0.42)).max(soilPatch.mul(0.36)).clamp(0, 0.64).oneMinus();
   let wGrass: Node<"float"> = macroWA.r.max(0.48).mul(islandSuppression).max(0.24).mul(screeVegFade);
   let wSand: Node<"float"> = float(0);
   let wWet: Node<"float"> = float(0);
-  let wPath: Node<"float"> = screeBand.mul(0.42);
+  let wPath: Node<"float"> = screeBand.mul(screeGravelGain);
 
   // Midfield meadow mosaic (see evaluateMeadowMosaic): a ~95 m octave crossed with macro55 gives four
   // mutually exclusive ground families plus bare-soil spots in the neutral band. Ragged by macro18/smallNoise.
@@ -1304,8 +1362,9 @@ export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContact
     .mul(mix(oneV, tintC(MOUNTAIN_TINTS.lichen), lichenPatch))
     .mul(mix(oneV, tintC(MOUNTAIN_TINTS.ochre), ochrePatch));
   const screeBreakup = smoothstep(0.30, 0.62, earthWaveA.mul(0.5).add(sweepB.mul(0.3)).add(macro55.mul(0.2)));
+  const farScreeDepositSlope = smoothstep(0.04, 0.10, geomSlope).mul(smoothstep(0.18, 0.28, geomSlope).oneMinus());
   const farScreeBase = farLod.mul(smoothstep(0.08, 0.30, farRockHint)).mul(smoothstep(0.15, 0.6, geologicalRock).oneMinus())
-    .mul(smoothstep(0.04, 0.10, geomSlope)).mul(gullyAo.mul(0.45).add(0.55)).mul(screeBreakup).mul(FAR_SCREE_MAX);
+    .mul(farScreeDepositSlope).mul(gullyAo.mul(0.45).add(0.55)).mul(screeBreakup).mul(FAR_SCREE_MAX);
   const farScree = farScreeEnabled ? farScreeBase : float(0);
   const screeAlbedo = distantRockTone.mul(mix(float(0.84), float(1.02), sweepA));
   const groundAlbedo = mix(mix(landscapeAlbedo, farMacroAlbedo, macroGroundBlend).mul(mosaicTint), screeAlbedo, farScree)
@@ -1348,8 +1407,10 @@ export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContact
       ? finalNormal.mul(0.5).add(0.5)
       : debugDetail === "contact"
         ? vec3(contactOcclusion, contactOcclusion.mul(0.35), 0)
-        : finalColor;
-  if (debugDetail === "albedo" || debugDetail === "normal" || debugDetail === "contact") material.emissiveNode = material.colorNode;
+        : debugDetail === "geology"
+          ? vec3(cliffMask, screeBand, farScree)
+          : finalColor;
+  if (debugDetail === "albedo" || debugDetail === "normal" || debugDetail === "contact" || debugDetail === "geology") material.emissiveNode = material.colorNode;
 
   return material;
 }

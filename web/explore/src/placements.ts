@@ -20,6 +20,39 @@ export interface ScatterPlacement {
 export type Placement = SinglePlacement | ScatterPlacement;
 export interface GroundSample { height: number; slope: number; normal: [number, number, number] }
 export interface InstancePlacement extends SinglePlacement { y: number; normal?: [number, number, number] }
+export interface ExpandPlacementOptions {
+  /** Default true: wide flat rock singles partly drape to the measured terrain normal. */
+  singleSlopeAlign?: boolean;
+}
+
+/**
+ * Wide, thin rock slabs read as floating cards when kept horizontal on the 20-35 deg chalk slopes.
+ * They are sedimentary plates and should mostly drape the slope, but not exactly mirror every 2 m
+ * terrain undulation. This partial normal blend preserves authored pitch/roll character while
+ * removing the systematic downhill air gap. Compact boulders are deliberately excluded: their deep
+ * burial rims already compensate the smaller footprint.
+ */
+export const SINGLE_SLOPE_ALIGNMENT = Object.freeze({
+  // 0.85 is the measured minimum with margin: at the steepest shipped slab slope (~31.6 deg) the
+  // residual mismatch is ~4.6 deg, or ~0.18 m over a 2.2 m half-width, below the 0.25 m burial offset.
+  rock_slab_a: 0.85,
+} as Record<string, number>);
+
+/** Normalise the linear blend of world-up and a terrain normal; amount 0 = upright, 1 = terrain-aligned. */
+export function partialSlopeNormal(normal: readonly [number, number, number], amount: number): [number, number, number] | undefined {
+  const a = Math.min(1, Math.max(0, amount));
+  if (a <= 0) return undefined;
+  const length = Math.hypot(normal[0], normal[1], normal[2]);
+  if (!Number.isFinite(length) || length < 1e-6) return undefined;
+  const x = normal[0] / length * a, y = 1 + (normal[1] / length - 1) * a, z = normal[2] / length * a;
+  const outLength = Math.hypot(x, y, z);
+  return outLength < 1e-6 ? undefined : [x / outLength, y / outLength, z / outLength];
+}
+
+export function singleSlopeAlignmentNormal(asset: string, groundNormal: readonly [number, number, number]): [number, number, number] | undefined {
+  const amount = SINGLE_SLOPE_ALIGNMENT[asset] ?? 0;
+  return amount > 0 ? partialSlopeNormal(groundNormal, amount) : undefined;
+}
 
 function inside(x: number, z: number, polygon: [number, number][]) {
   let result = false;
@@ -38,6 +71,7 @@ export function expandPlacements(
   waterAt: (x: number, z: number) => number,
   acceptPosition: (x: number, z: number) => boolean = () => true,
   acceptScatter: (entry: ScatterPlacement, ground: GroundSample, x: number, z: number, aboveWater: number) => boolean = () => true,
+  options: ExpandPlacementOptions = {},
 ): InstancePlacement[] {
   const result: InstancePlacement[] = [];
   for (const entry of entries) {
@@ -45,7 +79,8 @@ export function expandPlacements(
       if (!acceptPosition(entry.x, entry.z)) continue;
       const ground = groundAt(entry.x, entry.z);
       if (!ground) throw new Error(`Missing placement terrain: ${entry.asset}`);
-      result.push({ ...entry, y: ground.height + (entry.y_offset ?? 0) });
+      const aligned = options.singleSlopeAlign === false ? undefined : singleSlopeAlignmentNormal(entry.asset, ground.normal);
+      result.push({ ...entry, y: ground.height + (entry.y_offset ?? 0), ...(aligned ? { normal: aligned } : {}) });
       continue;
     }
     const s = entry.scatter;

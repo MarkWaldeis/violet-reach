@@ -1,5 +1,5 @@
 import type { WebGPURenderer } from "three/webgpu";
-import { expandPlacements, type InstancePlacement, type Placement, type SinglePlacement } from "./placements.ts";
+import { expandPlacements, type ExpandPlacementOptions, type InstancePlacement, type Placement, type SinglePlacement } from "./placements.ts";
 import { inBounds, readJSON, type Bounds, type Slice } from "./slice.ts";
 import type { TerrainStream } from "./terrain-stream.ts";
 import { InstanceAssets } from "./instance-assets.ts";
@@ -45,6 +45,7 @@ export function slicePlacementEntries(placements: Placement[], bounds: Bounds, p
 /** Terrain/water/bounds expansion exactly as at runtime; QA singles keep their exact pose. */
 export function expandSlicePlacements(
   entries: Placement[], slice: Slice, terrain: Pick<TerrainStream, "fullHeightAt">, hydrology: Hydrology,
+  placementOptions: ExpandPlacementOptions = {},
 ): InstancePlacement[] {
   const waterAt = placementWaterAt(hydrology);
   const groundAt = (x: number, z: number) => {
@@ -61,7 +62,7 @@ export function expandSlicePlacements(
     const dx = (height(8, 0) - height(-8, 0)) / 16, dz = (height(0, 8) - height(0, -8)) / 16;
     const length = Math.hypot(dx, 1, dz), hollow = (height(16, 0) + height(-16, 0) + height(0, 16) + height(0, -16)) / 4 - ground.height;
     return scatterSurface(entry.scatter.surface, x, z, [-dx / length, 1 / length, -dz / length], aboveWater, slice.paths ?? [], entry.scatter.path_clearance, hollow);
-  });
+  }, placementOptions);
 }
 
 export async function sliceAssets(slice: Slice, terrain: TerrainStream, params: URLSearchParams, distanceScale = 1, renderer?: WebGPURenderer) {
@@ -70,7 +71,9 @@ export async function sliceAssets(slice: Slice, terrain: TerrainStream, params: 
   ]);
   const entries = slicePlacementEntries(document.placements, slice.bounds, params);
   const skipAssets = new Set((params.get("skipassets") ?? "").split(",").map((id) => id.trim()).filter(Boolean));
-  const instances = expandSlicePlacements(entries, slice, terrain, hydrology).filter((p) => !skipAssets.has(p.asset));
+  const instances = expandSlicePlacements(entries, slice, terrain, hydrology, {
+    singleSlopeAlign: !params.has("noslopealign"),
+  }).filter((p) => !skipAssets.has(p.asset));
   const maxDistance = params.has("assetDistance") ? Number(params.get("assetDistance")) : undefined;
   if (maxDistance !== undefined && (!Number.isFinite(maxDistance) || maxDistance <= 0)) throw new Error("assetDistance muss positiv sein");
   return InstanceAssets.load(instances, { maxDistance, distanceScale }, slice.asset_options, renderer, !params.has("nodetail"));
