@@ -145,7 +145,12 @@ async function main() {
     groundMaterial.copy(terrainMaterial(surface, bakeTerrainContacts(placementDocument.placements, slice.bounds), { shoreSubmergedFade: qa.shoreWetFade }));
     mark("terrainMaterial");
     if (!params.has("nowater")) {
-      const water = await waterSurface(region, surface, observeReflectionPass, !qaFlag(params.get("noreflection")), qa.reflectionScatter);
+      const water = await waterSurface(region, surface, observeReflectionPass, !qaFlag(params.get("noreflection")), qa.reflectionScatter, {
+        depthSmoothing: qa.depthSmoothing,
+        depthBreakup: qa.depthBreakup,
+        reflectionFloor: qa.reflectionFloor,
+        reflectionPrefilter: qa.reflectionPrefilter,
+      });
       scene.add(water);
       compileQueue.add(water, "water");
     }

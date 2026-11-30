@@ -18,6 +18,14 @@ export interface QAParams {
   reliefRefine: boolean;
   /** Submerged wet-sediment fade (`?shorewetfade=0` restores the old continuous underwater wet-sand layer). */
   shoreWetFade: boolean;
+  /** Water-only shore-depth dequantisation (`?depthsmooth=0` samples the raw uint16 height grid). */
+  depthSmoothing: boolean;
+  /** Organic optical-depth breakup in shallow water (`?depthbreakup=0` disables it for A/B captures). */
+  depthBreakup: boolean;
+  /** View-dependent steep-view reflection floor (`?reflfloor=0` restores the old constant floor). */
+  reflectionFloor: boolean;
+  /** Five-tap planar reflection prefilter (`?reflprefilter=0` uses the raw single tap). */
+  reflectionPrefilter: boolean;
 }
 
 export const DEFAULT_FOV = 57;
@@ -59,6 +67,10 @@ export function parseQAParams(params: URLSearchParams): QAParams {
     reflectionScatter,
     reliefRefine: !params.has("reliefrefine") || qaFlag(params.get("reliefrefine")),
     shoreWetFade: !params.has("shorewetfade") || qaFlag(params.get("shorewetfade")),
+    depthSmoothing: !params.has("depthsmooth") || qaFlag(params.get("depthsmooth")),
+    depthBreakup: !params.has("depthbreakup") || qaFlag(params.get("depthbreakup")),
+    reflectionFloor: !params.has("reflfloor") || qaFlag(params.get("reflfloor")),
+    reflectionPrefilter: !params.has("reflprefilter") || qaFlag(params.get("reflprefilter")),
   };
 }
 

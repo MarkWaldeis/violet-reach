@@ -29,9 +29,11 @@ const {
   evaluateRockProjectionWeights,
   evaluateShoreEdgeHeightWarp,
   evaluateShoreLandWetDarken,
+  evaluateShoreSubmergedEarthShare,
   evaluateShoreSubmergedSandShare,
   evaluateShoreSubmergedWetness,
   evaluateSlopeTanApprox,
+  SHORE_SUBMERGED_SEDIMENT,
   SHORE_SUBMERGED_WET_FADE,
   evaluateWallStrataWarp,
   PATH_INFLUENCE_M,
@@ -215,8 +217,12 @@ test("dark wet shore sediment fades under the first half metre of water instead 
   const mid = evaluateShoreSubmergedWetness(-0.30);
   assert.ok(mid > SHORE_SUBMERGED_WET_FADE.floor && mid < 1, `weicher Übergang: ${mid}`);
   assert.ok(evaluateShoreSubmergedWetness(-0.45) < evaluateShoreSubmergedWetness(-0.15), "monoton mit Wassertiefe");
-  assert.equal(evaluateShoreSubmergedSandShare(-0.30) + mid, 1, "die entzogene Nass-Sand-Deckung wird als helles Sediment erhalten");
-  assert.equal(evaluateShoreSubmergedSandShare(-2), 1 - SHORE_SUBMERGED_WET_FADE.floor);
+  assert.equal(evaluateShoreSubmergedSandShare(-0.30) + mid, 1, "die erste Flachwasserstufe bleibt helles Sediment");
+  assert.ok(Math.abs(evaluateShoreSubmergedSandShare(-2) - (1 - SHORE_SUBMERGED_WET_FADE.floor) * SHORE_SUBMERGED_SEDIMENT.sandFloor) < 1e-9);
+  assert.ok(evaluateShoreSubmergedSandShare(-1.2) < evaluateShoreSubmergedSandShare(-0.5) * 0.45, "helles Sediment bleibt auf die Flachwasser-Schelfkante begrenzt");
+  assert.ok(evaluateShoreSubmergedEarthShare(-0.25) < 0.05, "kein dunkler Erdboden direkt unter dem Meniskus");
+  assert.ok(evaluateShoreSubmergedEarthShare(-2) > 0.65, "tieferer Seeboden geht in organisches Sediment über");
+  assert.ok(Math.abs(evaluateShoreSubmergedWetness(-2) + evaluateShoreSubmergedSandShare(-2) + evaluateShoreSubmergedEarthShare(-2) - 1) < 1e-9, "Sedimentanteile bleiben partitioniert");
   assert.ok(SHORE_SUBMERGED_WET_FADE.floor > 0 && SHORE_SUBMERGED_WET_FADE.floor < 0.3, "kein harter Binärübergang am tiefen Ende");
 });
 

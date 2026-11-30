@@ -24,6 +24,11 @@ const {
   waterReflectionTargetSize,
   WATER_SHORE_TUNING,
   WATER_DEPTH_TINT,
+  WATER_DEPTH_BREAKUP,
+  WATER_REFLECTION_FLOOR,
+  waterDepthBreakupOffset,
+  waterReflectionFloorScale,
+  waterReflectionPrefilterRadius,
   WATER_SHADOW,
   waterReceivedShadow,
   WATER_FOAM_LINE,
@@ -330,4 +335,29 @@ test("distant reflection diffusion has a narrow QA experiment without changing p
   assert.match(source, /reflectionDistanceFloor = qaParams\?\.has\("refldiffuse"\) \? 0\.52 : WATER_REFLECTION_DISTORTION\.distanceFloor/);
   assert.equal(WATER_REFLECTION_DISTORTION.distanceFloor, 0.24);
   assert.equal(WATER_REFLECTION_DISTORTION.steepViewFloor, 0.58);
+});
+
+test("shallow optical-depth breakup is organic, depth windowed and A/B disabled by construction", () => {
+  assert.equal(waterDepthBreakupOffset(0, 0.8, 1), 0, "exact waterline stays unchanged");
+  const shallow = waterDepthBreakupOffset(0.5, 1, 1);
+  const deep = waterDepthBreakupOffset(4, 1, 1);
+  assert.ok(Math.abs(shallow) > 0.03, `visible shelf variation: ${shallow}`);
+  assert.equal(deep, 0, "deep water remains spatially calm");
+  assert.notEqual(waterDepthBreakupOffset(0.5, 0.2, -1), shallow, "cluster/ripple signs modulate both ways");
+  for (const depth of [0.05, 0.2, 0.8, 1.6, 3.2]) {
+    assert.ok(Math.abs(waterDepthBreakupOffset(depth, 1, 1)) <= WATER_DEPTH_BREAKUP.clusterAmountM / 2 + WATER_DEPTH_BREAKUP.rippleAmountM + 1e-9);
+  }
+});
+
+test("steep-view reflection floor and adaptive reflection prefilter are bounded CPU mirrors", () => {
+  assert.equal(waterReflectionFloorScale(0), 1);
+  assert.equal(waterReflectionFloorScale(WATER_REFLECTION_FLOOR.steepViewEnd), WATER_REFLECTION_FLOOR.steepViewScale);
+  assert.ok(waterReflectionFloorScale(0.35) < 1 && waterReflectionFloorScale(0.35) > WATER_REFLECTION_FLOOR.steepViewScale);
+  assert.ok(WATER_REFLECTION_FLOOR.steepViewScale > 0.2 && WATER_REFLECTION_FLOOR.steepViewScale < 0.6);
+
+  assert.equal(waterReflectionPrefilterRadius(20, 0.1), WATER_REFLECTION_PREFILTER.texelOffset);
+  const aerial = waterReflectionPrefilterRadius(500, 0.8);
+  assert.ok(aerial > WATER_REFLECTION_PREFILTER.texelOffset * 1.3, `aerial target gets additional filtering: ${aerial}`);
+  assert.ok(aerial < 1.0, "adaptive radius remains under one reflected texel");
+  assert.ok(waterReflectionPrefilterRadius(500, 0.1) < aerial, "steepness gates the wider aerial filter");
 });

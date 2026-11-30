@@ -91,6 +91,19 @@ export const SHORE_SUBMERGED_WET_FADE = Object.freeze({
   floorAfterDepthM: 0.55,
   floor: 0.18,
 });
+
+/**
+ * Pale sediment belongs to the shallow shelf, not to the whole lake bed. The wetness complement is
+ * full sand immediately below the meniscus, then hands over to earthy submerged sediment by ~1.65 m.
+ * This removes the broad pale/cyan terraced sheets while keeping the first transparent half metre bright.
+ */
+export const SHORE_SUBMERGED_SEDIMENT = Object.freeze({
+  sandFullUntilDepthM: 0.35,
+  sandFadeEndDepthM: 1.65,
+  sandFloor: 0.10,
+  soilShare: 0.46,
+  mossShare: 0.18,
+});
 // Slope-aware far rock projection: |normal.y| above ~0.79 (< 38 deg) uses the top projection, below
 // ~0.56 (> 56 deg) the vertical X/Z walls, so fall-line texel stretch stays <= ~1.4x instead of 1/sin(slope).
 // Distance-gated: near cliffs keep the exact X/Z wall projection and never see a slot-switch mip seam.
@@ -264,9 +277,21 @@ export function evaluateShoreSubmergedWetness(aboveWaterM: number, tuning = SHOR
   return tuning.floor + (1 - tuning.floor) * (1 - submerged);
 }
 
-/** Complementary pale-sand share of the original wet-edge coverage; wet + sand always sums to 1. */
+/** Shallow-shelf factor for the pale-sand share (1 at the meniscus, sandFloor on deeper bed). */
+export function evaluateShoreSubmergedSandShelf(aboveWaterM: number, tuning = SHORE_SUBMERGED_SEDIMENT): number {
+  const depthM = Math.max(0, -aboveWaterM);
+  const faded = smoothstepNumber(tuning.sandFullUntilDepthM, tuning.sandFadeEndDepthM, depthM);
+  return 1 - (1 - tuning.sandFloor) * faded;
+}
+
+/** Pale-sand share of the original wet-edge coverage. On land wet + sand still sums to 1. */
 export function evaluateShoreSubmergedSandShare(aboveWaterM: number, tuning = SHORE_SUBMERGED_WET_FADE): number {
-  return 1 - evaluateShoreSubmergedWetness(aboveWaterM, tuning);
+  return (1 - evaluateShoreSubmergedWetness(aboveWaterM, tuning)) * evaluateShoreSubmergedSandShelf(aboveWaterM);
+}
+
+/** Residual earthy share once dark wetness and pale shallow sand have their part of the bed. */
+export function evaluateShoreSubmergedEarthShare(aboveWaterM: number, tuning = SHORE_SUBMERGED_WET_FADE): number {
+  return Math.max(0, 1 - evaluateShoreSubmergedWetness(aboveWaterM, tuning) - evaluateShoreSubmergedSandShare(aboveWaterM, tuning));
 }
 
 export interface MeadowMosaic { dry: number; lush: number; moss: number; flower: number; soil: number }
@@ -986,21 +1011,31 @@ export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContact
     const wetHeightJitter = smallNoise.sub(0.5).mul(0.032).add(macro18.sub(0.5).mul(0.022));
     // Cove beaches may only dry the rim inward, so gate_white_a's +0.147 m sand can never turn wet.
     const wetRimShift = mix(shoreEdgeDh, shoreEdgeDh.max(0), hasCove).mul(0.5);
+    const submergedDepth = aboveWater.negate().max(0);
     const submergedWetness = options.shoreSubmergedFade === false
       ? float(1)
       : smoothstep(
         float(SHORE_SUBMERGED_WET_FADE.fullUntilDepthM),
         float(SHORE_SUBMERGED_WET_FADE.floorAfterDepthM),
-        aboveWater.negate().max(0),
+        submergedDepth,
       ).oneMinus().mul(float(1 - SHORE_SUBMERGED_WET_FADE.floor)).add(float(SHORE_SUBMERGED_WET_FADE.floor));
     const wetEdgeUnfaded = smoothstep(-0.02, 0.105, aboveWater.add(wetHeightJitter).add(wetRimShift)).oneMinus();
     const wetEdge = wetEdgeUnfaded.mul(submergedWetness);
-    // Do not simply remove the wet-sediment weight underwater: renormalisation would otherwise hand the
-    // shallow bed back to the generic meadow/soil weights. The faded portion becomes pale cove sand instead,
-    // while the small remaining wet floor keeps the sediment physically continuous.
+    // Do not simply remove the wet-sediment weight underwater: the shallow part becomes pale cove sand,
+    // then the residual share becomes earthy bed instead of leaving a pale shelf over the whole basin.
+    const submergedSandShelf = smoothstep(
+      float(SHORE_SUBMERGED_SEDIMENT.sandFullUntilDepthM),
+      float(SHORE_SUBMERGED_SEDIMENT.sandFadeEndDepthM),
+      submergedDepth,
+    ).oneMinus().mul(float(1 - SHORE_SUBMERGED_SEDIMENT.sandFloor)).add(float(SHORE_SUBMERGED_SEDIMENT.sandFloor));
+    const submergedSandShare = submergedWetness.oneMinus().mul(submergedSandShelf);
+    const submergedEarthShare = submergedWetness.oneMinus().sub(submergedSandShare).max(0);
     const submergedSandEdge = options.shoreSubmergedFade === false
       ? float(0)
-      : wetEdgeUnfaded.mul(submergedWetness.oneMinus());
+      : wetEdgeUnfaded.mul(submergedSandShare);
+    const submergedEarthEdge = options.shoreSubmergedFade === false
+      ? float(0)
+      : wetEdgeUnfaded.mul(submergedEarthShare.max(0));
     const lakeWaterGuard = smoothstep(-2.0, 8.0, field.b).oneMinus();
     const riverWaterGuard = smoothstep(0.4, 3.5, field.b).oneMinus();
     const waterGuard = mix(riverWaterGuard, lakeWaterGuard, isLakeShore);
@@ -1008,6 +1043,7 @@ export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContact
 
     const coveWetSand = wetEdge.mul(waterGuard).mul(isLakeShore).mul(hasCove).mul(inside);
     const coveSubmergedSand = submergedSandEdge.mul(waterGuard).mul(isLakeShore).mul(hasCove).mul(inside);
+    const submergedBedEarth = submergedEarthEdge.mul(waterGuard).mul(isLakeShore).mul(inside);
     const coveSediment = coveWetSand.add(coveSubmergedSand);
     const nonCoveDampEdge = wetEdge.mul(waterGuard).mul(shoreWetBreakup).mul(coveSediment.oneMinus()).mul(inside);
 
@@ -1041,8 +1077,11 @@ export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContact
     wDry = wDry.mul(clearVeg).add(shore.mul(0.44).mul(upperBeachFringe));
     wSoil = wSoil
       .add(shore.mul(0.22).mul(clearVeg.max(upperBeachFringe.mul(0.5))))
-      .add(nonCoveDampEdge.mul(0.55));
-    wMoss = wMoss.mul(clearVeg).add(nonCoveDampEdge.mul(0.22));
+      .add(nonCoveDampEdge.mul(0.55))
+      .add(submergedBedEarth.mul(float(SHORE_SUBMERGED_SEDIMENT.soilShare)));
+    wMoss = wMoss.mul(clearVeg)
+      .add(nonCoveDampEdge.mul(0.22))
+      .add(submergedBedEarth.mul(float(SHORE_SUBMERGED_SEDIMENT.mossShare)));
 
     // Organic patchy earthy/mossy riverbanks (no uniform light contour ribbons along rivers in H1/F1)
     const bankBreakup = smoothstep(0.26, 0.78, earthField.mul(0.52).add(macro18.mul(0.48)));
