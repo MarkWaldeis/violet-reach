@@ -8,18 +8,26 @@ export const REFLECTION_LOD = { x: 900, z: 1900, waterY: 178, tolerance: 0.0045,
  * Bounded direct-view relief refinement. The 8 km backdrop is deliberately LOD3, but a 32 m grid
  * aliases the authored 30-80 m escarpment transitions into single vertical curtain planes. Tiles
  * whose full-res height field cannot be represented by LOD3 within `minErrorM` are refined one step
- * to a 16 m grid inside `maxDistanceM`. The deliberately high error gate keeps the package small:
- * only the extreme escarpment/rim tiles visible from the QA bookmarks qualify (about 6-8 tiles,
- * +1472 triangles each or roughly +8.8-11.8k total before shadowing/frustum culling), while ordinary
- * rough hills remain coarse.
+ * to a 16 m grid inside `maxDistanceM`. Where even that residual error is extreme, a second bounded
+ * step to an 8 m grid is allowed inside the smaller `extremeMaxDistanceM` radius.
+ *
+ * Runtime terrain scan at the F4 bookmark (16 m/8 m grid triangle deltas are exact: +1472 for
+ * LOD3→2, +7488 for LOD3→1): this tuning refines seven LOD3 tiles in total, five of them only to
+ * LOD2 and two extreme tiles (4_10/4_11, residual LOD2 error 116/115 m) to LOD1. Worst-case added
+ * direct-view terrain is therefore 5×1472 + 2×7488 = 22,336 triangles before frustum/shadowing,
+ * versus 8,832 with the r5 one-step tuning (+13,504). Ordinary rough hills remain coarse.
  * `?reliefrefine=0` is the clean A/B switch.
  */
 export const TERRAIN_RELIEF_REFINE = Object.freeze({
   errorLOD: 3,
   minErrorM: 60,
-  maxDistanceM: 2800,
+  maxDistanceM: 3200,
   hysteresisM: 160,
   targetLOD: 2,
+  extremeErrorM: 100,
+  extremeMaxDistanceM: 2800,
+  extremeHysteresisM: 120,
+  extremeTargetLOD: 1,
 });
 
 export function lodStride(m: TerrainManifest, lod: number) {
@@ -57,8 +65,10 @@ export function heightLODError(m: TerrainManifest, heights: HeightTile, lod: num
 }
 
 /**
- * One-step direct-view refinement for coarse tiles with unrepresentable high relief. The hysteresis
- * only applies while a tile is already refined, so the boundary cannot oscillate every streaming tick.
+ * Data-dependent direct-view refinement for coarse tiles with unrepresentable high relief.
+ * `targetErrorM` is the residual full-res error at `targetLOD`; only when that remains extreme is
+ * the bounded second step to `extremeTargetLOD` taken. Hysteresis applies only while a tile is
+ * already refined, so the boundary cannot oscillate every streaming tick.
  */
 export function reliefRefinedLOD(
   baseLOD: number,
@@ -66,12 +76,17 @@ export function reliefRefinedLOD(
   distanceM: number,
   currentLOD?: number,
   tuning = TERRAIN_RELIEF_REFINE,
+  targetErrorM = 0,
 ) {
   if (baseLOD !== tuning.errorLOD) return baseLOD;
-  const distanceHysteresis = currentLOD === tuning.targetLOD ? tuning.hysteresisM : 0;
-  return errorM >= tuning.minErrorM && distanceM <= tuning.maxDistanceM + distanceHysteresis
-    ? tuning.targetLOD
-    : baseLOD;
+  const refinedAlready = currentLOD !== undefined && currentLOD <= tuning.targetLOD;
+  const distanceHysteresis = refinedAlready ? tuning.hysteresisM : 0;
+  const refine = errorM >= tuning.minErrorM && distanceM <= tuning.maxDistanceM + distanceHysteresis;
+  if (!refine) return baseLOD;
+  const extremeHysteresis = currentLOD === tuning.extremeTargetLOD ? tuning.extremeHysteresisM : 0;
+  return targetErrorM >= tuning.extremeErrorM && distanceM <= tuning.extremeMaxDistanceM + extremeHysteresis
+    ? tuning.extremeTargetLOD
+    : tuning.targetLOD;
 }
 
 /** Coarsest reflection LOD whose error stays within the angular budget; cliffs no LOD can fix stay LOD3. */

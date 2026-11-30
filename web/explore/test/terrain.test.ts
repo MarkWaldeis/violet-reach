@@ -47,7 +47,7 @@ test("LOD hysteresis prevents churn near the boundary", () => {
   assert.equal(chooseLOD(2600), 3);
 });
 
-test("high-relief LOD3 error gates exactly one bounded backdrop refinement step", () => {
+test("high-relief LOD3 error gates bounded one-step and extreme residual refinement", () => {
   const n = m.samples;
   const cliff = new Float32Array(n * n);
   for (let z = 0; z < n; z++) for (let x = 0; x < n; x++) cliff[z * n + x] = x >= 128 ? 80 : 0;
@@ -61,6 +61,12 @@ test("high-relief LOD3 error gates exactly one bounded backdrop refinement step"
   assert.equal(reliefRefinedLOD(3, error3, TERRAIN_RELIEF_REFINE.maxDistanceM + TERRAIN_RELIEF_REFINE.hysteresisM + 1, 2), 3);
   assert.equal(reliefRefinedLOD(3, TERRAIN_RELIEF_REFINE.minErrorM - 0.01, 1200), 3);
   assert.equal(reliefRefinedLOD(1, error3, 1200), 1, "nahe/feine Kacheln werden niemals verschlechtert");
+
+  const extremeResidual = TERRAIN_RELIEF_REFINE.extremeErrorM;
+  assert.equal(reliefRefinedLOD(3, error3, 1200, undefined, TERRAIN_RELIEF_REFINE, extremeResidual), 1, "extremer LOD2-Restfehler bekommt eine zweite Stufe");
+  assert.equal(reliefRefinedLOD(3, error3, 1200, undefined, TERRAIN_RELIEF_REFINE, extremeResidual - 0.01), 2, "moderater Restfehler bleibt bei LOD2");
+  assert.equal(reliefRefinedLOD(3, error3, TERRAIN_RELIEF_REFINE.extremeMaxDistanceM + 1, 1, TERRAIN_RELIEF_REFINE, extremeResidual), 1, "LOD1-Extremstufe hat eigene Hysterese");
+  assert.equal(reliefRefinedLOD(3, error3, TERRAIN_RELIEF_REFINE.extremeMaxDistanceM + TERRAIN_RELIEF_REFINE.extremeHysteresisM + 1, 1, TERRAIN_RELIEF_REFINE, extremeResidual), 2);
 });
 
 test("tiny terrain tiles bound the selection and spawn clearance", () => {

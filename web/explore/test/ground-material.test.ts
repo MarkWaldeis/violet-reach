@@ -24,6 +24,8 @@ const {
   evaluateMeadowReliefHeight,
   evaluateMeadowTintFade,
   evaluateMountainTint,
+  evaluateNearCliffMask,
+  evaluateNearScreeComposition,
   MEADOW_MOSAIC_TINTS,
   evaluatePathEdgeWarp,
   evaluateRockProjectionWeights,
@@ -381,13 +383,32 @@ test("far scree fans sit at moderate-slope rock feet, never on flat lowland or o
   assert.equal(evaluateFarScreeFan(0.02, 0.0, 0.5, 0.5, 1), 0, "flat ground");
   assert.equal(evaluateFarScreeFan(0.12, 0.05, 0.02, 0.5, 1), 0, "no rock nearby");
   assert.equal(evaluateFarScreeFan(0.30, 0.9, 0.8, 0.5, 1), 0, "the exposed cliff keeps its rock material");
+  assert.equal(evaluateFarScreeFan(0.32, 0.02, 0.8, 0.5, 1), 0, "upper slope cutoff also protects aliased curtain faces");
   assert.equal(evaluateFarScreeFan(0.12, 0.05, 0.5, 0.5, 0), 0, "near views keep the authored screeBand");
   assert.ok(evaluateFarScreeFan(0.12, 0.05, 0.5, 0.40, 1) > evaluateFarScreeFan(0.12, 0.05, 0.5, 0.85, 1), "gully-led");
   for (let s = 0; s <= 0.5; s += 0.05) assert.ok(evaluateFarScreeFan(s, 0, 1, 0.3, 1) <= 0.6 + 1e-12);
 });
 
-test("far scree has a narrow QA isolation switch that does not affect authored scree assets", () => {
+test("near cliff noise cannot create chalk downhill of the geological cliff slope", () => {
+  assert.equal(evaluateNearCliffMask(0.20, 1, 1, 1), 0, "F4 fan slope stays scree even with maximum positive breakup");
+  assert.ok(evaluateNearCliffMask(0.25, 1, 1, 1) > evaluateNearCliffMask(0.25, 0.5, 0.5, 0.5), "positive breakup still roughens true cliff interiors");
+  assert.ok(evaluateNearCliffMask(0.25, 0, 0, 0) < evaluateNearCliffMask(0.25, 0.5, 0.5, 0.5), "negative breakup erodes cliff edges");
+  assert.ok(evaluateNearCliffMask(0.29, 0.5, 0.5, 0.5) > 0.5, "genuinely steep terrain remains chalk");
+});
+
+test("near scree composition keeps close detail but resolves midfield fans into darker soil matrix", () => {
+  const near = evaluateNearScreeComposition(30), far = evaluateNearScreeComposition(160);
+  assert.ok(Math.abs(near.vegetationLoss - 0.55) < 1e-6 && Math.abs(near.gravel - 0.42) < 1e-6);
+  assert.ok(far.gravel < 0.25 && far.soil < near.soil && far.vegetationLoss < near.vegetationLoss);
+  assert.ok(far.detailFade > 0.99);
+});
+
+test("scree and near-cliff QA isolation switches are narrow and do not affect authored assets", () => {
   const source = readFileSync(new URL("../src/ground-material.ts", import.meta.url), "utf8");
   assert.match(source, /nofarscree/);
+  assert.match(source, /nonearscree/);
+  assert.match(source, /nonearcliff/);
   assert.match(source, /const farScree = farScreeEnabled \? farScreeBase : float\(0\)/);
+  assert.match(source, /const screeBand = nearScreeEnabled \? screeBandBase : float\(0\)/);
+  assert.match(source, /debugDetail === "geology"/);
 });

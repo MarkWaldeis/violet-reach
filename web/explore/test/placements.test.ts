@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { expandPlacements, type ScatterPlacement } from "../src/placements.ts";
+import { expandPlacements, partialSlopeNormal, type ScatterPlacement } from "../src/placements.ts";
 import { placementWaterAt, waterSample } from "../src/hydrology.ts";
 
 const entry: ScatterPlacement = { asset: "crystal", scatter: {
@@ -29,6 +29,26 @@ test("single placement follows terrain plus offset; empty documents produce no i
   assert.deepEqual(expandPlacements([single], ground, water), [{ ...single, y: 184.8 }]);
   assert.throws(() => expandPlacements([single], () => undefined, water), /Missing/);
   assert.deepEqual(expandPlacements([single], () => undefined, water, () => false), []);
+});
+
+test("wide rock slabs partly drape steep terrain while compact singles remain upright", () => {
+  const slopeAngle = Math.PI / 6; // 30 deg downhill toward +Z
+  const sloped = () => ({ height: 100, slope: 30, normal: [0, Math.cos(slopeAngle), -Math.sin(slopeAngle)] as [number, number, number] });
+  const slab = { asset: "rock_slab_a", x: 0, z: 0, yaw: 0, scale: 1, y_offset: -0.25 };
+  const placed = expandPlacements([slab], sloped, water)[0];
+  assert.equal(placed.y, 99.75, "alignment must not add a blanket vertical offset");
+  assert.ok(placed.normal, "rock slab receives a partial terrain normal");
+  const alignedAngle = Math.acos(placed.normal![1]) * 180 / Math.PI;
+  assert.ok(alignedAngle > 20 && alignedAngle < 27, `strong partial slope alignment angle ${alignedAngle}`);
+  assert.equal(expandPlacements([slab], sloped, water, undefined, undefined, { singleSlopeAlign: false })[0].normal, undefined);
+  assert.equal(expandPlacements([{ ...slab, asset: "crystal" }], sloped, water)[0].normal, undefined);
+});
+
+test("partial slope normals are bounded and unit length", () => {
+  assert.equal(partialSlopeNormal([0, 1, 0], 0), undefined);
+  const n = partialSlopeNormal([0.4, 0.8, -0.2], 0.68)!;
+  assert.ok(Math.abs(Math.hypot(...n) - 1) < 1e-12);
+  assert.ok(n[1] > 0.8 && n[1] < 1, "partial blend stays between upright and terrain normal");
 });
 test("large scatter expansion does not exceed the engine's argument limit", () => {
   const large: ScatterPlacement = { asset: "crystal", scatter: { ...entry.scatter, count: 150000, min_spacing: 0,

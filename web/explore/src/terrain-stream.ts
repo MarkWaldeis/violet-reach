@@ -23,6 +23,7 @@ interface Tile {
   baseLOD?: number;
   distanceM?: number;
   reliefErrorM?: number;
+  reliefTargetErrorM?: number;
   lod?: number;
   reflected?: boolean;
   data?: HeightTile;
@@ -219,7 +220,17 @@ export class TerrainStream {
     const baseLOD = tile.baseLOD ?? tile.wantedLOD;
     if (!this.#reliefRefine || !tile.data || baseLOD !== TERRAIN_RELIEF_REFINE.errorLOD) return baseLOD;
     tile.reliefErrorM ??= heightLODError(this.manifest, tile.data, TERRAIN_RELIEF_REFINE.errorLOD);
-    return reliefRefinedLOD(baseLOD, tile.reliefErrorM, tile.distanceM ?? Infinity, currentLOD);
+    if (tile.reliefErrorM >= TERRAIN_RELIEF_REFINE.minErrorM) {
+      tile.reliefTargetErrorM ??= heightLODError(this.manifest, tile.data, TERRAIN_RELIEF_REFINE.targetLOD);
+    }
+    return reliefRefinedLOD(
+      baseLOD,
+      tile.reliefErrorM,
+      tile.distanceM ?? Infinity,
+      currentLOD,
+      TERRAIN_RELIEF_REFINE,
+      tile.reliefTargetErrorM ?? 0,
+    );
   }
 
   #remove(tile: Tile) {
