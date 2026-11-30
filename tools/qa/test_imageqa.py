@@ -1,7 +1,9 @@
 """Synthetic-image tests for imageqa.py; no browser, GPU or project capture is needed."""
+import io
 import json
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 
 import numpy as np
@@ -86,7 +88,8 @@ class ImageQATest(unittest.TestCase):
         spec.write_text(json.dumps({"output": str(out), "summarySheet": str(overview), "jobs": [{
             "id": "T1", "a": str(pa), "b": str(pb), "heatmap": str(self.dir / "h.png"), "sheet": str(self.dir / "s.jpg"),
         }]}), encoding="utf-8")
-        payload = run_batch(spec)
+        with redirect_stdout(io.StringIO()):
+            payload = run_batch(spec)
         self.assertTrue(out.exists())
         self.assertTrue(overview.exists())
         written = json.loads(out.read_text(encoding="utf-8"))
@@ -113,7 +116,8 @@ class ImageQATest(unittest.TestCase):
         b[1, 1] = [1, 2, 3]
         pa, pb = self.save("ca.png", a), self.save("cb.png", b)
         out = self.dir / "diff.json"
-        code = cli_main(["diff", "--a", str(pa), "--b", str(pb), "--json", str(out)])
+        with redirect_stdout(io.StringIO()):
+            code = cli_main(["diff", "--a", str(pa), "--b", str(pb), "--json", str(out)])
         self.assertEqual(code, 0)
         payload = json.loads(out.read_text(encoding="utf-8"))
         self.assertEqual(payload["differentPixels"], 1)

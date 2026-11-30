@@ -8,7 +8,11 @@ import { DEFAULT_QUALITY, QUALITY, QUALITY_NAMES, qualityLevel } from "../src/qu
 import { estimateTextureBytes, FrameHistory, FrameStability, STABLE_FRAMES, trackTextures } from "../src/qa-probe.ts";
 import { assetRenderOptions } from "../src/instance-lod.ts";
 // @ts-expect-error plain ESM tooling module without types
-import { camParam, canonicalQueryKey, interpolateKeys, parseExtraQuery, validateBackend } from "../../../tools/qa/lib.mjs";
+import { camParam, canonicalQueryKey, interpolateKeys, parseExtraQuery, stringifyQuery, validateBackend } from "../../../tools/qa/lib.mjs";
+// @ts-expect-error plain ESM tooling module without types
+import { compareBookmarkQueries, compareCaptureStats, detectRunAnomalies, evaluateReuseComparison } from "../../../tools/qa/capture-analysis.mjs";
+// @ts-expect-error plain ESM tooling module without types
+import { applyQueryPatch, captureArgvForVariant, planAblation, queryFromInput } from "../../../tools/qa/ablation-plan.mjs";
 
 const params = (query: string) => parseQAParams(new URLSearchParams(query));
 
@@ -179,6 +183,155 @@ test("QA tooling: repeated extras survive and capture reuse keys only ignore the
   assert.notEqual(canonicalQueryKey(base, ["cam"]), canonicalQueryKey({ ...base, fov: 60 }, ["cam"]));
   assert.notEqual(canonicalQueryKey(base, ["cam"]), canonicalQueryKey({ ...base, qaPlacement: ["b", "a"] }, ["cam"]));
   assert.equal(canonicalQueryKey({ a: undefined, b: false, c: 1 }), canonicalQueryKey({ c: 1 }));
+});
+
+test("QA query serialisation keeps repeated keys and URL keys ignore only cam", () => {
+  const query = parseExtraQuery("noreflection=1&qaPlacement=tree_a,1,2,0,1&qaPlacement=fern_a,3,4,0,1&x=0");
+  const serialised = stringifyQuery(query);
+  const params = new URLSearchParams(serialised);
+  assert.equal(params.getAll("qaPlacement").length, 2);
+  assert.equal(params.get("noreflection"), "1");
+  assert.equal(stringifyQuery({ a: undefined, b: false, c: 1, d: [2, 3] }), "c=1&d=2&d=3");
+
+  const poseA = "http://127.0.0.1:5198/?hud=0&freeze=1&cam=1,2,3,0,0&quality=high&qaPlacement=a&qaPlacement=b";
+  const poseB = "http://127.0.0.1:5198/?quality=high&qaPlacement=a&qaPlacement=b&freeze=1&hud=0&cam=9,2,3,0,0";
+  assert.equal(compareBookmarkQueries({ url: poseA }, { url: poseB }).match, true);
+  const recorded = compareBookmarkQueries({ url: poseA }, { url: poseB });
+  assert.equal(compareBookmarkQueries({ url: poseA, queryKey: recorded.freshKey }, { url: poseB }).match, true);
+  const reversed = poseB.replace("qaPlacement=a&qaPlacement=b", "qaPlacement=b&qaPlacement=a");
+  assert.equal(compareBookmarkQueries({ url: poseA }, { url: reversed }).match, false);
+});
+
+function captureStatsFixture() {
+  return {
+    quality: { name: "high", pixelRatio: 1.5 }, ready: true, stableFrames: 30, frozen: true,
+    triangles: 1000, drawCalls: 20, textureBytes: 1024, textureBytesThree: 1000, textures: 4, geometries: 5,
+    terrain: { lods: [1, 2, 0, 0], total: 3, loaded: 3, failed: 0, pending: 0, complete: true },
+    assets: { assets: 2, total: 10, lods: [4, 6], visibleChunks: 2, chunks: 3, contentSignature: 123, byAsset: { tree: { lods: [4, 6], reflections: 1, shadows: 2 } } },
+    grass: { cells: 4, sectors: 4, instances: 100, visibleInstances: 80, triangles: 400, wanted: 4, pending: 0, pendingVisible: 0, building: 0, suspended: 0, slots: 4, pooled: 0, builds: 4, updates: 9 },
+    farveg: { instances: 50, occludedInstances: 5, visibleInstances: 45, triangles: 90, drawCalls: 2, chunks: 4, visibleChunks: 2, variants: { tree_far: { total: 50, visible: 45, triangles: 90 } }, contentSignature: 456, occlusion: { ready: true, building: false, revision: 1, centreDistance: 0.5, pendingBatches: 0 } },
+    reflection: { passes: 1, triangles: 10, drawCalls: 1 },
+    camera: { x: 1, y: 2, z: 3, yaw: 0.1, pitch: -0.1, agl: 1.7, fov: 57, mode: "walk" },
+  };
+}
+
+test("capture stats comparison ignores timing/allocation but catches content signature changes", () => {
+  const fresh = captureStatsFixture();
+  const same = captureStatsFixture();
+  same.stableFrames = 41; // readiness polling timing may legitimately differ after the threshold
+  same.grass.builds = 12;
+  same.grass.updates = 30;
+  same.grass.slots = 7;
+  same.grass.pooled = 3;
+  same.farveg.occlusion.revision = 8;
+  assert.equal(compareCaptureStats(fresh, same).equal, true);
+
+  const resident = captureStatsFixture();
+  resident.textureBytes = 2048;
+  const resource = compareCaptureStats(fresh, resident);
+  assert.equal(resource.equal, true);
+  assert.equal(resource.warnings.length, 1);
+  assert.equal(resource.warnings[0].path, "textureBytes");
+
+  const changed = captureStatsFixture();
+  changed.farveg.contentSignature = 457;
+  const mismatch = compareCaptureStats(fresh, changed);
+  assert.equal(mismatch.equal, false);
+  assert.ok(mismatch.errors.some((d: { path: string }) => d.path === "farveg.contentSignature"));
+  assert.equal(mismatch.signatures.farveg.match, false);
+
+  const missing = captureStatsFixture() as ReturnType<typeof captureStatsFixture> & { assets: unknown };
+  missing.assets = null;
+  assert.ok(compareCaptureStats(fresh, missing).errors.some((d: { path: string }) => d.path === "assets"));
+});
+
+function bookmarkEntryFixture(id: string, signature = 123) {
+  const stats = captureStatsFixture();
+  stats.assets.contentSignature = signature;
+  stats.farveg.contentSignature = signature + 10000;
+  return { id, url: `http://127.0.0.1:5198/?hud=0&freeze=1&cam=${id},1,2,0,0&quality=high`, image: `${id}.png`, stats };
+}
+
+test("capture anomaly detection catches missing content and suspicious repeated signatures", () => {
+  const index = {
+    valid: true, renderer: "WebGPU", errors: [], reuse: { fallbacks: [] },
+    bookmarks: [bookmarkEntryFixture("G1", 123), bookmarkEntryFixture("G2", 456)],
+  };
+  assert.deepEqual(detectRunAnomalies(index), []);
+
+  const missing = bookmarkEntryFixture("G1");
+  missing.stats.assets = null as never;
+  assert.ok(detectRunAnomalies({ ...index, bookmarks: [missing] }).some((a: { code: string }) => a.code === "assets-missing"));
+
+  const disabled = bookmarkEntryFixture("G1");
+  disabled.url += "&noassets=1";
+  disabled.stats.assets = null as never;
+  assert.equal(detectRunAnomalies({ ...index, bookmarks: [disabled] }).some((a: { code: string }) => a.code === "assets-missing"), false);
+
+  const repeated = {
+    ...index,
+    bookmarks: [bookmarkEntryFixture("G1", 999), bookmarkEntryFixture("G2", 999)],
+  };
+  assert.ok(detectRunAnomalies(repeated).some((a: { code: string, severity: string }) => a.code === "duplicate-assets-signature" && a.severity === "warning"));
+
+  const empty = bookmarkEntryFixture("G1");
+  empty.stats.triangles = 0;
+  assert.ok(detectRunAnomalies({ ...index, bookmarks: [empty] }).some((a: { code: string }) => a.code === "empty-render"));
+});
+
+test("reuse comparison combines query, pixel and stats evidence", () => {
+  const a = bookmarkEntryFixture("G1"), b = bookmarkEntryFixture("G1");
+  const exactPixel = { comparable: true, exactEqual: true, differentPixels: 0, maxChannelDelta: 0, pixels: 100, bbox: null };
+  const pass = evaluateReuseComparison({ id: "G1", freshEntry: a, reuseEntry: b, pixel: exactPixel, thresholds: { maxDifferentPixels: 0, maxChannelDelta: 0 } });
+  assert.equal(pass.verdict, "pass");
+  assert.equal(pass.errors.length, 0);
+
+  const noisyPixel = { ...exactPixel, exactEqual: false, differentPixels: 2, maxChannelDelta: 8, bbox: { x: 1, y: 2, width: 1, height: 1 } };
+  const fail = evaluateReuseComparison({ id: "G1", freshEntry: a, reuseEntry: b, pixel: noisyPixel, thresholds: { maxDifferentPixels: 1, maxChannelDelta: 4 } });
+  assert.equal(fail.verdict, "fail");
+  assert.ok(fail.errors.some((item: { code: string }) => item.code === "pixel-count-exceeded"));
+  assert.ok(fail.errors.some((item: { code: string }) => item.code === "pixel-delta-exceeded"));
+
+  b.url += "&noreflection=1";
+  const queryMismatch = evaluateReuseComparison({ id: "G1", freshEntry: a, reuseEntry: b, pixel: exactPixel, thresholds: { maxDifferentPixels: 0, maxChannelDelta: 0 } });
+  assert.ok(queryMismatch.errors.some((item: { code: string }) => item.code === "query-mismatch"));
+});
+
+test("ablation planner preserves repeated placement keys and rejects ineffective harness keys", () => {
+  const base = queryFromInput("reflscatter=1&qaPlacement=tree_a,1,2,0,1&qaPlacement=fern_a,3,4,0,1");
+  const patched = applyQueryPatch(base, {
+    id: "more",
+    set: { reflscatter: 0 },
+    add: { qaPlacement: "tree_b,5,6,0,1" },
+  });
+  assert.equal(patched.reflscatter, "0");
+  assert.deepEqual(patched.qaPlacement, ["tree_a,1,2,0,1", "fern_a,3,4,0,1", "tree_b,5,6,0,1"]);
+  assert.throws(() => applyQueryPatch(base, { id: "bad", set: { cascades: ["1", "2"] } }), /repeated key cascades/);
+  assert.throws(() => applyQueryPatch(base, { id: "bad", add: { cascades: "2" } }), /add is only valid for repeatable keys/);
+  assert.throws(() => applyQueryPatch(base, { id: "bad", set: { quality: "low" } }), /owned by the capture harness/);
+
+  const plan = planAblation({
+    quality: "high",
+    baseExtra: "qaPlacement=tree_a,1,2,0,1&qaPlacement=fern_a,3,4,0,1",
+    variants: [
+      { id: "baseline" },
+      { id: "probe", add: { qaPlacement: "tree_b,5,6,0,1" } },
+      { id: "noreflection", set: { noreflection: 1 } },
+    ],
+  });
+  assert.equal(plan.baselineId, "baseline");
+  assert.equal(plan.variants.length, 3);
+  assert.equal(new URLSearchParams(plan.variants[1].extraString).getAll("qaPlacement").length, 3);
+  assert.notEqual(plan.variants[0].canonicalKey, plan.variants[1].canonicalKey);
+  assert.notEqual(plan.variants[0].canonicalKey, plan.variants[2].canonicalKey);
+  assert.throws(() => planAblation({ variants: [{ id: "baseline" }, { id: "same-again" }] }), /same effective capture query/);
+  assert.throws(() => planAblation({ baseExtra: "cascades=1&cascades=2", variants: [{ id: "baseline" }, { id: "x", set: { noreflection: 1 } }] }), /repeated key cascades/);
+
+  const argv = captureArgvForVariant(plan.variants[1], "matrixrun", { only: "G1,G5", timeout: 90 });
+  const extraAt = argv.indexOf("--extra") + 1;
+  assert.ok(argv.includes("--reuse"));
+  assert.ok(argv.includes("matrixrun-probe"));
+  assert.equal(new URLSearchParams(argv[extraAt]).getAll("qaPlacement").length, 3);
 });
 
 test("bookmarks: 13 fixed views inside the slice, existing references, sequences and routes", () => {

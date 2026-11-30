@@ -33,19 +33,38 @@ export function parseArgs(argv, spec) {
   return out;
 }
 
+/** Adds one decoded query value without collapsing repeated keys. */
+export function appendQueryValue(out, key, item) {
+  if (out[key] === undefined) out[key] = item;
+  else if (Array.isArray(out[key])) out[key].push(item);
+  else out[key] = [out[key], item];
+  return out;
+}
+
+/** Converts iterable URLSearchParams entries to an object while preserving repeated keys and their order. */
+export function queryObjectFromEntries(entries) {
+  const out = {};
+  for (const [key, item] of entries) appendQueryValue(out, key, item);
+  return out;
+}
+
 /**
  * Parses a query string without losing repeated keys. Single values stay strings;
- * repeated values become arrays in their original order (appURL serialises those back
+ * repeated values become arrays in their original order (stringifyQuery/appURL serialise those back
  * to repeated parameters, e.g. repeated qaPlacement entries).
  */
 export function parseExtraQuery(value = "") {
-  const out = {};
-  for (const [key, item] of new URLSearchParams(value)) {
-    if (out[key] === undefined) out[key] = item;
-    else if (Array.isArray(out[key])) out[key].push(item);
-    else out[key] = [out[key], item];
+  return queryObjectFromEntries(new URLSearchParams(value));
+}
+
+/** Serialises a query object exactly like appURL, but without origin/question-mark. */
+export function stringifyQuery(query) {
+  const q = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) {
+    if (value === undefined || value === false) continue;
+    for (const item of Array.isArray(value) ? value : [value]) q.append(key, String(item));
   }
-  return out;
+  return q.toString();
 }
 
 /**
@@ -135,12 +154,7 @@ export async function launchChrome() {
 }
 
 export function appURL(query) {
-  const q = new URLSearchParams();
-  for (const [key, value] of Object.entries(query)) {
-    if (value === undefined || value === false) continue;
-    for (const item of Array.isArray(value) ? value : [value]) q.append(key, String(item));
-  }
-  return `${ORIGIN}/?${q}`;
+  return `${ORIGIN}/?${stringifyQuery(query)}`;
 }
 
 /** Opens the app and waits for __vr (and optionally __vr.ready) with a clear timeout message. */

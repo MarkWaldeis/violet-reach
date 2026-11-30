@@ -31,7 +31,12 @@ const index = {
 const writeIndex = () => writeFileSync(join(dir, "index.json"), JSON.stringify(index, null, 2) + "\n");
 const extraQuery = parseExtraQuery(args.extra ?? "");
 const query = (pose, fov) => ({ ...extraQuery, hud: 0, freeze: 1, cam: camParam(pose), agl: 1, fov, quality, tonemapping: args.tonemapping, exposure: args.exposure, webgl: args.webgl ? 1 : undefined });
-const pick = (s) => ({ quality: s.quality, frozen: s.frozen, triangles: s.triangles, drawCalls: s.drawCalls, textureBytes: s.textureBytes, terrain: s.terrain, assets: s.assets, grass: s.grass, farveg: s.farveg, reflection: s.reflection, camera: s.camera });
+const pick = (s) => ({
+  quality: s.quality, ready: s.ready, stableFrames: s.stableFrames, frozen: s.frozen,
+  triangles: s.triangles, drawCalls: s.drawCalls, textureBytes: s.textureBytes, textureBytesThree: s.textureBytesThree,
+  textures: s.textures, geometries: s.geometries,
+  terrain: s.terrain, assets: s.assets, grass: s.grass, farveg: s.farveg, reflection: s.reflection, camera: s.camera,
+});
 
 console.log(`Lauf ${run} → ${dir}`);
 const server = await ensureServer();
@@ -145,7 +150,7 @@ try {
       await page.screenshot({ path: file, type: "png" });
       const ref = (b.references ?? []).map((r) => join(REPO, r)).find((p) => existsSync(p));
       jobs.push({ id: b.id, reference: ref ?? null, game: file, compare: join(dir, `${b.id}_compare.jpg`), label: `${b.id} · ${b.label} · ${quality} · ${stats.backend}` });
-      index.bookmarks.push({ id: b.id, label: b.label, url: appURL(q), requested: { x: b.x, z: b.z, agl: b.agl, yaw: b.yaw, pitch: b.pitch, fov: b.fov ?? 57 }, references: b.references ?? [], image: `${b.id}.png`, compare: `${b.id}_compare.jpg`, stats: pick(stats), reused, seconds: (Date.now() - t0) / 1000 });
+      index.bookmarks.push({ id: b.id, label: b.label, url: appURL(q), queryKey: key, requested: { x: b.x, z: b.z, agl: b.agl, yaw: b.yaw, pitch: b.pitch, fov: b.fov ?? 57 }, references: b.references ?? [], image: `${b.id}.png`, compare: `${b.id}_compare.jpg`, stats: pick(stats), reused, seconds: (Date.now() - t0) / 1000 });
       if (reused) index.reuse.reused++;
       console.log(`${b.id}: ${b.id}.png (${((Date.now() - t0) / 1000).toFixed(1)} s, ${reused ? "reuse" : "frisch"}, ${stats.triangles.toLocaleString("de-DE")} Dreiecke, ${stats.drawCalls} Draws)`);
     } catch (error) {

@@ -1,0 +1,11 @@
+{
+  "quality": "high",
+  "baseExtra": "",
+  "variants": [
+    { "id": "baseline", "label": "unmodified high-quality capture" },
+    { "id": "no-reflection", "set": { "noreflection": "1" } },
+    { "id": "no-farveg", "set": { "nofarveg": "1" } },
+    { "id": "no-assets", "set": { "noassets": "1" } },
+    { "id": "one-cascade", "set": { "cascades": "1" } }
+  ]
+}
