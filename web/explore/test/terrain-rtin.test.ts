@@ -120,8 +120,8 @@ test("LOD0 grid zipper uses the same shared edge vertices as an RTIN neighbour",
 test("RTIN positions and indices are byte-deterministic for identical input", () => {
   const heights = Float32Array.from({ length: n * n }, (_, i) => Math.sin(i * 0.013) * 20 + Math.cos(i * 0.004) * 8);
   const errors = rtinErrors(heights, n);
-  const a = buildRtinTerrainMesh(m, { x: 4, z: 2 }, heights, TERRAIN_RTIN_TOLERANCE_M[2], errors);
-  const b = buildRtinTerrainMesh(m, { x: 4, z: 2 }, heights, TERRAIN_RTIN_TOLERANCE_M[2], errors);
+  const a = buildRtinTerrainMesh(m, { x: 1, z: 4 }, heights, TERRAIN_RTIN_TOLERANCE_M[2], errors);
+  const b = buildRtinTerrainMesh(m, { x: 1, z: 4 }, heights, TERRAIN_RTIN_TOLERANCE_M[2], errors);
   const bytes = (array: ArrayLike<number>) => {
     const typed = array as Float32Array | Uint32Array;
     return Buffer.from(typed.buffer, typed.byteOffset, typed.byteLength);
@@ -134,10 +134,10 @@ test("RTIN positions and indices are byte-deterministic for identical input", ()
 test("worst legacy LOD3 tile keeps full area and has no degenerate RTIN triangles", () => {
   const root = new URL("../../../", import.meta.url);
   const manifest = parseManifest(JSON.parse(readFileSync(new URL("world/terrain/runtime/manifest.json", root), "utf8")));
-  const bytes = readFileSync(new URL("world/terrain/runtime/4_2.r16", root));
+  const bytes = readFileSync(new URL("world/terrain/runtime/1_4.r16", root));
   const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
   const heights = decodeTile(buffer, manifest);
-  const mesh = buildRtinTerrainMesh(manifest, { x: 4, z: 2 }, heights, TERRAIN_RTIN_TOLERANCE_M[3], rtinErrors(heights, manifest.samples));
+  const mesh = buildRtinTerrainMesh(manifest, { x: 1, z: 4 }, heights, TERRAIN_RTIN_TOLERANCE_M[3], rtinErrors(heights, manifest.samples));
   const { area, degenerate } = xzAreaAndDegenerates(mesh);
   assert.equal(degenerate, 0);
   assert.ok(Math.abs(area - manifest.tileSize ** 2) < 0.01, `area ${area}`);

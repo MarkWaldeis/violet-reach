@@ -5,7 +5,7 @@ import type { HeightTile, TerrainManifest, TileCoords } from "./heightfield.ts";
 export const TERRAIN_EDGE_TOLERANCE_M = 0.25;
 
 /** RTIN vertical-error tolerances in metres, indexed by render LOD (LOD0 is the regular walking mesh). */
-export const TERRAIN_RTIN_TOLERANCE_M = Object.freeze([0, 1, 3, 8]);
+export const TERRAIN_RTIN_TOLERANCE_M = Object.freeze([0, 0.75, 2, 8]);
 
 export interface EdgeVertexMask {
   /** Edge x = 0, indexed by increasing z sample. */
@@ -184,6 +184,8 @@ export function buildRtinTerrainMesh(
   }
   propagateRtinErrorClosure(forcedErrors, n);
 
+  // The midpoint-only Martini pyramid can miss steep samples inside a triangle. Leaf candidates
+  // are therefore verified against the full-res samples once per tile and reused across LOD rebuilds.
   let exactCache = exactErrorCaches.get(errors);
   if (!exactCache) {
     exactCache = new Map();
