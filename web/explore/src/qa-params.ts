@@ -17,6 +17,8 @@ export interface QAParams {
   reflectionScatter: number;
   /** High-relief backdrop one-step mesh refinement (`?reliefrefine=0` keeps the old uniform LOD3 backdrop). */
   reliefRefine: boolean;
+  /** Coarse terrain triangulation (`?terrainmesh=grid` restores fixed-stride grids and relief refinement). */
+  terrainMesh: "rtin" | "grid";
   /** Submerged wet-sediment fade (`?shorewetfade=0` restores the old continuous underwater wet-sand layer). */
   shoreWetFade: boolean;
   /** Water-only shore-depth dequantisation (`?depthsmooth=0` samples the raw uint16 height grid). */
@@ -55,6 +57,8 @@ export function parseCamera(value: string): CameraPose {
 
 export function parseQAParams(params: URLSearchParams): QAParams {
   const cam = params.has("cam") ? parseCamera(params.get("cam")!) : undefined;
+  const terrainMesh = params.get("terrainmesh") ?? "rtin";
+  if (terrainMesh !== "rtin" && terrainMesh !== "grid") throw new Error("terrainmesh: rtin oder grid erwartet");
   const fov = params.has("fov") ? Number(params.get("fov")) : DEFAULT_FOV;
   if (!Number.isFinite(fov) || fov < 10 || fov > 120) throw new Error("fov: 10–120 Grad erwartet");
   const baseQuality = qualityLevel(params.get("quality"));
@@ -85,6 +89,7 @@ export function parseQAParams(params: URLSearchParams): QAParams {
     freeze: qaFlag(params.get("freeze")),
     reflectionScatter,
     reliefRefine: !params.has("reliefrefine") || qaFlag(params.get("reliefrefine")),
+    terrainMesh,
     shoreWetFade: !params.has("shorewetfade") || qaFlag(params.get("shorewetfade")),
     depthSmoothing: !params.has("depthsmooth") || qaFlag(params.get("depthsmooth")),
     depthBreakup: !params.has("depthbreakup") || qaFlag(params.get("depthbreakup")),

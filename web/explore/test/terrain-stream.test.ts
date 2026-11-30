@@ -60,11 +60,12 @@ test("slice tiles preload at full resolution, are prioritised and leave backdrop
   assert.equal(terrain.fullHeightAt(514, 514), 100);
   const sliceMesh = terrain.group.children[0] as Mesh;
   assert.equal(sliceMesh.position.x, 512);
-  assert.equal(sliceMesh.geometry.attributes.position.count, 129 ** 2 + 257 * 4);
+  assert.equal(sliceMesh.geometry.attributes.position.count, 129 ** 2 + 8, "flat shared edges reduce the LOD0 zipper to corner vertices");
   await setImmediate();
   terrain.update(0, 0, 1);
   const backdrop = terrain.group.children.find((mesh) => mesh.position.x === 0 && mesh.position.z === 0) as Mesh;
-  assert.equal(backdrop.geometry.attributes.position.count, 17 ** 2 + 257 * 4);
+  assert.equal(backdrop.geometry.userData.rtin, true, "coarse backdrop defaults to RTIN");
+  assert.ok(backdrop.geometry.name.endsWith("LOD3"));
   terrain.dispose(); material.dispose();
 });
 
@@ -80,7 +81,7 @@ test("high-relief backdrop tiles build one step finer and reliefrefine=off keeps
 
   const buildFirstBackdrop = async (reliefRefine?: boolean) => {
     const material = new MeshBasicMaterial();
-    const terrain = new TerrainStream(m, new URL("https://terrain.test/manifest.json"), material, reliefRefine === undefined ? {} : { reliefRefine });
+    const terrain = new TerrainStream(m, new URL("https://terrain.test/manifest.json"), material, { reliefRefine, terrainMesh: "grid" });
     await terrain.preloadSlice({ minX: 1024, minZ: 1024, maxX: 1100, maxZ: 1100 });
     terrain.update(0, 0, 0);
     await setImmediate();
@@ -92,8 +93,8 @@ test("high-relief backdrop tiles build one step finer and reliefrefine=off keeps
     return count;
   };
 
-  assert.equal(await buildFirstBackdrop(), 33 ** 2 + 257 * 4, "hohes Relief wird LOD2 statt LOD3");
-  assert.equal(await buildFirstBackdrop(false), 17 ** 2 + 257 * 4, "diagnostisch abgeschaltet bleibt die alte LOD3-Kulisse");
+  assert.equal(await buildFirstBackdrop(), 33 ** 2 + 24, "hohes Relief wird LOD2 statt LOD3");
+  assert.equal(await buildFirstBackdrop(false), 17 ** 2 + 24, "diagnostisch abgeschaltet bleibt die alte LOD3-Kulisse");
 });
 
 test("extreme residual relief uses the bounded second refinement step to LOD1", async (t) => {
@@ -106,13 +107,13 @@ test("extreme residual relief uses the bounded second refinement step to LOD1", 
     return new Response(data.buffer);
   });
   const material = new MeshBasicMaterial();
-  const terrain = new TerrainStream(m, new URL("https://terrain.test/manifest.json"), material);
+  const terrain = new TerrainStream(m, new URL("https://terrain.test/manifest.json"), material, { terrainMesh: "grid" });
   await terrain.preloadSlice({ minX: 1024, minZ: 1024, maxX: 1100, maxZ: 1100 });
   terrain.update(0, 0, 0);
   await setImmediate();
   for (let i = 1; i <= 3; i++) terrain.update(0, 0, i);
   const mesh = terrain.group.children.find((child) => child.position.x === 0 && child.position.z === 0) as Mesh | undefined;
-  assert.equal(mesh?.geometry.attributes.position.count, 65 ** 2 + 257 * 4, "extremer LOD2-Restfehler wird LOD1");
+  assert.equal(mesh?.geometry.attributes.position.count, 65 ** 2 + 24, "extremer LOD2-Restfehler wird LOD1");
   terrain.dispose(); material.dispose();
 });
 

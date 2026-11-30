@@ -1,0 +1,145 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import type { BufferGeometry } from "three/webgpu";
+import { decodeTile, parseManifest, type TerrainManifest } from "../src/heightfield.ts";
+import { buildTerrainMesh } from "../src/terrain-mesh.ts";
+import { buildRtinTerrainMesh, rtinErrors, TERRAIN_RTIN_TOLERANCE_M } from "../src/terrain-rtin.ts";
+
+const m: TerrainManifest = {
+  version: 1, tilesX: 16, tilesZ: 16, tileSize: 512, samples: 257,
+  originX: -4096, originZ: -4096, minHeight: -100, maxHeight: 900,
+};
+const n = m.samples, max = n - 1;
+
+function xzAreaAndDegenerates(geometry: BufferGeometry) {
+  const positions = geometry.getAttribute("position"), index = geometry.getIndex()!;
+  let area = 0, degenerate = 0;
+  for (let i = 0; i < index.count; i += 3) {
+    const a = index.getX(i), b = index.getX(i + 1), c = index.getX(i + 2);
+    const twice = (positions.getZ(b) - positions.getZ(a)) * (positions.getX(c) - positions.getX(a)) -
+      (positions.getX(b) - positions.getX(a)) * (positions.getZ(c) - positions.getZ(a));
+    if (twice <= 0) degenerate++;
+    area += twice / 2;
+  }
+  return { area, degenerate };
+}
+
+function maxFullResError(geometry: BufferGeometry, heights: Float32Array) {
+  const positions = geometry.getAttribute("position"), index = geometry.getIndex()!;
+  const sampleStep = m.tileSize / max;
+  let error = 0;
+  for (let ti = 0; ti < index.count; ti += 3) {
+    const pts = [index.getX(ti), index.getX(ti + 1), index.getX(ti + 2)].map((id) => [
+      positions.getX(id) / sampleStep,
+      positions.getZ(id) / sampleStep,
+      positions.getY(id),
+    ]);
+    const [a, b, c] = pts;
+    const denominator = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1]);
+    const minX = Math.max(0, Math.floor(Math.min(a[0], b[0], c[0])));
+    const maxX = Math.min(max, Math.ceil(Math.max(a[0], b[0], c[0])));
+    const minZ = Math.max(0, Math.floor(Math.min(a[1], b[1], c[1])));
+    const maxZ = Math.min(max, Math.ceil(Math.max(a[1], b[1], c[1])));
+    for (let z = minZ; z <= maxZ; z++) for (let x = minX; x <= maxX; x++) {
+      const u = ((b[1] - c[1]) * (x - c[0]) + (c[0] - b[0]) * (z - c[1])) / denominator;
+      const v = ((c[1] - a[1]) * (x - c[0]) + (a[0] - c[0]) * (z - c[1])) / denominator;
+      if (u < -1e-7 || v < -1e-7 || u + v > 1 + 1e-7) continue;
+      const rendered = u * a[2] + v * b[2] + (1 - u - v) * c[2];
+      error = Math.max(error, Math.abs(rendered - heights[z * n + x]));
+    }
+  }
+  return error;
+}
+
+function boundarySamples(geometry: BufferGeometry, edge: "x0" | "x1") {
+  const positions = geometry.getAttribute("position"), index = geometry.getIndex()!, result = new Set<number>();
+  const x = edge === "x0" ? 0 : m.tileSize;
+  for (let i = 0; i < index.count; i++) {
+    const vertex = index.getX(i);
+    if (positions.getX(vertex) === x) result.add(positions.getZ(vertex) / (m.tileSize / max));
+  }
+  return [...result].sort((a, b) => a - b);
+}
+
+test("flat RTIN tiles collapse to two full-area triangles", () => {
+  const flat = new Float32Array(n * n);
+  const mesh = buildRtinTerrainMesh(m, { x: 0, z: 0 }, flat, TERRAIN_RTIN_TOLERANCE_M[3], rtinErrors(flat, n));
+  assert.equal(mesh.getIndex()!.count / 3, 2);
+  const { area, degenerate } = xzAreaAndDegenerates(mesh);
+  assert.equal(degenerate, 0);
+  assert.equal(area, m.tileSize ** 2);
+  assert.equal(mesh.userData.rtin, true);
+  assert.equal(mesh.userData.tileSize, m.tileSize);
+  mesh.dispose();
+});
+
+test("curved 400 m cliff is refined below every LOD tolerance at full-res samples", () => {
+  const cliff = new Float32Array(n * n);
+  for (let z = 0; z < n; z++) for (let x = 0; x < n; x++) {
+    const line = 128 + Math.round(30 * Math.sin(z / max * Math.PI * 2));
+    cliff[z * n + x] = x > line ? 400 : 0;
+  }
+  const errors = rtinErrors(cliff, n);
+  for (let lod = 1; lod <= 3; lod++) {
+    const tolerance = TERRAIN_RTIN_TOLERANCE_M[lod];
+    const mesh = buildRtinTerrainMesh(m, { x: 0, z: 0 }, cliff, tolerance, errors);
+    const measured = maxFullResError(mesh, cliff);
+    assert.ok(measured <= tolerance + 1e-6, `LOD${lod}: ${measured} m <= ${tolerance} m`);
+    mesh.dispose();
+  }
+});
+
+test("neighbouring RTIN tiles derive identical shared-edge vertex sets across tolerances", () => {
+  const edge = (z: number) => z <= 128 ? z * 0.1 : (max - z) * 0.1;
+  const left = new Float32Array(n * n), right = new Float32Array(n * n);
+  for (let z = 0; z < n; z++) for (let x = 0; x < n; x++) {
+    left[z * n + x] = edge(z) + 0.03 * (max - x);
+    right[z * n + x] = edge(z) + 0.02 * x + 0.01 * z;
+  }
+  const a = buildRtinTerrainMesh(m, { x: 0, z: 0 }, left, TERRAIN_RTIN_TOLERANCE_M[1], rtinErrors(left, n));
+  const b = buildRtinTerrainMesh(m, { x: 1, z: 0 }, right, TERRAIN_RTIN_TOLERANCE_M[3], rtinErrors(right, n));
+  assert.deepEqual(boundarySamples(a, "x1"), boundarySamples(b, "x0"));
+  assert.deepEqual(boundarySamples(a, "x1"), [0, 128, 256]);
+  a.dispose(); b.dispose();
+});
+
+test("LOD0 grid zipper uses the same shared edge vertices as an RTIN neighbour", () => {
+  const edge = (z: number) => z <= 128 ? z * 0.1 : (max - z) * 0.1;
+  const left = new Float32Array(n * n), right = new Float32Array(n * n);
+  for (let z = 0; z < n; z++) for (let x = 0; x < n; x++) {
+    left[z * n + x] = edge(z) + 0.03 * (max - x);
+    right[z * n + x] = edge(z) + 0.02 * x;
+  }
+  const grid = buildTerrainMesh(m, { x: 0, z: 0 }, left, 0);
+  const rtin = buildRtinTerrainMesh(m, { x: 1, z: 0 }, right, TERRAIN_RTIN_TOLERANCE_M[3], rtinErrors(right, n));
+  assert.deepEqual(boundarySamples(grid, "x1"), boundarySamples(rtin, "x0"));
+  grid.dispose(); rtin.dispose();
+});
+
+test("RTIN positions and indices are byte-deterministic for identical input", () => {
+  const heights = Float32Array.from({ length: n * n }, (_, i) => Math.sin(i * 0.013) * 20 + Math.cos(i * 0.004) * 8);
+  const errors = rtinErrors(heights, n);
+  const a = buildRtinTerrainMesh(m, { x: 4, z: 2 }, heights, TERRAIN_RTIN_TOLERANCE_M[2], errors);
+  const b = buildRtinTerrainMesh(m, { x: 4, z: 2 }, heights, TERRAIN_RTIN_TOLERANCE_M[2], errors);
+  const bytes = (array: ArrayLike<number>) => {
+    const typed = array as Float32Array | Uint32Array;
+    return Buffer.from(typed.buffer, typed.byteOffset, typed.byteLength);
+  };
+  assert.ok(bytes(a.getAttribute("position").array).equals(bytes(b.getAttribute("position").array)));
+  assert.ok(bytes(a.getIndex()!.array).equals(bytes(b.getIndex()!.array)));
+  a.dispose(); b.dispose();
+});
+
+test("worst legacy LOD3 tile keeps full area and has no degenerate RTIN triangles", () => {
+  const root = new URL("../../../", import.meta.url);
+  const manifest = parseManifest(JSON.parse(readFileSync(new URL("world/terrain/runtime/manifest.json", root), "utf8")));
+  const bytes = readFileSync(new URL("world/terrain/runtime/4_2.r16", root));
+  const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+  const heights = decodeTile(buffer, manifest);
+  const mesh = buildRtinTerrainMesh(manifest, { x: 4, z: 2 }, heights, TERRAIN_RTIN_TOLERANCE_M[3], rtinErrors(heights, manifest.samples));
+  const { area, degenerate } = xzAreaAndDegenerates(mesh);
+  assert.equal(degenerate, 0);
+  assert.ok(Math.abs(area - manifest.tileSize ** 2) < 0.01, `area ${area}`);
+  mesh.dispose();
+});

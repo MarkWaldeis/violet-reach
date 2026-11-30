@@ -26,6 +26,7 @@ test("without QA parameters the runtime keeps its previous behaviour", () => {
   assert.equal(p.freeze, false);
   assert.equal(p.reflectionScatter, 1);
   assert.equal(p.reliefRefine, true);
+  assert.equal(p.terrainMesh, "rtin");
   assert.equal(p.shoreWetFade, true);
   assert.deepEqual(p.atmosphere, {
     integratedHeight: true,
@@ -84,6 +85,9 @@ test("relief refinement and shore wet-fade diagnostics default on and accept exp
   assert.equal(params("reliefrefine=0").reliefRefine, false);
   assert.equal(params("reliefrefine=off").reliefRefine, false);
   assert.equal(params("reliefrefine=1").reliefRefine, true);
+  assert.equal(params("terrainmesh=grid").terrainMesh, "grid");
+  assert.equal(params("terrainmesh=rtin").terrainMesh, "rtin");
+  assert.throws(() => params("terrainmesh=adaptive"), /terrainmesh/);
   assert.equal(params("").shoreWetFade, true);
   assert.equal(params("shorewetfade=0").shoreWetFade, false);
   assert.equal(params("shorewetfade=off").shoreWetFade, false);

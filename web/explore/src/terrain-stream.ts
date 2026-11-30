@@ -4,6 +4,7 @@ import {
   type HeightTile, type TerrainManifest, type TileCoords,
 } from "./heightfield.ts";
 import { buildTerrainMesh, heightLODError, lodStride, reflectionTileLOD, reflectsTile, reliefRefinedLOD, stitchedHeight, TERRAIN_RELIEF_REFINE } from "./terrain-mesh.ts";
+import { buildRtinTerrainMesh, rtinErrors, TERRAIN_RTIN_TOLERANCE_M } from "./terrain-rtin.ts";
 import { REFLECTION_LAYER } from "./quality.ts";
 import { type Bounds } from "./slice.ts";
 
@@ -15,6 +16,8 @@ const RETRIES = 2;
 export interface TerrainStreamOptions {
   /** Refine only high-relief LOD3 backdrop tiles one step; default true. `?reliefrefine=0` disables. */
   reliefRefine?: boolean;
+  /** Adaptive RTIN coarse meshes by default; `?terrainmesh=grid` restores fixed-stride grids. */
+  terrainMesh?: "rtin" | "grid";
 }
 
 interface Tile {
@@ -24,6 +27,7 @@ interface Tile {
   distanceM?: number;
   reliefErrorM?: number;
   reliefTargetErrorM?: number;
+  rtinErrors?: Float32Array;
   lod?: number;
   reflected?: boolean;
   data?: HeightTile;
@@ -47,12 +51,14 @@ export class TerrainStream {
   /** QA-only one-shot flag: recompute the next wanted LODs without path-dependent hysteresis. */
   #coldLOD = false;
   #reliefRefine: boolean;
+  #terrainMesh: "rtin" | "grid";
 
   constructor(manifest: TerrainManifest, url: URL, material: Material, options: TerrainStreamOptions = {}) {
     this.manifest = manifest;
     this.#url = url;
     this.#material = material;
     this.#reliefRefine = options.reliefRefine ?? true;
+    this.#terrainMesh = options.terrainMesh ?? "rtin";
   }
 
   static async open(url: URL, material: Material, options: TerrainStreamOptions = {}) {
@@ -178,6 +184,7 @@ export class TerrainStream {
     if (!tile?.data || tile.lod === undefined) return undefined;
     const u = (x - m.originX) / m.tileSize - coords.x, v = (z - m.originZ) / m.tileSize - coords.z;
     if (tile.mesh) {
+      if (tile.mesh.geometry.userData.rtin) return sampleTile(tile.data, m.samples, 1, u, v);
       const edge = stitchedHeight(tile.mesh.geometry, u * m.tileSize, v * m.tileSize);
       if (edge !== undefined) return edge;
     }
@@ -218,7 +225,7 @@ export class TerrainStream {
 
   #withReliefRefine(tile: Tile, currentLOD = tile.lod) {
     const baseLOD = tile.baseLOD ?? tile.wantedLOD;
-    if (!this.#reliefRefine || !tile.data || baseLOD !== TERRAIN_RELIEF_REFINE.errorLOD) return baseLOD;
+    if (this.#terrainMesh === "rtin" || !this.#reliefRefine || !tile.data || baseLOD !== TERRAIN_RELIEF_REFINE.errorLOD) return baseLOD;
     tile.reliefErrorM ??= heightLODError(this.manifest, tile.data, TERRAIN_RELIEF_REFINE.errorLOD);
     if (tile.reliefErrorM >= TERRAIN_RELIEF_REFINE.minErrorM) {
       tile.reliefTargetErrorM ??= heightLODError(this.manifest, tile.data, TERRAIN_RELIEF_REFINE.targetLOD);
@@ -252,7 +259,11 @@ export class TerrainStream {
     // relief refinement here so the first QA frame already uses the data-dependent LOD instead of
     // waiting for the camera to cross the 24 m streaming-update threshold.
     tile.wantedLOD = this.#withReliefRefine(tile);
-    const geometry = buildTerrainMesh(m, tile.coords, tile.data!, tile.wantedLOD);
+    const rtin = this.#terrainMesh === "rtin" && tile.wantedLOD >= 1;
+    if (rtin) tile.rtinErrors ??= rtinErrors(tile.data!, m.samples);
+    const geometry = rtin
+      ? buildRtinTerrainMesh(m, tile.coords, tile.data!, TERRAIN_RTIN_TOLERANCE_M[tile.wantedLOD], tile.rtinErrors)
+      : buildTerrainMesh(m, tile.coords, tile.data!, tile.wantedLOD);
     if (tile.mesh) {
       tile.mesh.geometry.dispose();
       tile.mesh.geometry = geometry;
@@ -263,7 +274,12 @@ export class TerrainStream {
       tile.mesh.position.set(m.originX + tile.coords.x * m.tileSize, 0, m.originZ + tile.coords.z * m.tileSize);
       this.group.add(tile.mesh);
       if (tile.reflected) {
-        const reflectionGeometry = buildTerrainMesh(m, tile.coords, tile.data!, this.#slice ? reflectionTileLOD(m, tile.coords, tile.data!) : 3);
+        const reflectionLOD = this.#slice ? reflectionTileLOD(m, tile.coords, tile.data!) : 3;
+        const reflectionRtin = this.#terrainMesh === "rtin";
+        if (reflectionRtin) tile.rtinErrors ??= rtinErrors(tile.data!, m.samples);
+        const reflectionGeometry = reflectionRtin
+          ? buildRtinTerrainMesh(m, tile.coords, tile.data!, TERRAIN_RTIN_TOLERANCE_M[reflectionLOD], tile.rtinErrors)
+          : buildTerrainMesh(m, tile.coords, tile.data!, reflectionLOD);
         tile.reflectionMesh = new Mesh(reflectionGeometry, this.#material);
         tile.reflectionMesh.castShadow = tile.reflectionMesh.receiveShadow = false;
         tile.reflectionMesh.layers.set(REFLECTION_LAYER);

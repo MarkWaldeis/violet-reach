@@ -97,7 +97,7 @@ async function main() {
   compileQueue.add(atmosphere.clouds, "sky");
   const groundMaterial = terrainMaterial(undefined, undefined, { shoreSubmergedFade: qa.shoreWetFade });
   const reflTerrainMaterial = terrainReflectionMaterial();
-  const terrain = await TerrainStream.open(new URL(manifest, location.href), groundMaterial, { reliefRefine: qa.reliefRefine });
+  const terrain = await TerrainStream.open(new URL(manifest, location.href), groundMaterial, { reliefRefine: qa.reliefRefine, terrainMesh: qa.terrainMesh });
   mark("terrainOpen");
   scene.add(terrain.group);
   const reflectionStats = { passes: 0, triangles: 0, drawCalls: 0 };
