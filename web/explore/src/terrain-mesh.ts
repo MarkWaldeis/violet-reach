@@ -1,5 +1,6 @@
 import { BufferAttribute, BufferGeometry } from "three/webgpu";
 import { sampleTile, type HeightTile, type TerrainManifest, type TileCoords } from "./heightfield.ts";
+import { edgeVertexMask, TERRAIN_EDGE_TOLERANCE_M } from "./terrain-rtin.ts";
 
 /** Planar-mirror LOD: angular error budget (rad) seen for a shore viewer `view` m from the lake centre. */
 export const REFLECTION_LOD = { x: 900, z: 1900, waterY: 178, tolerance: 0.0045, view: 600, lod1Radius: 1200 };
@@ -132,8 +133,16 @@ export function buildTerrainMesh(m: TerrainManifest, tile: TileCoords, heights: 
     (v: number, inset: number) => [n - 1 - v, n - 1 - inset],
     (v: number, inset: number) => [inset, n - 1 - v],
   ];
-  for (const edge of edges) {
-    const outer = Array.from({ length: n }, (_, i) => { const [x, z] = edge(i, 0); return add(x, z); });
+  const sharedMask = edgeVertexMask(heights, n, TERRAIN_EDGE_TOLERANCE_M);
+  const reversed = (mask: Uint8Array) => Uint8Array.from({ length: n }, (_, i) => mask[n - 1 - i]);
+  const edgeMasks = [sharedMask.z0, sharedMask.x1, reversed(sharedMask.z1), reversed(sharedMask.x0)];
+  for (const [edgeIndex, edge] of edges.entries()) {
+    const active = edgeMasks[edgeIndex];
+    const outer: number[] = [];
+    for (let i = 0; i < n; i++) if (active[i]) {
+      const [x, z] = edge(i, 0);
+      outer.push(add(x, z));
+    }
     const inner = Array.from({ length: width - 2 }, (_, i) => {
       const [x, z] = edge((i + 1) * stride, stride);
       return z / stride * width + x / stride;
@@ -160,7 +169,8 @@ export function buildTerrainMesh(m: TerrainManifest, tile: TileCoords, heights: 
 }
 
 export function stitchedHeight(geometry: BufferGeometry, x: number, z: number): number | undefined {
-  const { tileSize, strideMetres, coreIndices } = geometry.userData;
+  const { tileSize, strideMetres, coreIndices, rtin } = geometry.userData;
+  if (rtin) return undefined;
   if (x >= strideMetres && z >= strideMetres && x <= tileSize - strideMetres && z <= tileSize - strideMetres) return undefined;
   const index = geometry.index!, p = geometry.attributes.position;
   for (let i = coreIndices; i < index.count; i += 3) {

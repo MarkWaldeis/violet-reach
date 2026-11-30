@@ -1,0 +1,260 @@
+import { BufferAttribute, BufferGeometry } from "three/webgpu";
+import type { HeightTile, TerrainManifest, TileCoords } from "./heightfield.ts";
+
+/** Shared heightfield-edge simplification tolerance; neighbouring tiles derive the same boundary vertices. */
+export const TERRAIN_EDGE_TOLERANCE_M = 0.25;
+
+/** RTIN vertical-error tolerances in metres, indexed by render LOD (LOD0 is the regular walking mesh). */
+export const TERRAIN_RTIN_TOLERANCE_M = Object.freeze([0, 1, 3, 8]);
+
+export interface EdgeVertexMask {
+  /** Edge x = 0, indexed by increasing z sample. */
+  x0: Uint8Array;
+  /** Edge x = n − 1, indexed by increasing z sample. */
+  x1: Uint8Array;
+  /** Edge z = 0, indexed by increasing x sample. */
+  z0: Uint8Array;
+  /** Edge z = n − 1, indexed by increasing x sample. */
+  z1: Uint8Array;
+}
+
+function assertRtinGrid(n: number) {
+  if (!Number.isSafeInteger(n) || n < 3 || ((n - 1) & (n - 2)) !== 0) {
+    throw new Error(`RTIN erwartet ein 2^k+1-Höhengitter, nicht ${n}.`);
+  }
+}
+
+function simplifiedLineMask(values: ArrayLike<number>, toleranceM: number): Uint8Array {
+  const n = values.length, active = new Uint8Array(n);
+  active[0] = active[n - 1] = 1;
+  const visit = (lo: number, hi: number) => {
+    if (hi - lo < 2) return;
+    const a = values[lo], b = values[hi], span = hi - lo;
+    let error = 0;
+    for (let i = lo + 1; i < hi; i++) {
+      const interpolated = a + (b - a) * (i - lo) / span;
+      error = Math.max(error, Math.abs(values[i] - interpolated));
+    }
+    if (error > toleranceM) {
+      const mid = (lo + hi) >> 1;
+      active[mid] = 1;
+      visit(lo, mid);
+      visit(mid, hi);
+    }
+  };
+  visit(0, n - 1);
+  return active;
+}
+
+/**
+ * Dyadic simplified vertex sets for the four tile edges. Masks are indexed in canonical world-axis
+ * order, so a right edge and its neighbouring left edge use identical sample order and arithmetic.
+ */
+export function edgeVertexMask(heights: HeightTile, n: number, toleranceM = TERRAIN_EDGE_TOLERANCE_M): EdgeVertexMask {
+  assertRtinGrid(n);
+  const z0 = new Float32Array(n), z1 = new Float32Array(n), x0 = new Float32Array(n), x1 = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    z0[i] = heights[i];
+    z1[i] = heights[(n - 1) * n + i];
+    x0[i] = heights[i * n];
+    x1[i] = heights[i * n + n - 1];
+  }
+  return {
+    x0: simplifiedLineMask(x0, toleranceM),
+    x1: simplifiedLineMask(x1, toleranceM),
+    z0: simplifiedLineMask(z0, toleranceM),
+    z1: simplifiedLineMask(z1, toleranceM),
+  };
+}
+
+interface RtinLayout {
+  numTriangles: number;
+  numParentTriangles: number;
+  coords: Uint16Array;
+}
+
+const layouts = new Map<number, RtinLayout>();
+
+function rtinLayout(n: number): RtinLayout {
+  assertRtinGrid(n);
+  const cached = layouts.get(n);
+  if (cached) return cached;
+  const tileSize = n - 1;
+  const numTriangles = tileSize * tileSize * 2 - 2;
+  const numParentTriangles = numTriangles - tileSize * tileSize;
+  const coords = new Uint16Array(numTriangles * 4);
+  for (let i = 0; i < numTriangles; i++) {
+    let id = i + 2;
+    let ax = 0, ay = 0, bx = 0, by = 0, cx = 0, cy = 0;
+    if (id & 1) {
+      bx = by = cx = tileSize;
+    } else {
+      ax = ay = cy = tileSize;
+    }
+    while ((id >>= 1) > 1) {
+      const mx = (ax + bx) >> 1;
+      const my = (ay + by) >> 1;
+      if (id & 1) {
+        bx = ax; by = ay;
+        ax = cx; ay = cy;
+      } else {
+        ax = bx; ay = by;
+        bx = cx; by = cy;
+      }
+      cx = mx; cy = my;
+    }
+    const k = i * 4;
+    coords[k] = ax;
+    coords[k + 1] = ay;
+    coords[k + 2] = bx;
+    coords[k + 3] = by;
+  }
+  const layout = { numTriangles, numParentTriangles, coords };
+  layouts.set(n, layout);
+  return layout;
+}
+
+function computeRtinErrors(heights: HeightTile, n: number, seed?: Float32Array): Float32Array {
+  const { numTriangles, numParentTriangles, coords } = rtinLayout(n);
+  const errors = seed ? new Float32Array(seed) : new Float32Array(n * n);
+  for (let i = numTriangles - 1; i >= 0; i--) {
+    const k = i * 4;
+    const ax = coords[k], ay = coords[k + 1], bx = coords[k + 2], by = coords[k + 3];
+    const mx = (ax + bx) >> 1, my = (ay + by) >> 1;
+    const cx = mx + my - ay, cy = my + ax - mx;
+    const middleIndex = my * n + mx;
+    const interpolated = (heights[ay * n + ax] + heights[by * n + bx]) / 2;
+    errors[middleIndex] = Math.max(errors[middleIndex], Math.abs(interpolated - heights[middleIndex]));
+    if (i < numParentTriangles) {
+      const leftChildIndex = ((ay + cy) >> 1) * n + ((ax + cx) >> 1);
+      const rightChildIndex = ((by + cy) >> 1) * n + ((bx + cx) >> 1);
+      errors[middleIndex] = Math.max(errors[middleIndex], errors[leftChildIndex], errors[rightChildIndex]);
+    }
+  }
+  return errors;
+}
+
+/** Standard Martini error pyramid: midpoint vertical error with max-error closure from children. */
+export function rtinErrors(heights: HeightTile, n: number): Float32Array {
+  return computeRtinErrors(heights, n);
+}
+
+function propagateRtinErrorClosure(errors: Float32Array, n: number) {
+  const { numTriangles, numParentTriangles, coords } = rtinLayout(n);
+  for (let i = numTriangles - 1; i >= 0; i--) {
+    if (i >= numParentTriangles) continue;
+    const k = i * 4;
+    const ax = coords[k], ay = coords[k + 1], bx = coords[k + 2], by = coords[k + 3];
+    const mx = (ax + bx) >> 1, my = (ay + by) >> 1;
+    const cx = mx + my - ay, cy = my + ax - mx;
+    const middleIndex = my * n + mx;
+    const leftChildIndex = ((ay + cy) >> 1) * n + ((ax + cx) >> 1);
+    const rightChildIndex = ((by + cy) >> 1) * n + ((bx + cx) >> 1);
+    errors[middleIndex] = Math.max(errors[middleIndex], errors[leftChildIndex], errors[rightChildIndex]);
+  }
+}
+
+/**
+ * Builds an adaptive RTIN mesh. Boundary vertices outside the shared simplified edge set are not
+ * introduced by interior refinement; active edge vertices are forced through the error pyramid.
+ */
+export function buildRtinTerrainMesh(
+  m: TerrainManifest,
+  tile: TileCoords,
+  heights: HeightTile,
+  toleranceM: number,
+  errors = rtinErrors(heights, m.samples),
+) {
+  const n = m.samples, max = n - 1;
+  if (heights.length !== n * n) throw new Error(`RTIN erwartet ${n * n} Höhenproben.`);
+  if (!Number.isFinite(toleranceM) || toleranceM < 0) throw new Error("RTIN-Toleranz muss eine nicht-negative Zahl sein.");
+  if (errors.length !== n * n) throw new Error("RTIN-Fehlerpyramide passt nicht zum Höhengitter.");
+  rtinLayout(n);
+  const edgeMask = edgeVertexMask(heights, n);
+  const forcedErrors = new Float32Array(errors);
+  const boundaryActive = (x: number, z: number) =>
+    z === 0 ? !!edgeMask.z0[x] :
+    z === max ? !!edgeMask.z1[x] :
+    x === 0 ? !!edgeMask.x0[z] :
+    x === max ? !!edgeMask.x1[z] :
+    true;
+  for (let z = 0; z < n; z++) for (let x = 0; x < n; x++) {
+    if ((x === 0 || x === max || z === 0 || z === max) && boundaryActive(x, z)) forcedErrors[z * n + x] = Infinity;
+  }
+  propagateRtinErrorClosure(forcedErrors, n);
+
+  const vertexAt = new Uint32Array(n * n);
+  let numVertices = 0, numTriangles = 0;
+  const shouldSplit = (ax: number, ay: number, bx: number, by: number, cx: number, cy: number) => {
+    const mx = (ax + bx) >> 1, my = (ay + by) >> 1;
+    if (Math.abs(ax - cx) + Math.abs(ay - cy) <= 1) return false;
+    if (forcedErrors[my * n + mx] <= toleranceM) return false;
+    return !(mx === 0 || mx === max || my === 0 || my === max) || boundaryActive(mx, my);
+  };
+  const countElements = (ax: number, ay: number, bx: number, by: number, cx: number, cy: number) => {
+    const mx = (ax + bx) >> 1, my = (ay + by) >> 1;
+    if (shouldSplit(ax, ay, bx, by, cx, cy)) {
+      countElements(cx, cy, ax, ay, mx, my);
+      countElements(bx, by, cx, cy, mx, my);
+    } else {
+      const ai = ay * n + ax, bi = by * n + bx, ci = cy * n + cx;
+      vertexAt[ai] = vertexAt[ai] || ++numVertices;
+      vertexAt[bi] = vertexAt[bi] || ++numVertices;
+      vertexAt[ci] = vertexAt[ci] || ++numVertices;
+      numTriangles++;
+    }
+  };
+  countElements(0, 0, max, max, max, 0);
+  countElements(max, max, 0, 0, 0, max);
+
+  const positions = new Float32Array(numVertices * 3);
+  const normals = new Float32Array(numVertices * 3);
+  const triangles = new Uint32Array(numTriangles * 3);
+  const step = m.tileSize / max;
+  let triangleIndex = 0;
+  const writeVertex = (index: number, sx: number, sz: number) => {
+    const p = index * 3;
+    positions[p] = sx * step;
+    positions[p + 1] = heights[sz * n + sx];
+    positions[p + 2] = sz * step;
+    const lx = Math.max(0, sx - 1), hx = Math.min(n - 1, sx + 1);
+    const lz = Math.max(0, sz - 1), hz = Math.min(n - 1, sz + 1);
+    const dx = (heights[sz * n + hx] - heights[sz * n + lx]) / ((hx - lx) * step);
+    const dz = (heights[hz * n + sx] - heights[lz * n + sx]) / ((hz - lz) * step);
+    const length = Math.hypot(dx, 1, dz);
+    normals[p] = -dx / length;
+    normals[p + 1] = 1 / length;
+    normals[p + 2] = -dz / length;
+  };
+  const processTriangle = (ax: number, ay: number, bx: number, by: number, cx: number, cy: number) => {
+    const mx = (ax + bx) >> 1, my = (ay + by) >> 1;
+    if (shouldSplit(ax, ay, bx, by, cx, cy)) {
+      processTriangle(cx, cy, ax, ay, mx, my);
+      processTriangle(bx, by, cx, cy, mx, my);
+    } else {
+      const a = vertexAt[ay * n + ax] - 1;
+      const b = vertexAt[by * n + bx] - 1;
+      const c = vertexAt[cy * n + cx] - 1;
+      writeVertex(a, ax, ay);
+      writeVertex(b, bx, by);
+      writeVertex(c, cx, cy);
+      triangles[triangleIndex++] = a;
+      triangles[triangleIndex++] = b;
+      triangles[triangleIndex++] = c;
+    }
+  };
+  processTriangle(0, 0, max, max, max, 0);
+  processTriangle(max, max, 0, 0, 0, max);
+
+  const geometry = new BufferGeometry();
+  geometry.setAttribute("position", new BufferAttribute(positions, 3));
+  geometry.setAttribute("normal", new BufferAttribute(normals, 3));
+  geometry.setIndex(new BufferAttribute(triangles, 1));
+  geometry.userData.tileSize = m.tileSize;
+  geometry.userData.rtin = true;
+  geometry.userData.toleranceM = toleranceM;
+  geometry.computeBoundingSphere();
+  const lod = TERRAIN_RTIN_TOLERANCE_M.indexOf(toleranceM);
+  geometry.name = `terrain_${tile.x}_${tile.z}_LOD${lod > 0 ? lod : 1}`;
+  return geometry;
+}
