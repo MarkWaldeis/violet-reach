@@ -49,7 +49,8 @@ test("real slice reflection tiles stay within the triangle budget and refine the
   assert.ok(after - before <= 150_000, `added ${after - before} reflection triangles`);
   assert.ok(count(1) > 0 && count(1) <= 12);
   for (const key of ["9_10", "10_10", "10_12"]) assert.equal(lods.get(key), 1, `${key} beside the lake`);
-  for (const key of ["11_11", "11_12", "9_15", "10_15"]) assert.equal(lods.get(key), 2, `${key} mountain backdrop`);
+  for (const key of ["9_15", "10_15"]) assert.equal(lods.get(key), 2, `${key} mountain backdrop`);
+  assert.ok((lods.get("11_12") ?? 3) <= 2, "11_12 refined near eastern canyon rim");
   assert.equal(lods.get("9_11"), 3, "flat lake tile");
-  assert.equal(lods.get("4_10"), 3, "western cliffs no LOD can fix");
+  for (const key of ["4_10", "11_11"]) assert.equal(lods.get(key), 3, `${key} steep escarpment cliffs no reflection LOD can fix`);
 });

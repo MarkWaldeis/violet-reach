@@ -763,11 +763,12 @@ def main(argv: list[str] | None = None) -> None:
         1.0,
     ).astype(np.float32)
 
-    # Rock mask: valley cliffs (>= 41..50 deg) + clean continuous alpine limestone peaks (> 325 m) with zero mid-cliff green speckles
-    steep_cliff_4k = smoothstep(41.0, 50.0, slope_deg_4k + (noise_patches_4k - 0.5) * 3.0)
-    alpine_slope_4k = smoothstep(325.0, 400.0, h_4k) * smoothstep(14.0, 26.0, slope_deg_4k + (noise_patches_4k - 0.5) * 3.0)
-    alpine_cap_4k = smoothstep(420.0, 490.0, h_4k)
-    rock_mask_4k = np.maximum(steep_cliff_4k, np.maximum(alpine_slope_4k, alpine_cap_4k)).astype(np.float32)
+    # Slope-led limestone cliff mask (aligned with ground-material.ts):
+    # - Steep escarpments (36..43.5 deg globally, softening to 28.4..37.3 deg on alpine faces >480 m) expose chalk rock.
+    # - Flat & gentle highland plateaus (<24 deg) stay lush green caps regardless of elevation (no >420 m cap takeover).
+    steep_cliff_4k = smoothstep(36.0, 43.5, slope_deg_4k + (noise_patches_4k - 0.5) * 3.0)
+    alpine_slope_4k = smoothstep(480.0, 620.0, h_4k) * smoothstep(28.4, 37.3, slope_deg_4k + (noise_patches_4k - 0.5) * 3.0)
+    rock_mask_4k = np.maximum(steep_cliff_4k, alpine_slope_4k).astype(np.float32)
     # Stratified bands along world elevation
     layer_h = h_4k + 38.0 * noise_strata_4k
     strata_band_4k = (0.5 + 0.5 * np.sin(layer_h / 6.5 + noise_patches_4k * 1.8)).astype(np.float32)
@@ -901,8 +902,10 @@ def main(argv: list[str] | None = None) -> None:
     c_soil = np.array(palette["soil"]["linear_rgb"], dtype=np.float32)  # #665548
     c_sand = np.array(palette["path_sand"]["linear_rgb"], dtype=np.float32)  # #B6A176
     c_shore_wet = 0.45 * np.array(palette["shore_wet"]["linear_rgb"], dtype=np.float32) + 0.55 * c_sand * 0.62
-    c_chalk = np.array(palette["canyon_chalk"]["linear_rgb"], dtype=np.float32)  # #BCB296
-    c_strata = np.array(palette["canyon_strata"]["linear_rgb"], dtype=np.float32)  # #9B8E7E
+    # Bright warm-ivory chalk limestone & shadowed taupe-grey strata crevices (aligned with refs 17/20/22
+    # and ground-material.ts so macro_color_ao & planar lake reflections match without sand or snow cast).
+    c_chalk = hex_to_lin("#E2DED2")
+    c_strata = hex_to_lin("#A9A49A")
     c_water_deep = np.array(palette["water_deep"]["linear_rgb"], dtype=np.float32)  # #254447
 
     # Subtle meadow hue/value variation so grass & ground share rich organic patches. The
