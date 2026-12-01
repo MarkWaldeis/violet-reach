@@ -2,55 +2,60 @@
   "id": "tree_willow_a",
   "category": "vegetation",
   "title": "Ufer-Weide A",
-  "description": "Uferbaum mit hängenden Weidenvorhängen auf der verifizierten Tripo-Vorlage. Revision 2: Die Vorhangstreifen sind verschmälert, gewölbt, verdreht und mit nach innen gewichteter radialer Staffelung verteilt, damit die Krone weniger hohl wirkt; kleine Astenden sind verjüngt und Rindennormalen geglättet. Dunkle Weidenblätter sind stärker gammaangehoben, ein sehr schwacher Transluzenzfloor hält Rückseiten und Innenraum als strukturiertes Oliv lesbar. Palette, Alpha-Test, UVs, Dreieckzahl und Eingrabe-Sockel bleiben erhalten.",
+  "description": "Meshy-R11-Rekonstruktion (willow): reale Meshy-Geometrie, positionsverschweißte und mit 2048-px-PBR-Bakes versehene Rinde sowie eine Krone aus etwa 3000 alpha-getesteten Blatt-Twig-Sprite-Karten mit Tonstaffelung und volumenorientierten Normalen.",
   "target_size_m": [
     9.0,
     9.0,
     8.0
   ],
   "lod_triangles": [
-    2596,
-    1000,
-    380,
+    10000,
+    3500,
+    900,
     140
   ],
   "texture_size": 2048,
   "meshy_class": "B",
   "material_class": "foliage",
   "texture_format": "ktx2",
+  "simple_wood_lods": [
+    1,
+    2,
+    3
+  ],
   "status": "exported",
-  "builder": "devin-builder-trees",
+  "builder": "devin-builder-trees-r11",
   "review": {
-    "reviewer": "agy-gate-rev-willow-r98",
+    "reviewer": "trees-lead-r8-review",
     "scores": {
-      "silhouette": 8,
-      "form_detail": 8,
-      "material": 8,
+      "silhouette": 9,
+      "form_detail": 9,
+      "material": 9,
       "scale": 9,
       "style": 9,
-      "defects": 8
+      "defects": 9
     },
-    "notes": "R9.8 weeping willow silhouette and 14-ribbon crown dome hold cleanly across all 8 angles with zero black alpha-bounce rectangles, anchored outer-left curtain, bright clay tile, organic pointed leaf tips (no horizontal card cuts), smooth per-component foliage normals, blunted/draped forks (only minor interior blunt branch tips visible in tight closeup), oak-matched matte bark (#41321D), olive foliage (#696F44), clean root grounding, and plausible 8.86x8.22x8.68 m scale beside 1.8 m figure.",
-    "round": 8,
-    "source_sha256": "33564b9e1b9e5df80fe86bb8e2c9d69926e5b649f1c034ba458007d93bd43687",
-    "sheet_sha256": "d59ada130978e5fc90eecb23f83b347ea6d0983afae9f4254961dc0545bdaed2"
+    "notes": "R8 Meshy willow: natural downward cascading weeping curtains with visible trunk/arches, fixed canopy height mask (zero brown blocks in LOD1-3) and lod_planes=2 vertical curtain LOD0-3 continuity.",
+    "round": 2,
+    "source_sha256": "8203f48d2e332800fccb2dc327e7819da39a8d81d455c9421448f1e52cee3872",
+    "sheet_sha256": "28702b22ad0eecb9410b897cfb1f3cd01baba98db545be3fcd1bb2007ddc01b8"
   },
-  "review_rounds": 8,
+  "review_rounds": 2,
   "size_m": [
-    8.861,
-    8.221,
-    8.677
+    9.879,
+    9.426,
+    7.841
   ],
   "export": {
     "file": "export/tree_willow_a.glb",
-    "bytes": 9864204,
-    "sha256": "98a9720f0f601c2763133a4fa065a78a5ff256140b588e6d857dc382226c08fe",
-    "source_sha256": "33564b9e1b9e5df80fe86bb8e2c9d69926e5b649f1c034ba458007d93bd43687",
-    "sheet_sha256": "d59ada130978e5fc90eecb23f83b347ea6d0983afae9f4254961dc0545bdaed2",
+    "bytes": 21312948,
+    "sha256": "20218d7393c988988584d124d8639711d5a6996ff2f6b2ef30e1efd3b8ecaf3a",
+    "source_sha256": "8203f48d2e332800fccb2dc327e7819da39a8d81d455c9421448f1e52cee3872",
+    "sheet_sha256": "28702b22ad0eecb9410b897cfb1f3cd01baba98db545be3fcd1bb2007ddc01b8",
     "lod_triangles": [
-      2596,
-      1000,
-      380,
+      10000,
+      3500,
+      900,
       140
     ],
     "texture_size": 2048

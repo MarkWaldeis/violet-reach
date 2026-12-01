@@ -1,0 +1,63 @@
+{
+  "asset": "tree_willow_a",
+  "class": "B",
+  "image": {
+    "task_id": null,
+    "resource": "grok-image",
+    "ai_model": "grok image_gen",
+    "file": "tree_willow_a/image/r11_willow_v08.png",
+    "sha256": "19ef9fb65b826c3706874cfb62bfc546537c7dc7b9b76ec36657584df04396a9"
+  },
+  "model": {
+    "task_id": "01a22de2-dd73-751e-bc8f-aa731a6f2704",
+    "resource": "image-to-3d",
+    "model_type": "standard",
+    "ai_model": "meshy-7.1",
+    "texture_model": "meshy-7",
+    "enable_pbr": true,
+    "texture_resolution": "4k",
+    "texture_prompt": "photorealistic tree bark and foliage, even neutral lighting, no baked shadows",
+    "credits": 30,
+    "file": "tree_willow_a/model/R11-p1/model.glb",
+    "sha256": "33c74373bed1ccd16cd7eeac339af0dbe771d28f2e4505b55b3340d29165243e",
+    "remove_lighting": true
+  },
+  "leaf_sprites": [
+    {
+      "file": "tree_willow_a/image/leaf_v01.png",
+      "sha256": "c545ac5ac69ca247468e8aa923693bfc1148e7aaaf8264849af08bf89dc85602",
+      "source": "trees_r11/willow/willow_leaf2_v04.png",
+      "resource": "grok-image",
+      "ai_model": "grok image_gen"
+    },
+    {
+      "file": "tree_willow_a/image/leaf_v02.png",
+      "sha256": "115f1586a80c67df718e2b265ebb0950252b576a8fdfc5a35ec605cce60c449e",
+      "source": "trees_r11/willow/willow_leaf2_v03.png",
+      "resource": "grok-image",
+      "ai_model": "grok image_gen"
+    },
+    {
+      "file": "tree_willow_a/image/leaf_v03.png",
+      "sha256": "f15e66f90550d70811e33fd5409e6b62d3ae1f42c7aea6eec42c87287b09c027",
+      "source": "trees_r11/willow/willow_leaf2_v07.png",
+      "resource": "grok-image",
+      "ai_model": "grok image_gen"
+    },
+    {
+      "file": "tree_willow_a/image/leaf_v04.png",
+      "sha256": "328b95004ae0a7cde4af5757269189a7f51b68998bb25240dd75bf3e73e6091f",
+      "source": "trees_r11/willow/willow_leaf2_v01.png",
+      "resource": "grok-image",
+      "ai_model": "grok image_gen"
+    }
+  ],
+  "export": {
+    "lod_colour_shade": [
+      1.04,
+      1.04,
+      1.02
+    ],
+    "lod_planes": 2
+  }
+}

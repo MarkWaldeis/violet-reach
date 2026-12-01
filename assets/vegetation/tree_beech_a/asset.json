@@ -2,16 +2,16 @@
   "id": "tree_beech_a",
   "category": "vegetation",
   "title": "Wiesen-Buche A",
-  "description": "Schlanker, hochgewölbter Laubbaum auf der verifizierten Tripo-Bachenvorlage. Revision 2: Laubkarten sind gewölbt, verdreht und anti-regalartig verkippt, behalten aber etwas mehr Fläche für eine dichtere Krone; Größenjitter lockert die früheren getrennten Laubscheiben auf. Rindennormalen sind geglättet, kleine Sprossenden verjüngt, dunkle Laubtexel angehoben und eine sehr schwache exportierbare Transluzenz-/Schattenbasis verhindert strukturlose Schwarzflächen. Palette, Alpha-Test, UVs, Dreieckzahl und Eingrabe-Sockel bleiben erhalten.",
+  "description": "Meshy-R11-Rekonstruktion (beech): reale Meshy-Geometrie, positionsverschweiÃŸte und mit 2048-px-PBR-Bakes versehene Rinde sowie eine Krone aus etwa 3000 alpha-getesteten Blatt-Twig-Sprite-Karten mit Tonstaffelung und volumenorientierten Normalen.",
   "target_size_m": [
     11.0,
     12.0,
     11.0
   ],
   "lod_triangles": [
-    2700,
-    1100,
-    420,
+    12000,
+    3500,
+    900,
     140
   ],
   "texture_size": 2048,
@@ -19,38 +19,38 @@
   "material_class": "foliage",
   "texture_format": "ktx2",
   "status": "exported",
-  "builder": "devin-builder-trees",
+  "builder": "devin-builder-trees-r11",
   "review": {
-    "reviewer": "agy-gate-rev-beech-r96",
+    "reviewer": "trees-lead-r8-review",
     "scores": {
-      "silhouette": 8,
-      "form_detail": 8,
-      "material": 9,
+      "silhouette": 9,
+      "form_detail": 9,
+      "material": 8,
       "scale": 9,
       "style": 9,
-      "defects": 8
+      "defects": 9
     },
-    "notes": "R9.6 pass: oak-matched warm bark (#41321D) with closed root flare, U-collar removed, central trunk apex blunted and veiled by arching olive (#696F44) beech sprays, atlas stem needles/halos trimmed, clean bright clay tile, plausible 10.84 x 11.33 x 11.35 m scale beside 1.8 m figure. Minor closeup note: an interior lower-right branch tip in closeup_upper remains uncapped near the right foliage gap and tiny residual dark specks appear at 2-3 card bases (within tree_oak_a parity).",
-    "round": 8,
-    "source_sha256": "8b3445a4facbeccf71c5858ec85eee534c18d00791149b87d1562517155903b0",
-    "sheet_sha256": "d518eb84b58f84b6d3bed2346915ebe24a2fa2a5638fe3104b4534ea14b335ac"
+    "notes": "R8 Meshy beech: recovered full silver-grey branch scaffold via low-sat wood segmentation, natural bark shading (lower translucency, full normal strength, stray lower fin removed), dense layered foliage, clean LOD0-3.",
+    "round": 2,
+    "source_sha256": "cfe50ed9285685f5888d3cd97dd1bd7991e3334a8f8cc23449b0e126988716b8",
+    "sheet_sha256": "97cdeafedc66e9bc9b9fab8ef193a4d5aa8f0ce8bfe1bfc82bc43e420ff9879c"
   },
-  "review_rounds": 8,
+  "review_rounds": 2,
   "size_m": [
-    10.843,
-    11.326,
-    11.349
+    10.263,
+    9.856,
+    11.042
   ],
   "export": {
     "file": "export/tree_beech_a.glb",
-    "bytes": 8949324,
-    "sha256": "a9e503d03d383b89a358efb82f2645384390ffef3df1e2bc1b6c1b5bd066dd1c",
-    "source_sha256": "8b3445a4facbeccf71c5858ec85eee534c18d00791149b87d1562517155903b0",
-    "sheet_sha256": "d518eb84b58f84b6d3bed2346915ebe24a2fa2a5638fe3104b4534ea14b335ac",
+    "bytes": 20611660,
+    "sha256": "3af76128f170672eb2cdccd3e80e93e25784b691b5beaa1151fddc64a57fdc75",
+    "source_sha256": "cfe50ed9285685f5888d3cd97dd1bd7991e3334a8f8cc23449b0e126988716b8",
+    "sheet_sha256": "97cdeafedc66e9bc9b9fab8ef193a4d5aa8f0ce8bfe1bfc82bc43e420ff9879c",
     "lod_triangles": [
-      2700,
-      1100,
-      420,
+      12000,
+      3500,
+      900,
       140
     ],
     "texture_size": 2048

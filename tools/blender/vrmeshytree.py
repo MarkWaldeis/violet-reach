@@ -1,0 +1,1618 @@
+"""Meshy image-to-3D tree reduction: segmented bark bake plus alpha leaf-cluster cards.
+
+Requires the ``fast_simplification`` Python package inside Blender's Python
+(currently installed in Blender's user addon modules).  The build intentionally
+fails loudly when it is unavailable because Blender's collapse fallback creates
+broken bark geometry on these non-manifold Meshy wood meshes.
+"""
+import hashlib
+import json
+import math
+import os
+import struct
+import sys
+import time
+
+import bmesh
+import bpy
+import numpy as np
+from mathutils import Vector
+from mathutils.bvhtree import BVHTree
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import vrlib
+import vrmeshy
+
+
+def _log(stage, started, **values):
+    payload = {"stage": stage, "seconds": round(time.time() - started, 2)}
+    payload.update(values)
+    print("VR_MESHY_TREE " + json.dumps(payload, sort_keys=True), flush=True)
+
+
+def _read_glb(path):
+    blob = open(path, "rb").read()
+    if blob[:4] != b"glTF":
+        raise SystemExit(f"{path}: not a GLB")
+    jlen = struct.unpack("<I", blob[12:16])[0]
+    doc = json.loads(blob[20:20 + jlen])
+    bin_start = 20 + jlen + 8
+
+    def accessor(index, dtype):
+        acc = doc["accessors"][index]
+        view = doc["bufferViews"][acc["bufferView"]]
+        offset = bin_start + view.get("byteOffset", 0) + acc.get("byteOffset", 0)
+        count = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}[acc["type"]] * acc["count"]
+        shape = (acc["count"], -1) if acc["type"] != "SCALAR" else (acc["count"],)
+        return np.frombuffer(blob, dtype=dtype, count=count, offset=offset).reshape(shape)
+
+    primitive = doc["meshes"][0]["primitives"][0]
+    pos = accessor(primitive["attributes"]["POSITION"], np.float32).astype(np.float32)
+    uv = accessor(primitive["attributes"]["TEXCOORD_0"], np.float32).astype(np.float32)
+    tri = accessor(primitive["indices"], np.uint32).reshape(-1, 3)
+    images = []
+    for image in doc.get("images", []):
+        view = doc["bufferViews"][image["bufferView"]]
+        offset = bin_start + view.get("byteOffset", 0)
+        ext = ".jpg" if image.get("mimeType") == "image/jpeg" else ".png"
+        images.append((ext, blob[offset:offset + view["byteLength"]]))
+    return doc, pos, uv, tri, images
+
+
+def _model_path(asset_dir):
+    with open(os.path.join(asset_dir, "meshy.json"), encoding="utf-8") as f:
+        meta = json.load(f)
+    model = meta["model"]
+    path = os.path.join(vrmeshy.meshy_dir(), model["file"].replace("/", os.sep))
+    if not os.path.isfile(path):
+        raise SystemExit(f"Meshy raw model missing: {path}")
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            digest.update(chunk)
+    if digest.hexdigest() != model["sha256"]:
+        raise SystemExit(f"{path}: sha256 mismatch with meshy.json")
+    return path, meta
+
+
+def _sync_leaf_sprites(asset_dir, cfg):
+    """Copy the configured Grok leaf sprites into the Meshy asset library and pin their hashes.
+
+    ``leaf_sprite_sources`` are paths relative to ``trees_r11`` in the Meshy library.  The
+    build always uses the copied ``<asset>/image/leaf_vNN.png`` files recorded in meshy.json,
+    so swapping to a new sprite generation is only a config change.
+    """
+    sources = cfg.get("leaf_sprite_sources")
+    if not sources:
+        return
+    if len(sources) != 4:
+        raise SystemExit("leaf_sprite_sources must name exactly four source sprites")
+    root = vrmeshy.meshy_dir()
+    meta_path = os.path.join(asset_dir, "meshy.json")
+    with open(meta_path, encoding="utf-8") as f:
+        meta = json.load(f)
+    entries = []
+    changed = False
+    asset_image_dir = os.path.join(root, cfg["asset_id"], "image")
+    os.makedirs(asset_image_dir, exist_ok=True)
+    for index, source in enumerate(sources, start=1):
+        src = os.path.join(root, "trees_r11", source.replace("/", os.sep))
+        if not os.path.isfile(src):
+            raise SystemExit(f"leaf sprite source missing: {src}")
+        payload = open(src, "rb").read()
+        digest = hashlib.sha256(payload).hexdigest()
+        name = f"leaf_v{index:02d}.png"
+        rel = f'{cfg["asset_id"]}/image/{name}'
+        dst = os.path.join(asset_image_dir, name)
+        if not os.path.isfile(dst) or hashlib.sha256(open(dst, "rb").read()).hexdigest() != digest:
+            with open(dst, "wb") as f:
+                f.write(payload)
+        old = (meta.get("leaf_sprites") or [{}] * 4)[index - 1] if len(meta.get("leaf_sprites") or []) >= index else {}
+        entry = dict(old)
+        entry.update({"file": rel, "sha256": digest, "source": "trees_r11/" + source.replace(os.sep, "/"),
+                      "resource": "grok-image", "ai_model": "grok image_gen"})
+        if entry != old:
+            changed = True
+        entries.append(entry)
+    if changed or meta.get("leaf_sprites") != entries:
+        meta["leaf_sprites"] = entries
+        with open(meta_path, "w", encoding="utf-8", newline="\n") as f:
+            json.dump(meta, f, indent=2)
+            f.write("\n")
+
+
+def _void_rows(array):
+    return np.ascontiguousarray(array).view(np.dtype((np.void, array.dtype.itemsize * array.shape[1]))).ravel()
+
+
+def _exact_weld(pos, return_positions=False):
+    _, unique_rows, inverse = np.unique(_void_rows(pos), return_index=True, return_inverse=True)
+    inverse = inverse.astype(np.uint32)
+    if return_positions:
+        return pos[unique_rows].astype(np.float32), inverse
+    return inverse
+
+
+def _class_components(class_mask, wtri, nv):
+    parent = list(range(nv))
+    size = [1] * nv
+    ids = np.flatnonzero(class_mask)
+    for fi in ids:
+        v0, v1, v2 = (int(v) for v in wtri[fi])
+        for a, b in ((v0, v1), (v1, v2), (v2, v0)):
+            while parent[a] != a:
+                parent[a] = parent[parent[a]]
+                a = parent[a]
+            while parent[b] != b:
+                parent[b] = parent[parent[b]]
+                b = parent[b]
+            if a != b:
+                if size[a] < size[b]:
+                    a, b = b, a
+                parent[b] = a
+                size[a] += size[b]
+    roots = []
+    for fi in ids:
+        x = int(wtri[fi, 0])
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        roots.append(x)
+    if not roots:
+        return np.full(len(class_mask), -1, dtype=np.int32), np.zeros(0, dtype=np.uint32)
+    _, inverse, counts = np.unique(np.array(roots, dtype=np.uint32), return_inverse=True, return_counts=True)
+    out = np.full(len(class_mask), -1, dtype=np.int32)
+    out[ids] = inverse.astype(np.int32)
+    return out, counts.astype(np.uint32)
+
+
+def _sample_hue(uv, tri, image_path):
+    img = bpy.data.images.load(image_path, check_existing=True)
+    small = img.copy()
+    small.name = img.name + "_analysis1024"
+    small.scale(1024, 1024)
+    px = np.empty(len(small.pixels), dtype=np.float32)
+    small.pixels.foreach_get(px)
+    tex = px.reshape(1024, 1024, 4)[..., :3]
+    bpy.data.images.remove(small)
+    if img.users == 0:
+        bpy.data.images.remove(img)
+    cuv = uv[tri].mean(axis=1)
+    # glTF v=1 is the image bottom; Blender pixel rows are bottom-up, so direct v indexing matches.
+    x = np.clip((cuv[:, 0] * 1023).astype(np.int32), 0, 1023)
+    y = np.clip(((1.0 - cuv[:, 1]) * 1023).astype(np.int32), 0, 1023)
+    rgb = tex[y, x]
+    r, g, b = rgb.T
+    mx = rgb.max(axis=1)
+    mn = rgb.min(axis=1)
+    delta = mx - mn
+    safe = np.maximum(delta, 1e-6)
+    hue = np.where(mx == r, ((g - b) / safe) % 6,
+                   np.where(mx == g, (b - r) / safe + 2, (r - g) / safe + 4)) / 6
+    sat = delta / np.maximum(mx, 1e-6)
+    return hue.astype(np.float32), sat.astype(np.float32), rgb.astype(np.float32)
+
+
+def _compact_mesh(pos, uv, tri, face_mask):
+    faces = tri[face_mask]
+    used, inverse = np.unique(faces.reshape(-1), return_inverse=True)
+    return (pos[used].astype(np.float32), uv[used].astype(np.float32),
+            inverse.reshape(-1, 3).astype(np.uint32))
+
+
+def _cluster_mesh(pos, uv, tri, cell_size):
+    keys = np.floor(pos / max(float(cell_size), 1e-8)).astype(np.int32)
+    _, remap = np.unique(_void_rows(keys), return_inverse=True)
+    remap = remap.astype(np.uint32)
+    count = int(remap.max()) + 1
+    sums = np.zeros((count, 3), dtype=np.float64)
+    uvs = np.zeros((count, 2), dtype=np.float64)
+    nums = np.zeros(count, dtype=np.float64)
+    np.add.at(sums, remap, pos)
+    np.add.at(uvs, remap, uv)
+    np.add.at(nums, remap, 1)
+    out_pos = (sums / nums[:, None]).astype(np.float32)
+    out_uv = (uvs / nums[:, None]).astype(np.float32)
+    rt = remap[tri]
+    valid = (rt[:, 0] != rt[:, 1]) & (rt[:, 1] != rt[:, 2]) & (rt[:, 2] != rt[:, 0])
+    rt = rt[valid]
+    if not len(rt):
+        return out_pos, out_uv, rt
+    ordered = np.sort(rt, axis=1)
+    keys64 = ((ordered[:, 0].astype(np.uint64) << 42)
+              | (ordered[:, 1].astype(np.uint64) << 21) | ordered[:, 2].astype(np.uint64))
+    _, first = np.unique(keys64, return_index=True)
+    return out_pos, out_uv, rt[np.sort(first)].astype(np.uint32)
+
+
+def _pack_cells(centroids, size):
+    q = np.floor(centroids / float(size)).astype(np.int32)
+    q -= q.min(axis=0)
+    return ((q[:, 0].astype(np.uint64) << 40) | (q[:, 1].astype(np.uint64) << 20)
+            | q[:, 2].astype(np.uint64))
+
+
+def _orthonormal(u, normal):
+    u = np.asarray(u, dtype=np.float64)
+    u -= normal * np.dot(u, normal)
+    lu = np.linalg.norm(u)
+    if lu < 1e-8:
+        seed = np.array([1.0, 0.0, 0.0]) if abs(normal[0]) < .8 else np.array([0.0, 1.0, 0.0])
+        u = seed - normal * np.dot(seed, normal)
+        lu = np.linalg.norm(u)
+    u /= lu
+    v = np.cross(normal, u)
+    v /= np.linalg.norm(v)
+    return u, v
+
+
+def _prepare(asset_dir, cfg, started):
+    path, lineage = _model_path(asset_dir)
+    model_hash = lineage["model"]["sha256"]
+    cache_dir = os.path.join(os.path.dirname(path), "cache", "vrmeshytree_" + model_hash[:16])
+    os.makedirs(cache_dir, exist_ok=True)
+    prep_path = os.path.join(cache_dir, "prep.npz")
+    meta_path = os.path.join(cache_dir, "prep.json")
+    cache_key = {
+        "model": model_hash,
+        "height": float(cfg["target_size_m"][2]),
+        "zmin": float(cfg.get("expected_z_min", -.65)),
+        "leaf_cell": float(cfg.get("leaf_bake_cell_m", .045)),
+        "cards": int(int(cfg.get("card_triangles", 6400)) / (2.8 if cfg.get("orientation", "outward") != "cascade" else 2.0)),
+        "orientation": cfg.get("orientation", "outward"),
+        "card_version": 9 if cfg.get("orientation") == "cascade" else 7,
+        "seed": int(cfg.get("seed", 9101)),
+        "version": 13,
+        "wood_low_sat_max": float(cfg.get("wood_low_sat_max", .08)),
+        "prune_below_z": cfg.get("wood_prune_below_z"),
+        "prune_radius": cfg.get("wood_prune_radius"),
+        "crown_xy_scale": float(cfg.get("crown_xy_scale", 1.0)),
+        "horizontal_scale_xy": [float(x) for x in cfg.get("horizontal_scale_xy", (1.0, 1.0))],
+    }
+    if abs(float(cfg.get("wood_low_sat_max", .08)) - .08) < 1e-9:
+        cache_key.pop("wood_low_sat_max", None)
+    if float(cfg.get("crown_xy_scale", 1.0)) == 1.0:
+        cache_key.pop("crown_xy_scale", None)
+    if list(cfg.get("horizontal_scale_xy", (1.0, 1.0))) == [1.0, 1.0]:
+        cache_key.pop("horizontal_scale_xy", None)
+    if os.path.isfile(prep_path) and os.path.isfile(meta_path):
+        with open(meta_path, encoding="utf-8") as f:
+            old = json.load(f)
+        if old.get("cache_key") == cache_key:
+            return np.load(prep_path), old, cache_dir
+    doc, pos0, uv0, tri0, images = _read_glb(path)
+    texture_dir = os.path.join(cache_dir, "textures")
+    os.makedirs(texture_dir, exist_ok=True)
+    texture_paths = []
+    for i, (ext, payload) in enumerate(images):
+        texture_path = os.path.join(texture_dir, f"texture_{i}{ext}")
+        if not os.path.isfile(texture_path) or os.path.getsize(texture_path) != len(payload):
+            with open(texture_path, "wb") as f:
+                f.write(payload)
+        texture_paths.append(texture_path)
+    hue, sat, face_rgb = _sample_hue(uv0, tri0, texture_paths[0])
+    low_sat_max = float(cfg.get("wood_low_sat_max", .08))
+    wood = ((sat > .10) & ((hue < .17) | (hue > .92))) | (sat < low_sat_max)
+    weld = _exact_weld(pos0)
+    wtri = weld[tri0]
+    nv = int(weld.max()) + 1
+    wood_comp, wood_counts = _class_components(wood, wtri, nv)
+    keep_mask = np.zeros(len(wood_counts), dtype=bool)
+    if len(wood_counts):
+        keep_mask[np.argmax(wood_counts)] = True
+        keep_mask |= wood_counts >= int(cfg.get("wood_component_min_tris", 500))
+    wood_final = wood & (wood_comp >= 0) & keep_mask[np.maximum(wood_comp, 0)]
+    wood_tiny = wood & (wood_comp >= 0) & (wood_counts[np.maximum(wood_comp, 0)] < 100)
+    leaf = ~(wood_final | wood_tiny)
+    leaf_comp, leaf_counts = _class_components(leaf, wtri, nv)
+
+    blender_pos = np.empty_like(pos0)
+    blender_pos[:, 0] = pos0[:, 0]
+    blender_pos[:, 1] = -pos0[:, 2]
+    blender_pos[:, 2] = pos0[:, 1]
+    zspan = float(blender_pos[:, 2].max() - blender_pos[:, 2].min())
+    scale = float(cfg["target_size_m"][2]) / max(zspan, 1e-9)
+    blender_pos *= scale
+    wood_vertices = np.unique(tri0[wood_final].reshape(-1)) if wood_final.any() else np.array([], dtype=np.uint32)
+    if len(wood_vertices):
+        wz = blender_pos[wood_vertices, 2]
+        low_cut = np.quantile(wz, .12)
+        base_vertices = wood_vertices[wz <= low_cut]
+        centre_xy = np.median(blender_pos[base_vertices, :2], axis=0)
+    else:
+        centre_xy = np.median(blender_pos[:, :2], axis=0)
+    blender_pos[:, :2] -= centre_xy
+    blender_pos[:, 2] += float(cfg.get("expected_z_min", -.65)) - float(blender_pos[:, 2].min())
+
+    # Meshy's proportions do not always match the authored footprint.  Apply the
+    # per-tree horizontal correction before either wood extraction or card generation;
+    # height is already fixed by the uniform scale above and is intentionally preserved.
+    horizontal_scale = [float(x) for x in cfg.get("horizontal_scale_xy", (1.0, 1.0))]
+    if len(horizontal_scale) != 2 or min(horizontal_scale) <= 0 or max(horizontal_scale) > 1.3:
+        raise SystemExit("horizontal_scale_xy must be two positive scales capped at 1.3")
+    blender_pos[:, 0] *= horizontal_scale[0]
+    blender_pos[:, 1] *= horizontal_scale[1]
+
+    if cfg.get("wood_prune_below_z") is not None and cfg.get("wood_prune_radius") is not None and wood_final.any():
+        centres = blender_pos[tri0].mean(axis=1)
+        radial = np.linalg.norm(centres[:, :2], axis=1)
+        prune = (centres[:, 2] < float(cfg["wood_prune_below_z"])) & (radial > float(cfg["wood_prune_radius"]))
+        pruned_wood_count = int((wood_final & prune).sum())
+        wood_final &= ~prune
+    else:
+        prune = np.zeros(len(tri0), dtype=bool)
+        pruned_wood_count = 0
+
+    wood_pos, wood_uv, wood_faces = _compact_mesh(blender_pos, uv0, tri0, wood_final)
+    wood_weld_pos, wood_weld = _exact_weld(wood_pos, return_positions=True)
+    wood_weld_faces = wood_weld[wood_faces].astype(np.uint32)
+
+    canopy_min_z = cfg.get("canopy_min_z")
+    if canopy_min_z is not None and leaf.any():
+        leaf_centre_z = blender_pos[tri0].mean(axis=1)[:, 2]
+        leaf &= leaf_centre_z >= float(canopy_min_z)
+
+    leaf_faces0 = tri0[leaf]
+    crown_pos = blender_pos
+    crown_xy_scale = float(cfg.get("crown_xy_scale", 1.0))
+    if crown_xy_scale != 1.0:
+        crown_pos = blender_pos.copy()
+        crown_pos[:, :2] *= crown_xy_scale
+    leaf_pos, leaf_uv, leaf_faces = _cluster_mesh(crown_pos, uv0, leaf_faces0,
+                                                  float(cfg.get("leaf_bake_cell_m", .045)))
+    target_cards = int(int(cfg.get("card_triangles", 6400)) / (2.8 if cfg.get("orientation", "outward") != "cascade" else 2.0))
+    cards, leaf_face_cluster, card_stats = _make_cards(
+        leaf_pos, leaf_faces, leaf_uv, texture_paths[0], target_cards, int(cfg.get("seed", 9101)),
+        cfg.get("orientation", "outward"), float(cfg.get("expected_z_min", -.65)))
+    card_centre = np.array([c["centre"] for c in cards], dtype=np.float32)
+    card_u = np.array([c["u"] for c in cards], dtype=np.float32)
+    card_v = np.array([c["v"] for c in cards], dtype=np.float32)
+    card_normal = np.array([c["normal"] for c in cards], dtype=np.float32)
+    card_half = np.array([c["half"] for c in cards], dtype=np.float32)
+    card_cluster = np.array([c["cluster"] for c in cards], dtype=np.int32)
+
+    raw_dims = blender_pos.max(axis=0) - blender_pos.min(axis=0)
+    stats = {
+        "cache_key": cache_key,
+        "raw_triangles": int(len(tri0)), "raw_vertices": int(len(pos0)), "welded_vertices": nv,
+        "wood_faces": int(wood_final.sum()), "leaf_faces": int(leaf.sum()), "dropped_tiny_wood_faces": int(wood_tiny.sum()),
+        "wood_components": int(len(wood_counts)), "wood_largest": [int(x) for x in np.sort(wood_counts)[-12:][::-1]],
+        "leaf_components": int(len(leaf_counts)), "leaf_largest": [int(x) for x in np.sort(leaf_counts)[-12:][::-1]],
+        "component_rule": "exact-position welded connectivity; wood hue/saturation rule then keep largest and >=500-triangle wood components, wood components <100 triangles dropped as junk, other small brown fragments returned to foliage",
+        "hue_rule": "wood iff saturation>.10 and hue<.17 or hue>.92, or saturation<.08; hue sampled at face-centroid UVs in Meshy base colour",
+        "scale": scale, "size_m": [float(x) for x in raw_dims], "min_z": float(blender_pos[:, 2].min()),
+        "wood_compact_triangles": int(len(wood_faces)), "pruned_wood_faces": pruned_wood_count, "leaf_bake_triangles": int(len(leaf_faces)),
+        "card_stats": card_stats, "textures": texture_paths,
+        "leaf_albedo_mean": [float(x) for x in face_rgb[leaf].mean(axis=0)] if leaf.any() else [.2, .4, .1],
+        "wood_albedo_mean": [float(x) for x in face_rgb[wood_final].mean(axis=0)] if wood_final.any() else [.12, .09, .06],
+    }
+    np.savez_compressed(
+        prep_path,
+        wood_pos=wood_pos.astype(np.float32), wood_uv=wood_uv.astype(np.float32), wood_faces=wood_faces.astype(np.uint32),
+        wood_weld_pos=wood_weld_pos.astype(np.float32), wood_weld_faces=wood_weld_faces.astype(np.uint32),
+        leaf_pos=leaf_pos.astype(np.float32), leaf_uv=leaf_uv.astype(np.float32), leaf_faces=leaf_faces.astype(np.uint32),
+        leaf_face_cluster=leaf_face_cluster.astype(np.int32),
+        card_centre=card_centre, card_u=card_u, card_v=card_v, card_normal=card_normal,
+        card_half=card_half, card_cluster=card_cluster,
+        card_crop=np.array([c.get("crop", (0.0, 1.0, 0.0, 1.0)) for c in cards], dtype=np.float32),
+        card_sprite=np.array([c["sprite"] for c in cards], dtype=np.int32),
+        card_tone=np.array([c["tone"] for c in cards], dtype=np.int32),
+    )
+    with open(meta_path, "w", encoding="utf-8", newline="\n") as f:
+        json.dump(stats, f, indent=2)
+        f.write("\n")
+    _log("prepare", started, raw_triangles=stats["raw_triangles"], wood_faces=stats["wood_faces"],
+         leaf_faces=stats["leaf_faces"], leaf_bake_triangles=stats["leaf_bake_triangles"])
+    return np.load(prep_path), stats, cache_dir
+
+
+def _mesh_object(name, pos, faces, uv=None):
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata([tuple(map(float, p)) for p in pos], [], [tuple(map(int, f)) for f in faces])
+    mesh.update()
+    if uv is not None:
+        layer = mesh.uv_layers.new(name="UVMap")
+        for poly in mesh.polygons:
+            for loop in poly.loop_indices:
+                raw_uv = uv[mesh.loops[loop].vertex_index]
+                layer.data[loop].uv = (float(raw_uv[0]), float(1.0 - raw_uv[1]))
+    obj = bpy.data.objects.new(name, mesh)
+    bpy.context.scene.collection.objects.link(obj)
+    return obj
+
+
+def _select(objs, active):
+    bpy.ops.object.select_all(action="DESELECT")
+    for obj in objs:
+        obj.select_set(True)
+    bpy.context.view_layer.objects.active = active
+
+
+def _fast_simplify(obj, target):
+    try:
+        import fast_simplification
+    except ImportError as exc:
+        raise SystemExit(
+            "fast_simplification is required inside Blender's Python for Meshy tree wood reduction; "
+            "install it into Blender's user addon modules") from exc
+    mesh = obj.data
+    pos = np.empty(len(mesh.vertices) * 3, dtype=np.float32)
+    mesh.vertices.foreach_get("co", pos)
+    pos = pos.reshape(-1, 3).astype(np.float64)
+    faces = []
+    for poly in mesh.polygons:
+        vs = list(poly.vertices)
+        for i in range(1, len(vs) - 1):
+            faces.append((vs[0], vs[i], vs[i + 1]))
+    if not faces:
+        return False
+    work_pos = pos
+    work_faces = np.array(faces, dtype=np.int32)
+    out_pos = out_faces = None
+    for _ in range(4):
+        out_pos, out_faces = fast_simplification.simplify(
+            work_pos, work_faces, target_count=int(target), agg=7.0)
+        if len(out_faces) <= int(target) * 1.05:
+            break
+        work_pos = out_pos
+        work_faces = np.asarray(out_faces, dtype=np.int32)
+    result = bpy.data.meshes.new(mesh.name + "_qem")
+    result.from_pydata([tuple(map(float, p)) for p in out_pos], [], [tuple(map(int, f)) for f in out_faces])
+    result.update()
+    obj.data = result
+    if mesh.users == 0:
+        bpy.data.meshes.remove(mesh)
+    return True
+
+
+def _weld_mesh_tolerance(obj, distance):
+    if distance <= 0:
+        return 0
+    before = len(obj.data.vertices)
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=float(distance))
+    bm.to_mesh(obj.data)
+    bm.free()
+    obj.data.update()
+    return before - len(obj.data.vertices)
+
+
+def _keep_largest_mesh_component(obj):
+    """Delete disconnected loose wood islands after union/remeshing."""
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    bm.faces.ensure_lookup_table()
+    pending = set(bm.faces)
+    components = []
+    while pending:
+        todo = [pending.pop()]
+        component = []
+        while todo:
+            face = todo.pop()
+            component.append(face)
+            for edge in face.edges:
+                for other in edge.link_faces:
+                    if other in pending:
+                        pending.remove(other)
+                        todo.append(other)
+        components.append(component)
+    if len(components) > 1:
+        keep = max(components, key=lambda faces: sum(face.calc_area() for face in faces))
+        drop = [face for faces in components if faces is not keep for face in faces]
+        bmesh.ops.delete(bm, geom=drop, context="FACES")
+        bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
+    bm.to_mesh(obj.data)
+    bm.free()
+    obj.data.update()
+    return len(components)
+
+
+def _cleanup_low_wood(obj, hole_sides=12):
+    """Remove pathological QEM slivers/dangling flaps and cap small holes cleanly."""
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    bad = []
+    for face in bm.faces:
+        lengths = [edge.calc_length() for edge in face.edges]
+        area = max(float(face.calc_area()), 1e-12)
+        longest = max(lengths) if lengths else 0.0
+        shortest = min(lengths) if lengths else 0.0
+        aspect = longest * longest / (2.0 * area) if area else 999.0
+        boundary_edges = sum(1 for edge in face.edges if edge.is_boundary)
+        # Drop degenerate slivers and dangling single-edge boundary flaps/spikes
+        if (area < 1e-6 or aspect > 10.0
+                or (shortest > 0 and longest / shortest > 9.0 and area < .008)
+                or (boundary_edges >= 2 and area < .025)):
+            bad.append(face)
+    if bad:
+        bmesh.ops.delete(bm, geom=bad, context="FACES")
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
+    # Gently relax ragged open boundary vertices at branch/canopy cuts so they don't stick out as jagged spikes
+    bverts = [v for v in bm.verts if v.is_boundary]
+    if bverts:
+        bmesh.ops.smooth_vert(bm, verts=bverts, factor=0.45, use_axis_x=True, use_axis_y=True, use_axis_z=True)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
+    bm.to_mesh(obj.data)
+    bm.free()
+    obj.data.update()
+    _select([obj], obj)
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.mesh.fill_holes(sides=int(hole_sides))
+    bpy.ops.mesh.normals_make_consistent(inside=False)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    obj.data.update()
+    return len(bad)
+
+
+def _orient_wood_components_outward(obj):
+    """Flip disconnected wood components whose area-weighted normals point toward the trunk axis."""
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    bm.faces.ensure_lookup_table()
+    bm.edges.ensure_lookup_table()
+    adjacency = [set() for _ in bm.faces]
+    for edge in bm.edges:
+        linked = [face.index for face in edge.link_faces]
+        for a in linked:
+            for b in linked:
+                if a != b:
+                    adjacency[a].add(b)
+    unseen = {face.index for face in bm.faces}
+    flipped = 0
+    while unseen:
+        seed = unseen.pop()
+        component = [seed]
+        stack = [seed]
+        while stack:
+            face_index = stack.pop()
+            for other in adjacency[face_index]:
+                if other in unseen:
+                    unseen.remove(other)
+                    component.append(other)
+                    stack.append(other)
+        signed = 0.0
+        weight_total = 0.0
+        faces = []
+        for face_index in component:
+            face = bm.faces[face_index]
+            faces.append(face)
+            centre = face.calc_center_median()
+            radial = Vector((centre.x, centre.y, 0.0))
+            if radial.length < 1e-6:
+                continue
+            weight = max(face.calc_area(), 1e-9)
+            signed += face.normal.dot(radial.normalized()) * weight
+            weight_total += weight
+        if weight_total and signed / weight_total < 0.0:
+            bmesh.ops.reverse_faces(bm, faces=faces)
+            flipped += len(faces)
+    bm.to_mesh(obj.data)
+    bm.free()
+    obj.data.update()
+    return flipped
+
+
+def _voxel_remesh(obj, voxel_size):
+    _select([obj], obj)
+    obj.data.remesh_voxel_size = float(voxel_size)
+    bpy.ops.object.voxel_remesh()
+
+
+def _decimate_to(obj, target):
+    target = int(target)
+    current = vrlib.triangle_count([obj])
+    while current > target:
+        before = current
+        ratio = max(target / max(current, 1), .0005) * .70
+        mod = obj.modifiers.new("collapse", "DECIMATE")
+        mod.ratio = ratio
+        mod.use_collapse_triangulate = True
+        _select([obj], obj)
+        try:
+            bpy.ops.object.modifier_apply(modifier=mod.name)
+        except RuntimeError:
+            obj.modifiers.remove(mod)
+            break
+        current = vrlib.triangle_count([obj])
+        if current >= before or len(obj.modifiers) == 0 and current > target and ratio <= .001:
+            break
+        if len(obj.modifiers) == 0 and current > target and before == current:
+            break
+        if current > target and len(obj.modifiers) == 0 and before - current < 2:
+            break
+        if current > target and before == current:
+            break
+        if current <= target or len(obj.modifiers) > 8:
+            break
+    if vrlib.triangle_count([obj]) > target:
+        print("VR_MESHY_TREE wood decimate stopped at " + str(vrlib.triangle_count([obj])), flush=True)
+
+
+def _load_image(path, name, noncolor=False):
+    img = bpy.data.images.load(path, check_existing=True)
+    img.name = name
+    if noncolor:
+        img.colorspace_settings.name = "Non-Color"
+    return img
+
+
+def _meshy_material(name, textures):
+    mat = bpy.data.materials.new(name)
+    mat.use_nodes = True
+    mat.use_backface_culling = False
+    nt = mat.node_tree
+    bsdf = nt.nodes["Principled BSDF"]
+    base = _load_image(textures[0], name + "_meshy_basecolor")
+    node = nt.nodes.new("ShaderNodeTexImage")
+    node.image = base
+    nt.links.new(node.outputs["Color"], bsdf.inputs["Base Color"])
+    if len(textures) > 1:
+        orm = _load_image(textures[1], name + "_meshy_metrough", noncolor=True)
+        tex = nt.nodes.new("ShaderNodeTexImage")
+        tex.image = orm
+        sep = nt.nodes.new("ShaderNodeSeparateColor")
+        nt.links.new(tex.outputs["Color"], sep.inputs["Color"])
+        nt.links.new(sep.outputs["Green"], bsdf.inputs["Roughness"])
+    bsdf.inputs["Metallic"].default_value = 0.0
+    if len(textures) > 2:
+        normal_img = _load_image(textures[2], name + "_meshy_normal", noncolor=True)
+        tex = nt.nodes.new("ShaderNodeTexImage")
+        tex.image = normal_img
+        nmap = nt.nodes.new("ShaderNodeNormalMap")
+        nt.links.new(tex.outputs["Color"], nmap.inputs["Color"])
+        nt.links.new(nmap.outputs["Normal"], bsdf.inputs["Normal"])
+    return mat
+
+
+def _image_pixels(img):
+    px = np.empty(len(img.pixels), dtype=np.float32)
+    img.pixels.foreach_get(px)
+    return px.reshape(img.size[1], img.size[0], 4)
+
+
+def _set_image_pixels(img, px):
+    img.pixels.foreach_set(px.astype(np.float32).ravel())
+    img.pack()
+
+
+def _grade_pixels(img, target_hex, strength):
+    px = _image_pixels(img)
+    h = target_hex.lstrip("#")
+    srgb_target = np.array([int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)], dtype=np.float32)
+    target = np.where(srgb_target <= .04045, srgb_target / 12.92, ((srgb_target + .055) / 1.055) ** 2.4)
+    tgt = vrmeshy._rgb_to_hsv(target.reshape(1, 1, 3))[0, 0]
+    rgb = px[..., :3]
+    mask = px[..., 3] > .5
+    if not mask.any():
+        mask[...] = True
+    hsv = vrmeshy._rgb_to_hsv(rgb)
+    sample = hsv[mask]
+    mean_hue = math.atan2(np.sin(sample[:, 0] * 2 * math.pi).mean(),
+                          np.cos(sample[:, 0] * 2 * math.pi).mean()) / (2 * math.pi) % 1.0
+    med_s, med_v = np.median(sample[:, 1]), np.median(sample[:, 2])
+    dh = ((tgt[0] - mean_hue + .5) % 1.0) - .5
+    hsv[..., 0] = (hsv[..., 0] + dh * strength) % 1.0
+    hsv[..., 1] = np.clip(hsv[..., 1] + (tgt[1] - med_s) * strength, 0, 1)
+    hsv[..., 2] = np.clip(hsv[..., 2] + (tgt[2] - med_v) * strength, 0, 1)
+    px[..., :3] = vrmeshy._hsv_to_rgb(hsv)
+    _set_image_pixels(img, px)
+
+
+def _linear_rgb_to_hex(rgb):
+    rgb = np.clip(np.asarray(rgb, dtype=np.float32), 0.0, 1.0)
+    srgb = np.where(rgb <= .0031308, rgb * 12.92, 1.055 * np.power(rgb, 1 / 2.4) - .055)
+    return "#" + "".join(f"{int(round(c * 255)):02X}" for c in srgb[:3])
+
+
+def _occlusion_group():
+    group = bpy.data.node_groups.get("glTF Material Output")
+    if group is None:
+        group = bpy.data.node_groups.new("glTF Material Output", "ShaderNodeTree")
+    if not any(socket.name == "Occlusion" for socket in group.interface.items_tree):
+        group.interface.new_socket("Occlusion", in_out="INPUT", socket_type="NodeSocketFloat")
+    return group
+
+
+def _inpaint_image_rgb(rgb, valid, passes=24, fallback=None):
+    """Fill missed/black bake texels from valid local neighbors instead of flat mean patches."""
+    out = rgb.copy()
+    known = valid.copy()
+    if not known.any():
+        if fallback is not None:
+            out[...] = fallback
+        return out
+    for _ in range(passes):
+        if known.all():
+            break
+        acc = np.zeros_like(out)
+        cnt = np.zeros(known.shape, dtype=np.float32)
+        for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)):
+            sh_rgb = np.roll(np.roll(out, dy, 0), dx, 1)
+            sh_known = np.roll(np.roll(known, dy, 0), dx, 1)
+            acc += sh_rgb * sh_known[..., None]
+            cnt += sh_known
+        fill = (~known) & (cnt > 0)
+        if not fill.any():
+            break
+        out[fill] = acc[fill] / cnt[fill, None]
+        known |= fill
+    if not known.all():
+        fill_val = fallback if fallback is not None else out[known].mean(axis=0)
+        out[~known] = fill_val
+    return out
+
+
+def _bake_wood(asset_id, high, low, texture_size, bark_target, bark_strength, bark_translucency, fill_black=False, fill_threshold=.02, extrusion=.09):
+    scene = bpy.context.scene
+    scene.cycles.samples = 32
+    for poly in low.data.polygons:
+        poly.use_smooth = True
+    _select([low], low)
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.uv.smart_project(angle_limit=math.radians(66), island_margin=.003)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    images = {}
+    bake_mat = bpy.data.materials.new(asset_id + "_wood_bake")
+    bake_mat.use_nodes = True
+    low.data.materials.clear()
+    low.data.materials.append(bake_mat)
+    for poly in low.data.polygons:
+        poly.material_index = 0
+    extrusion = float(extrusion)
+    base_valid_mask = [None]
+
+    def bake(name, bake_type, colorspace, **kw):
+        img = bpy.data.images.new(f"{asset_id}_bark_{name}", texture_size, texture_size, alpha=False)
+        img.colorspace_settings.name = colorspace
+        node = bake_mat.node_tree.nodes.new("ShaderNodeTexImage")
+        node.image = img
+        bake_mat.node_tree.nodes.active = node
+        _select([high, low], low)
+        bpy.ops.object.bake(type=bake_type, use_selected_to_active=True, cage_extrusion=extrusion,
+                            max_ray_distance=extrusion * 3.2, margin=12, **kw)
+        bake_mat.node_tree.nodes.remove(node)
+        if name == "basecolor":
+            px = _image_pixels(img)
+            lum = px[..., :3].max(axis=-1)
+            valid = lum > float(fill_threshold if fill_black else .005)
+            base_valid_mask[0] = valid
+            if fill_black and valid.any() and not valid.all():
+                px[..., :3] = _inpaint_image_rgb(px[..., :3], valid, passes=28)
+                _set_image_pixels(img, px)
+            else:
+                img.pack()
+        elif name == "normal":
+            px = _image_pixels(img)
+            # Tangent-space normal misses/backface hits produce dark/inverted normals (z <= 0.52)
+            # that shade polygons pitch-black at forks. Inpaint them from valid local normals.
+            n_valid = (px[..., 2] > .55) & (np.abs(px[..., 0] - .5) + np.abs(px[..., 1] - .5) + np.abs(px[..., 2] - .5) > .02)
+            if base_valid_mask[0] is not None and fill_black:
+                n_valid &= base_valid_mask[0]
+            if n_valid.any() and not n_valid.all():
+                fixed = _inpaint_image_rgb(px[..., :3], n_valid, passes=20, fallback=np.array([.5, .5, 1.0], dtype=np.float32))
+                # Renormalize tangent normal vector
+                v = fixed * 2.0 - 1.0
+                v[..., 2] = np.maximum(v[..., 2], .15)
+                v /= np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-6)
+                px[..., :3] = v * .5 + .5
+                _set_image_pixels(img, px)
+            else:
+                img.pack()
+        elif name == "roughness":
+            px = _image_pixels(img)
+            if base_valid_mask[0] is not None and fill_black and base_valid_mask[0].any() and not base_valid_mask[0].all():
+                px[..., :3] = _inpaint_image_rgb(px[..., :3], base_valid_mask[0], passes=20, fallback=np.array([.85, .85, .85], dtype=np.float32))
+            px[..., :3] = np.maximum(px[..., :3], .72)
+            _set_image_pixels(img, px)
+        elif name == "occlusion":
+            px = _image_pixels(img)
+            if base_valid_mask[0] is not None and fill_black and base_valid_mask[0].any() and not base_valid_mask[0].all():
+                px[..., :3] = _inpaint_image_rgb(px[..., :3], base_valid_mask[0], passes=20, fallback=np.array([.85, .85, .85], dtype=np.float32))
+            # Deep-contact darkening is useful, but exported glTF multiplies it into an
+            # already dark bark albedo.  Keep occlusion moderate instead of blackening crevices.
+            px[..., :3] = .62 + px[..., :3] * .38
+            _set_image_pixels(img, px)
+        else:
+            img.pack()
+        images[name] = img
+
+    bake("basecolor", "DIFFUSE", "sRGB", pass_filter={"COLOR"})
+    bake("normal", "NORMAL", "Non-Color")
+    bake("roughness", "ROUGHNESS", "Non-Color")
+    scene.cycles.samples = 64
+    bake("occlusion", "AO", "Non-Color")
+    _grade_pixels(images["basecolor"], bark_target, bark_strength)
+
+    mat = bpy.data.materials.new(asset_id + "_bark")
+    mat.use_nodes = True
+    mat.use_backface_culling = False
+    nt = mat.node_tree
+    bsdf = nt.nodes["Principled BSDF"]
+    bsdf.inputs["Metallic"].default_value = 0.0
+
+    def tex(name):
+        node = nt.nodes.new("ShaderNodeTexImage")
+        node.image = images[name]
+        return node
+
+    base_node = tex("basecolor")
+    nt.links.new(base_node.outputs["Color"], bsdf.inputs["Base Color"])
+    nt.links.new(tex("roughness").outputs["Color"], bsdf.inputs["Roughness"])
+    nmap = nt.nodes.new("ShaderNodeNormalMap")
+    nt.links.new(tex("normal").outputs["Color"], nmap.inputs["Color"])
+    nt.links.new(nmap.outputs["Normal"], bsdf.inputs["Normal"])
+    nt.links.new(base_node.outputs["Color"], bsdf.inputs["Emission Color"])
+    bsdf.inputs["Emission Strength"].default_value = float(bark_translucency)
+    occ = nt.nodes.new("ShaderNodeGroup")
+    occ.node_tree = _occlusion_group()
+    nt.links.new(tex("occlusion").outputs["Color"], occ.inputs["Occlusion"])
+    low.data.materials.clear()
+    low.data.materials.append(mat)
+    return low, images
+
+
+def _apply_wood_finish_overrides(obj, cfg):
+    if bool(cfg.get("wood_radial_normals", False)):
+        mesh = obj.data
+        normals = []
+        for vertex in mesh.vertices:
+            radial = np.array([vertex.co.x, vertex.co.y, 0.0], dtype=np.float32)
+            length = float(np.linalg.norm(radial))
+            if length < 1e-6:
+                normal = np.array([0.0, 0.0, 1.0 if vertex.co.z >= 0 else -1.0], dtype=np.float32)
+            else:
+                normal = radial / length
+            normals.append(tuple(map(float, normal)))
+        mesh.normals_split_custom_set_from_vertices(normals)
+    strength = cfg.get("bark_normal_strength")
+    translucency = cfg.get("bark_translucency")
+    for material in obj.data.materials:
+        if not material or not material.node_tree:
+            continue
+        for node in material.node_tree.nodes:
+            if strength is not None and node.type == "NORMAL_MAP":
+                node.inputs["Strength"].default_value = float(strength)
+            if translucency is not None and node.type == "BSDF_PRINCIPLED":
+                node.inputs["Emission Strength"].default_value = float(translucency)
+
+
+def _card_corners(card):
+    c, u, v, half = card["centre"], card["u"], card["v"], card["half"]
+    return [c - u * half[0] - v * half[1], c + u * half[0] - v * half[1],
+            c + u * half[0] + v * half[1], c - u * half[0] + v * half[1]]
+
+
+def _foliage_material(asset_id, atlas, normal, alpha_cutoff, translucency):
+    mat = bpy.data.materials.new(asset_id + "_foliage")
+    mat.use_nodes = True
+    mat.use_backface_culling = False
+    if hasattr(mat, "blend_method"):
+        mat.blend_method = "HASHED"
+    if hasattr(mat, "alpha_threshold"):
+        mat.alpha_threshold = alpha_cutoff
+    nt = mat.node_tree
+    bsdf = nt.nodes["Principled BSDF"]
+    bsdf.inputs["Metallic"].default_value = 0.0
+    bsdf.inputs["Roughness"].default_value = .86
+    if "Specular IOR Level" in bsdf.inputs:
+        bsdf.inputs["Specular IOR Level"].default_value = .12
+    elif "Specular" in bsdf.inputs:
+        bsdf.inputs["Specular"].default_value = .12
+    tex = nt.nodes.new("ShaderNodeTexImage")
+    tex.image = atlas
+    nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+    nt.links.new(tex.outputs["Color"], bsdf.inputs["Emission Color"])
+    bsdf.inputs["Emission Strength"].default_value = float(translucency)
+    clip = nt.nodes.new("ShaderNodeMath")
+    clip.operation = "GREATER_THAN"
+    clip.inputs[1].default_value = float(alpha_cutoff)
+    nt.links.new(tex.outputs["Alpha"], clip.inputs[0])
+    nt.links.new(clip.outputs[0], bsdf.inputs["Alpha"])
+    ntex = nt.nodes.new("ShaderNodeTexImage")
+    ntex.image = normal
+    nmap = nt.nodes.new("ShaderNodeNormalMap")
+    nt.links.new(ntex.outputs["Color"], nmap.inputs["Color"])
+    nt.links.new(nmap.outputs["Normal"], bsdf.inputs["Normal"])
+    return mat
+
+
+def _append_cached_objects(path, names):
+    with bpy.data.libraries.load(path, link=False) as (data_from, data_to):
+        data_to.objects = [name for name in names if name in data_from.objects]
+    objs = []
+    for obj in data_to.objects:
+        if obj is not None:
+            bpy.context.scene.collection.objects.link(obj)
+            objs.append(obj)
+    return objs
+
+
+def build_tree(cfg):
+    started = time.time()
+    vrlib.use_cycles_cpu(bpy.context.scene, 24)
+    asset_dir = cfg.get("asset_dir") or os.path.dirname(os.path.abspath(__file__))
+    asset_id = cfg["asset_id"]
+    _sync_leaf_sprites(asset_dir, cfg)
+    data, stats, cache_dir = _prepare(asset_dir, cfg, started)
+    meshy_meta_path = os.path.join(asset_dir, "meshy.json")
+    with open(meshy_meta_path, encoding="utf-8") as f:
+        lineage = json.load(f)
+    export_meta = dict(lineage.get("export") or {})
+    if "lod_colour_shade" in cfg:
+        export_meta["lod_colour_shade"] = cfg.get("lod_colour_shade")
+    if "lod_planes" in cfg:
+        export_meta["lod_planes"] = int(cfg["lod_planes"])
+    if export_meta and lineage.get("export") != export_meta:
+        lineage["export"] = export_meta
+        with open(meshy_meta_path, "w", encoding="utf-8", newline="\n") as f:
+            json.dump(lineage, f, indent=2)
+            f.write("\n")
+    textures = stats["textures"]
+    atlas_size = int(cfg.get("atlas_size", 2048))
+    cache_blend = os.path.join(cache_dir, "wood_leaf_cache.blend")
+    cache_stamp = os.path.join(cache_dir, "wood_leaf_cache.json")
+    wood_target = int(cfg.get("wood_triangles", 3400))
+    bark_target = cfg.get("bark_target", "meshy")
+    if bark_target in (None, "", "meshy", "raw"):
+        bark_target = _linear_rgb_to_hex(stats.get("wood_albedo_mean", [.12, .09, .06]))
+    # Wood baking only depends on the wood-affecting prep fields, not leaf card layout.
+    wood_prep_key = {k: v for k, v in stats["cache_key"].items() if k not in ("cards", "card_version", "leaf_cell")}
+    cache_wanted = {"wood_target": wood_target, "texture_size": int(cfg.get("texture_size", 2048)),
+                    "bark_target": bark_target,
+                    "bark_strength": float(cfg.get("bark_strength", .18)),
+                    "fill_holes": bool(cfg.get("wood_fill_holes", True)),
+                    "fill_hole_sides": int(cfg.get("wood_fill_hole_max_sides", 12)),
+                    "voxel_m": float(cfg.get("wood_voxel_m", 0.0) or 0.0),
+                    "wood_cleanup_version": 7,
+                    "weld_tolerance": float(cfg.get("wood_weld_tolerance", .008) or 0.0),
+                    "fill_black": bool(cfg.get("bark_fill_black", False)),
+                    "fill_threshold": float(cfg.get("bark_fill_threshold", .02)),
+                    "bark_bake_extrusion": float(cfg.get("bark_bake_extrusion", .09)),
+                    "prep": wood_prep_key, "version": 12}
+
+    if not cache_wanted.get("fill_black"):
+        cache_wanted.pop("fill_black", None)
+        cache_wanted.pop("fill_threshold", None)
+    elif abs(float(cache_wanted.get("fill_threshold", .02)) - .02) < 1e-9:
+        cache_wanted.pop("fill_threshold", None)
+
+    wood_low = None
+    if os.path.isfile(cache_blend) and os.path.isfile(cache_stamp):
+        try:
+            with open(cache_stamp, encoding="utf-8") as f:
+                cached = json.load(f)
+            if cached == cache_wanted:
+                objs = _append_cached_objects(cache_blend, [asset_id + "_wood_low"])
+                for obj in objs:
+                    if obj.name.endswith("_wood_low"):
+                        wood_low = obj
+        except (OSError, ValueError, RuntimeError) as exc:
+            print("VR_MESHY_TREE cache append failed; rebuilding: " + str(exc), flush=True)
+
+    if wood_low is None:
+        wood_high = _mesh_object(asset_id + "_wood_high", data["wood_pos"], data["wood_faces"], data["wood_uv"])
+        wood_high.data.materials.append(_meshy_material(asset_id + "_meshy_wood_source", textures))
+        wood_low = _mesh_object(asset_id + "_wood_low", data["wood_weld_pos"], data["wood_weld_faces"])
+        welded_close = _weld_mesh_tolerance(wood_low, float(cfg.get("wood_weld_tolerance", .008) or 0.0))
+        components_before = _keep_largest_mesh_component(wood_low)
+        _log("wood meshes", started, high=vrlib.triangle_count([wood_high]), components=components_before,
+             connected=vrlib.triangle_count([wood_low]), close_welded=welded_close)
+        # OpenVDB voxel remeshing destroys the thin interwoven Meshy bark surface;
+        # simplify the welded original directly instead. Fill what holes Blender can
+        # close first, then let QEM preserve the trunk/limb silhouette.
+        _select([wood_low], wood_low)
+        bpy.ops.object.mode_set(mode="EDIT")
+        bpy.ops.mesh.select_all(action="SELECT")
+        voxel_m = float(cfg.get("wood_voxel_m", 0.0) or 0.0)
+        if bool(cfg.get("wood_fill_holes", True)):
+            # Voxel union needs closed input shells; cap even large open backs in that
+            # disposable path.  Without voxel union, keep the conservative small-hole cap
+            # because large fan fills themselves read as shards.
+            sides = 0 if voxel_m > 0.0 else int(cfg.get("wood_fill_hole_max_sides", 12))
+            bpy.ops.mesh.fill_holes(sides=sides)
+        bpy.ops.mesh.normals_make_consistent(inside=False)
+        bpy.ops.object.mode_set(mode="OBJECT")
+        _log("wood repair", started, repaired=vrlib.triangle_count([wood_low]))
+        voxel_m = float(cfg.get("wood_voxel_m", 0.0) or 0.0)
+        if voxel_m > 0.0:
+            # Meshy wood is a set of interpenetrating/open bark shells.  A fine narrow-band
+            # voxel union is deliberately used here (unlike the old coarse 8 cm remesh):
+            # it merges touching fork/limb shells into one manifold scaffold and drops
+            # sub-voxel flakes rather than carrying them into QEM as floating shards.
+            _voxel_remesh(wood_low, voxel_m)
+            components = _keep_largest_mesh_component(wood_low)
+            _log("wood voxel union", started, triangles=vrlib.triangle_count([wood_low]), components=components)
+        _fast_simplify(wood_low, wood_target)
+        slivers = _cleanup_low_wood(wood_low, int(cfg.get("wood_fill_hole_max_sides", 12)))
+        if slivers:
+            _log("wood sliver cleanup", started, deleted=slivers)
+        orient_flipped = _orient_wood_components_outward(wood_low)
+        wood_low.name = asset_id + "_wood_low"
+        wood_low, wood_images = _bake_wood(asset_id, wood_high, wood_low, int(cfg.get("texture_size", 2048)),
+                                           bark_target, float(cfg.get("bark_strength", .18)),
+                                           float(cfg.get("bark_translucency", .088)), bool(cfg.get("bark_fill_black", False)),
+                                           float(cfg.get("bark_fill_threshold", .02)),
+                                           float(cfg.get("bark_bake_extrusion", .09)))
+        bpy.data.objects.remove(wood_high, do_unlink=True)
+        bpy.ops.wm.save_as_mainfile(filepath=cache_blend, compress=True)
+        with open(cache_stamp, "w", encoding="utf-8", newline="\n") as f:
+            json.dump(cache_wanted, f, indent=2)
+            f.write("\n")
+        _log("wood bake", started, low=vrlib.triangle_count([wood_low]))
+    else:
+        _log("cache hit", started, low=vrlib.triangle_count([wood_low]))
+
+    cached_orient_flipped = _orient_wood_components_outward(wood_low)
+    if cached_orient_flipped:
+        _log("wood orient", started, flipped=cached_orient_flipped)
+
+    debug_atlas_path = cfg.get("debug_atlas_path")
+    if not debug_atlas_path and os.environ.get("VR_MESHY_DEBUG_ATLAS_DIR"):
+        debug_atlas_path = os.path.join(os.environ["VR_MESHY_DEBUG_ATLAS_DIR"], asset_id, "atlas.png")
+    cards = _cards_from_arrays(data)
+    atlas, normal = _sprite_atlas(asset_id, lineage, stats.get("leaf_albedo_mean", [.2, .4, .1]), atlas_size,
+                                  debug_atlas_path, cfg.get("foliage_target", "#696F44"), float(cfg.get("foliage_strength", .16)),
+                                  float(cfg.get("sprite_ratio_max", 1.28)))
+    foliage = _foliage_material(asset_id, atlas, normal, float(cfg.get("alpha_cutoff", .34)),
+                                float(cfg.get("foliage_translucency", .22)))
+    card_obj = _final_card_mesh(asset_id, cards, None, foliage)
+    _apply_wood_finish_overrides(wood_low, cfg)
+
+    vrlib.link_to_source(wood_low)
+    vrlib.link_to_source(card_obj)
+    result = {
+        "wood_triangles": vrlib.triangle_count([wood_low]),
+        "card_triangles": vrlib.triangle_count([card_obj]), "cards": len(cards),
+        "layout": stats["card_stats"], "prepare": stats,
+        "bark_target": bark_target,
+        "seconds": round(time.time() - started, 2),
+    }
+    print("VR_MESHY_TREE_RESULT " + json.dumps(result, sort_keys=True), flush=True)
+    return result
+
+
+# Round-2 crown: sprite-leaf cards. This definition intentionally replaces the
+# cluster-coverage prototype above; build_tree resolves it at call time.
+def _make_cards(leaf_pos, leaf_faces, leaf_uv, texture_path, target_cards, seed, orientation="outward", ground_z=-.65):
+    rng = np.random.default_rng(seed)
+    centroids = leaf_pos[leaf_faces].mean(axis=1).astype(np.float64)
+    pa = leaf_pos[leaf_faces[:, 0]].astype(np.float64)
+    pb = leaf_pos[leaf_faces[:, 1]].astype(np.float64)
+    pc = leaf_pos[leaf_faces[:, 2]].astype(np.float64)
+    areas = np.linalg.norm(np.cross(pb - pa, pc - pa), axis=1) * .5 + 1e-8
+
+    img = bpy.data.images.load(texture_path, check_existing=True)
+    small = img.copy(); small.name = img.name + "_cardtone1024"; small.scale(1024, 1024)
+    px = np.empty(len(small.pixels), dtype=np.float32); small.pixels.foreach_get(px)
+    tex = px.reshape(1024, 1024, 4)[..., :3]
+    bpy.data.images.remove(small)
+    cuv = leaf_uv[leaf_faces].mean(axis=1)
+    x = np.clip((cuv[:, 0] * 1023).astype(np.int32), 0, 1023)
+    y = np.clip(((1.0 - cuv[:, 1]) * 1023).astype(np.int32), 0, 1023)
+    rgb = tex[y, x]
+    luminance = (rgb * np.array([.2126, .7152, .0722])).sum(axis=1)
+
+    crown_centre = np.array([0.0, 0.0, float(np.median(centroids[:, 2]))])
+    half_ext = np.maximum((centroids.max(axis=0) - centroids.min(axis=0)) * .5, 1e-3)
+    radial = np.linalg.norm((centroids - crown_centre) / half_ext, axis=1)
+    outer = np.clip((radial - .48) / .52, 0.0, 1.0)
+    depth = 1.0 - outer
+    cell = .55
+    keys = np.floor(centroids / cell).astype(np.int32)
+    _, inv = np.unique(keys, axis=0, return_inverse=True)
+    density = np.zeros(int(inv.max()) + 1, dtype=np.float64)
+    np.add.at(density, inv, areas)
+    face_density = density[inv] / max(float(density.max()), 1e-8)
+    dense = face_density >= float(np.quantile(face_density, .35))
+    xy_cell = .72
+    xy_keys = np.floor(centroids[:, :2] / xy_cell).astype(np.int32)
+    _, xy_inv = np.unique(xy_keys, axis=0, return_inverse=True)
+    xy_density = np.zeros(int(xy_inv.max()) + 1, dtype=np.float64)
+    np.add.at(xy_density, xy_inv, areas)
+    face_xy_density = xy_density[xy_inv] / max(float(xy_density.max()), 1e-8)
+    cascade_xy_min = float(np.quantile(face_xy_density, .20))
+    xy_max_z = np.full_like(xy_density, -1e9, dtype=np.float64)
+    np.maximum.at(xy_max_z, xy_inv, centroids[:, 2])
+    face_dome_gap = np.maximum(xy_max_z[xy_inv] - centroids[:, 2], 0.0)
+
+    def weighted_order(weights, count):
+        weights = weights.astype(np.float64); weights /= weights.sum()
+        return rng.choice(len(weights), size=count, replace=True, p=weights)
+
+    total = int(target_cards)
+    filler_count = int(round(total * (.04 if orientation == "cascade" else .05))); outer_count = total - filler_count
+    candidates = []
+    outer_weights = areas * (.01 + outer ** (4.2 if orientation == "cascade" else 3.2)) * (.20 + face_density ** 1.15)
+    if orientation == "cascade":
+        outer_weights *= .05 + face_density ** 2.0
+        # Willow curtains originate on the dome/branch-arch upper surface.  Lower
+        # continuation cards remain possible, but at reduced weight, producing a
+        # rounded crown top and a ragged layered hem instead of a flat-topped cylinder.
+        outer_weights *= .16 + np.exp(-face_dome_gap / 1.05)
+    candidates.extend(("outer", int(i)) for i in weighted_order(outer_weights, outer_count * 8))
+    candidates.extend(("fill", int(i)) for i in weighted_order(areas * (.18 + depth) * dense, filler_count * 8))
+    grid = {}; chosen = []; cellsize = .38
+
+    def near(c, spacing):
+        key = tuple(np.floor(c / cellsize).astype(int))
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                for dz in (-1, 0, 1):
+                    for j in grid.get((key[0] + dx, key[1] + dy, key[2] + dz), ()):
+                        if np.sum((c - chosen[j][0]) ** 2) < spacing * spacing:
+                            return True
+        return False
+
+    # Coarse leaf-occupancy clearance along the local outward direction.  This is not
+    # a hull inflation: it only rejects candidate cards buried behind more Meshy leaf
+    # mass, so the shell stays thin and real gaps remain open.
+    occ_cell = .28
+    occ_origin = centroids.min(axis=0)
+    occ_key = np.floor((centroids - occ_origin) / occ_cell).astype(np.int32)
+    occ_dims = occ_key.max(axis=0) + 2
+    occ = np.zeros(tuple(occ_dims), dtype=np.float32)
+    np.add.at(occ, (occ_key[:, 0], occ_key[:, 1], occ_key[:, 2]), areas)
+    occ_thresh = max(float(np.quantile(occ[occ > 0], .35)) * .35, 1e-6) if (occ > 0).any() else 1e-6
+    clearance_cache = {}
+
+    def shell_clearance(fi):
+        fi = int(fi)
+        if fi in clearance_cache:
+            return clearance_cache[fi]
+        c = centroids[fi]
+        direction = c - crown_centre
+        horizontal = np.array([direction[0], direction[1], 0.0])
+        if np.linalg.norm(horizontal) > 1e-6:
+            direction = .55 * direction / max(np.linalg.norm(direction), 1e-6) + .45 * horizontal / np.linalg.norm(horizontal)
+        if np.linalg.norm(direction) < 1e-6:
+            direction = np.array([1.0, 0.0, 0.0])
+        direction /= np.linalg.norm(direction)
+        clearance = 1.2
+        for step in range(2, 7):
+            pnt = c + direction * (step * occ_cell)
+            key = np.floor((pnt - occ_origin) / occ_cell).astype(np.int32)
+            if np.any(key < 0) or np.any(key >= occ_dims):
+                break
+            if occ[tuple(key)] > occ_thresh:
+                clearance = step * occ_cell
+                break
+        clearance_cache[fi] = clearance
+        return clearance
+
+    def put(kind, fi, enforce=True, require_shell=True):
+        # Cascade strips are anchored on the branch arches, not on leaf tips already
+        # touching the ground; low anchors cannot produce the required 0.5-1.5 m tip clearance.
+        if orientation == "cascade" and centroids[fi][2] < float(ground_z) + 1.45:
+            return False
+        if orientation == "cascade" and centroids[fi][2] < 4.5 and np.linalg.norm(centroids[fi][:2]) < .55:
+            return False
+        if kind == "outer" and face_density[fi] < (.12 if orientation == "cascade" else .13):
+            return False
+        if orientation == "cascade" and kind == "outer" and face_xy_density[fi] < cascade_xy_min:
+            return False
+        if kind == "outer" and require_shell and orientation != "cascade" and shell_clearance(fi) < .34:
+            return False
+        c = centroids[fi].copy()
+        if kind == "fill":
+            size = float(rng.uniform(.82, 1.02)); spacing = .46 if orientation == "cascade" else .42
+        else:
+            size = float(rng.uniform(.36, .54) if orientation != "cascade" else rng.uniform(.44, .68))
+            spacing = (.52 + size * .24) if orientation == "cascade" else (.25 + size * .18)
+        if enforce and near(c, spacing):
+            return False
+        key = tuple(np.floor(c / cellsize).astype(int))
+        chosen.append((c, fi, size, kind)); grid.setdefault(key, []).append(len(chosen) - 1)
+        return True
+
+    outer_left, fill_left = outer_count, filler_count
+    for kind, fi in candidates:
+        if kind == "outer" and outer_left and put(kind, fi): outer_left -= 1
+        elif kind == "fill" and fill_left and put(kind, fi): fill_left -= 1
+        if not outer_left and not fill_left: break
+    for kind, fi in candidates:
+        if outer_left and kind == "outer":
+            if (orientation == "cascade" or shell_clearance(fi) >= .28) and put(kind, fi, False, False):
+                outer_left -= 1
+        elif fill_left and kind == "fill" and put(kind, fi, False): fill_left -= 1
+        if not outer_left and not fill_left: break
+
+    cards = []
+    for idx, (c, fi, size, kind) in enumerate(chosen):
+        outward = c - crown_centre
+        horizontal = np.array([outward[0], outward[1], 0.0])
+        if np.linalg.norm(horizontal) > 1e-6:
+            outward = .55 * outward / max(np.linalg.norm(outward), 1e-6) + .45 * horizontal / np.linalg.norm(horizontal)
+        if np.linalg.norm(outward) < 1e-6: outward = np.array([1.0, 0.0, 0.0])
+        outward /= np.linalg.norm(outward)
+        crop = (0.0, 1.0, 0.0, 1.0)
+        if orientation == "cascade":
+            radial = horizontal / max(np.linalg.norm(horizontal), 1e-6)
+            tangent = np.cross(np.array([0.0, 0.0, 1.0]), radial)
+            tangent /= max(np.linalg.norm(tangent), 1e-6)
+            twist = float(rng.normal(0.0, .18))
+            normal = radial * math.cos(twist) + tangent * math.sin(twist)
+            normal /= max(np.linalg.norm(normal), 1e-8)
+            # The sprite's stem attachment is at the top of the tile and its leaf tips
+            # point down.  +V is therefore upward on the card; UVs are not vertically
+            # flipped.  The sampled Meshy cascade surface is treated as the attachment,
+            # and the strip length is chosen so tips end about 0.5-1.5 m above ground.
+            # Up-vector leans slightly inward, so the downward hanging end flares
+            # outward on outer curtains.
+            v = np.array([0.0, 0.0, 1.0]) + radial * float(rng.uniform(-.13, -.035)) + tangent * float(rng.uniform(-.07, .07))
+            v /= max(np.linalg.norm(v), 1e-8)
+            desired_tip_z = float(ground_z) + float(rng.uniform(.55, 1.35))
+            vertical = max(float(v[2]), .72)
+            max_length = float(rng.uniform(1.55, 2.0))
+            length = float(np.clip((c[2] - desired_tip_z) / vertical, 1.2, max_length))
+            if c[2] - length * vertical < float(ground_z) + .45:
+                length = max(.75, (c[2] - float(ground_z) - .5) / vertical)
+            if length < .9:
+                continue
+            width = float(np.clip(length * rng.uniform(.20, .24), .34, .42))
+            u = np.cross(v, normal)
+            if np.linalg.norm(u) < 1e-6:
+                u = tangent.copy()
+            u /= max(np.linalg.norm(u), 1e-8)
+            normal = np.cross(u, v)
+            normal /= max(np.linalg.norm(normal), 1e-8)
+            if np.dot(normal, radial) < 0:
+                u = -u
+                normal = -normal
+            roll = math.radians(float(rng.uniform(-8.0, 8.0)))
+            u, v = u * math.cos(roll) + v * math.sin(roll), -u * math.sin(roll) + v * math.cos(roll)
+            half = np.array([width * .5, length * .5])
+            # New leaf2 sprites are cropped to their alpha bbox before being packed into
+            # the square tile; the narrow card aspect unsquashes the strand in render.
+            crop = (0.0, 1.0, 0.0, 1.0)
+            centre = c - v * (length * .5) + normal * .025
+        else:
+            # Spread broadleaf card normals across a wider organic cone (18°-58°) around the
+            # local outward direction so silhouette edges keep broadside leaf clusters instead
+            # of turning 100% edge-on, and seat centres slightly inward into the crown mass.
+            seed_axis = np.array([1.0, 0.0, 0.0]) if abs(outward[0]) < .8 else np.array([0.0, 1.0, 0.0])
+            tangent, bitangent = _orthonormal(seed_axis, outward)
+            cone_angle = math.radians(float(rng.uniform(18.0, 58.0)))
+            cone_phase = float(rng.uniform(0.0, 2 * math.pi))
+            normal = outward * math.cos(cone_angle) + (tangent * math.cos(cone_phase) + bitangent * math.sin(cone_phase)) * math.sin(cone_angle)
+            normal /= max(np.linalg.norm(normal), 1e-8)
+            # Upright sprite orientation plus only ±28° roll; mirroring is applied in UVs.
+            u, v = _orthonormal(np.array([0.0, 0.0, 1.0]), normal)
+            roll = math.radians(float(rng.uniform(-28.0, 28.0)))
+            u, v = u * math.cos(roll) + v * math.sin(roll), -u * math.sin(roll) + v * math.cos(roll)
+            aspect = float(rng.uniform(.90, 1.12))
+            half = np.array([size * aspect * .5, size / max(aspect, .80) * .5])
+            centre = c - outward * .045
+        cards.append({"cluster": int(fi), "centre": centre, "u": u, "v": v,
+                      "normal": normal, "half": half, "crop": crop,
+                      "sprite": int((idx * 1103515245 + seed + fi * 97) % 4),
+                      "tone_score": float(luminance[fi] - depth[fi] * .12 + outer[fi] * .22), "outer_score": float(outer[fi]), "size": size, "kind": kind})
+    cards.sort(key=lambda c: (float(c["centre"][2]), float(c["centre"][0]), float(c["centre"][1]), int(c["cluster"])))
+    scores = np.array([c["tone_score"] for c in cards])
+    qs = np.quantile(scores, [.22, .5, .78]) if len(scores) else np.array([])
+    for c in cards:
+        tone = int(np.searchsorted(qs, c["tone_score"]))
+        if c.get("outer_score", 0.0) > .65:
+            tone = max(tone, 2)
+        c["tone"] = tone
+    widths = np.array([c["half"][0] * 2 for c in cards]); heights = np.array([c["half"][1] * 2 for c in cards])
+    return cards, np.zeros(len(leaf_faces), dtype=np.int32), {
+        "target_cards": int(target_cards), "cards": len(cards),
+        "median_width": float(np.median(widths)), "median_height": float(np.median(heights)),
+        "median_card": float(np.median(np.maximum(widths, heights))),
+        "p90_card": float(np.quantile(np.maximum(widths, heights), .9)),
+        "outer_cards": int(sum(c["kind"] == "outer" for c in cards)),
+        "filler_cards": int(sum(c["kind"] == "fill" for c in cards)),
+    }
+
+
+def _srgb_linear_to_srgb(px):
+    return np.where(px <= .0031308, px * 12.92, 1.055 * np.power(np.maximum(px, 0), 1 / 2.4) - .055)
+
+
+def _read_image_array(path):
+    img = bpy.data.images.load(path, check_existing=False)
+    px = np.empty(len(img.pixels), dtype=np.float32); img.pixels.foreach_get(px)
+    arr = px.reshape(img.size[1], img.size[0], 4).copy()
+    bpy.data.images.remove(img)
+    return arr
+
+
+def _key_sprite(arr):
+    rgb = arr[..., :3]
+    srgb = _srgb_linear_to_srgb(rgb)
+    # Key by distance from the local magenta background colour estimated at the corners.
+    corners = np.concatenate([srgb[:24, :24].reshape(-1, 3), srgb[:24, -24:].reshape(-1, 3),
+                              srgb[-24:, :24].reshape(-1, 3), srgb[-24:, -24:].reshape(-1, 3)], axis=0)
+    bg = np.median(corners, axis=0)
+    dist = np.linalg.norm(srgb - bg, axis=2)
+    alpha = np.clip((dist - .20) / .14, 0.0, 1.0)
+    # Despill magenta dominance before compositing/grading: pull excess red+blue back toward green.
+    r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
+    excess = np.maximum(0.0, (r + b) * .5 - g)
+    rgb[..., 0] = r - excess * .72
+    rgb[..., 2] = b - excess * .72
+    # Leaf stems are naturally reddish, but at alpha-tested mip levels they dominate the
+    # averaged crown colour.  Pull only the distinctly red/brown texels part-way back
+    # toward their green channel so closeups keep twig detail while distant mips stay olive.
+    hsv = vrmeshy._rgb_to_hsv(rgb)
+    hue = hsv[..., 0]
+    redside = np.where(hue < .5, hue, 1.0 - hue)
+    stemness = np.clip((.165 - redside) / .085, 0.0, 1.0)
+    stemness *= np.clip((hsv[..., 1] - .10) / .18, 0.0, 1.0) * alpha
+    target_hue = np.where(hue < .5, .195, .735)
+    hsv[..., 0] = (hue + (target_hue - hue) * stemness * .90) % 1.0
+    hsv[..., 1] = np.clip(hsv[..., 1] * (1.0 - stemness * .28), 0.0, 1.0)
+    rgb[..., :] = vrmeshy._hsv_to_rgb(hsv)
+    # One-pixel erode, then a small feathered box blur.
+    er = alpha.copy()
+    for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        er = np.minimum(er, np.roll(np.roll(alpha, dy, 0), dx, 1))
+    feather = er.copy()
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            if dy or dx:
+                feather += np.roll(np.roll(er, dy, 0), dx, 1)
+    alpha = feather / 9.0
+    arr[..., :3] = rgb
+    arr[..., 3] = alpha
+    return arr
+
+
+def _downsample2(arr):
+    h, w = arr.shape[:2]
+    return arr.reshape(h // 2, 2, w // 2, 2, 4).mean(axis=(1, 3))
+
+
+def _resize_bilinear(arr, out_h, out_w):
+    """Small dependency-free RGBA resize for sprite tiles (Blender Python has no Pillow)."""
+    in_h, in_w = arr.shape[:2]
+    if (in_h, in_w) == (out_h, out_w):
+        return arr.copy()
+    y = (np.arange(out_h, dtype=np.float32) + .5) * in_h / out_h - .5
+    x = (np.arange(out_w, dtype=np.float32) + .5) * in_w / out_w - .5
+    y0 = np.clip(np.floor(y).astype(np.int32), 0, in_h - 1)
+    x0 = np.clip(np.floor(x).astype(np.int32), 0, in_w - 1)
+    y1 = np.clip(y0 + 1, 0, in_h - 1); x1 = np.clip(x0 + 1, 0, in_w - 1)
+    wy = np.clip(y - np.floor(y), 0, 1)[:, None, None]
+    wx = np.clip(x - np.floor(x), 0, 1)[None, :, None]
+    a = arr[y0][:, x0].astype(np.float32); b = arr[y0][:, x1].astype(np.float32)
+    c = arr[y1][:, x0].astype(np.float32); d = arr[y1][:, x1].astype(np.float32)
+    return (a * (1 - wy) * (1 - wx) + b * (1 - wy) * wx + c * wy * (1 - wx) + d * wy * wx)
+
+
+def _crop_sprite_to_alpha(arr, pad=8):
+    """Crop a keyed sprite to its alpha bbox plus a small pad; resize to a square tile.
+
+    The card geometry restores the physical aspect ratio, so fitting the cropped bbox to
+    the square UV tile does not stretch the final leaves.
+    """
+    mask = arr[..., 3] > .12
+    if not mask.any():
+        return arr, 1.0
+    ys, xs = np.where(mask)
+    h, w = arr.shape[:2]
+    x0 = max(0, int(xs.min()) - pad); x1 = min(w, int(xs.max()) + pad + 1)
+    y0 = max(0, int(ys.min()) - pad); y1 = min(h, int(ys.max()) + pad + 1)
+    cropped = arr[y0:y1, x0:x1]
+    aspect = float((x1 - x0) / max(y1 - y0, 1))
+    return cropped, aspect
+
+
+def _dilate_rgb_alpha(px, tile, passes=16):
+    """Bleed covered colour a few pixels into transparent texels, independently per atlas tile."""
+    out = px.copy()
+    for ty in range(4):
+        for tx in range(4):
+            y0, x0 = ty * tile, tx * tile
+            arr = out[y0:y0 + tile, x0:x0 + tile]
+            originally_covered = arr[..., 3] > .25
+            leaf_pixels = originally_covered & (arr[..., 1] >= arr[..., 0] * .95)
+            leaf_mean = arr[..., :3][leaf_pixels].mean(axis=0) if leaf_pixels.any() else None
+            known = arr[..., 3] > 0
+            rgb = arr[..., :3].copy()
+            for _ in range(passes):
+                acc = np.zeros_like(rgb); cnt = np.zeros(known.shape, dtype=np.float32)
+                for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)):
+                    sh_rgb = np.roll(np.roll(rgb, dy, 0), dx, 1)
+                    sh_known = np.roll(np.roll(known, dy, 0), dx, 1)
+                    acc += sh_rgb * sh_known[..., None]
+                    cnt += sh_known
+                fill = (~known) & (cnt > 0)
+                rgb[fill] = acc[fill] / cnt[fill, None]
+                known |= fill
+            if leaf_mean is not None:
+                transparent_red = (~originally_covered) & (rgb[..., 0] > rgb[..., 1] * .98)
+                rgb[transparent_red] = leaf_mean
+            arr[..., :3] = rgb
+            out[y0:y0 + tile, x0:x0 + tile] = arr
+    return out
+
+
+def _sprite_atlas(asset_id, lineage, leaf_mean, atlas_size, debug_path=None, target_hex="#696F44", grade_strength=.16, ratio_max=1.28):
+    sprite_entries = lineage.get("leaf_sprites") or []
+    if len(sprite_entries) != 4:
+        raise SystemExit("meshy.json needs exactly four leaf_sprites")
+    tiles = []
+    means = []
+    root = vrmeshy.meshy_dir()
+    for entry in sprite_entries:
+        path = os.path.join(root, entry["file"].replace("/", os.sep))
+        arr = _key_sprite(_read_image_array(path))
+        arr, sprite_aspect = _crop_sprite_to_alpha(arr)
+        arr = _resize_bilinear(arr, atlas_size // 4, atlas_size // 4)
+        print(f"VR_MESHY_TREE sprite {os.path.basename(path)} alpha-crop aspect {sprite_aspect:.3f}", flush=True)
+        tiles.append(arr)
+        covered = arr[..., 3] > .25
+        means.append(arr[..., :3][covered].mean(axis=0))
+    sprite_mean = np.mean(np.array(means), axis=0)
+    leaf_mean = np.array(leaf_mean, dtype=np.float32)
+    ratio = leaf_mean / np.maximum(sprite_mean, 1e-4)
+    ratio = np.clip(ratio / np.mean(ratio), .72, float(ratio_max))  # preserve leaf detail; only species-level colour shifts
+    # Four subtle rows rather than a black-to-yellow ramp: about ±12% around the
+    # species base outside the innermost row, with interior depth darkening capped well
+    # below the old near-black end.  Row 0 is deepest, row 3 the sunlit outer shell.
+    factors = [.72, .86, .98, 1.10]
+    atlas_px = np.zeros((atlas_size, atlas_size, 4), dtype=np.float32)
+    tile = atlas_size // 4
+    for tone in range(4):
+        for sprite in range(4):
+            arr = tiles[sprite].copy()
+            arr[..., :3] = np.clip(arr[..., :3] * ratio * factors[tone], 0, 1)
+            # Desaturated blue-black foliage reads as a lighting artifact in olive crowns.
+            # Keep blue subordinate to green while retaining natural yellow/olive variation.
+            arr[..., 2] = np.minimum(arr[..., 2], arr[..., 1] * .88 + arr[..., 0] * .06)
+            y0, x0 = tone * tile, sprite * tile
+            atlas_px[y0:y0 + tile, x0:x0 + tile] = arr
+    atlas_px = _dilate_rgb_alpha(atlas_px, tile, passes=16)
+    atlas = bpy.data.images.new(asset_id + "_foliage_atlas", atlas_size, atlas_size, alpha=True)
+    atlas.colorspace_settings.name = "sRGB"
+    _set_image_pixels(atlas, atlas_px)
+    _grade_pixels(atlas, target_hex, grade_strength)
+    graded = _image_pixels(atlas); graded[..., 3] = atlas_px[..., 3]
+    _set_image_pixels(atlas, graded)
+
+    lum = (atlas_px[..., :3] * np.array([.2126, .7152, .0722], dtype=np.float32)).sum(axis=2) * atlas_px[..., 3]
+    # Slight blur keeps the height derivative leaf-shaped rather than noisy.
+    height = lum.copy()
+    for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        height += np.roll(np.roll(lum, dy, 0), dx, 1)
+    height /= 5.0
+    gx = (np.roll(height, -1, 1) - np.roll(height, 1, 1)) * 2.2
+    gy = (np.roll(height, -1, 0) - np.roll(height, 1, 0)) * 2.2
+    nz = np.ones_like(height)
+    length = np.sqrt(gx * gx + gy * gy + nz * nz)
+    npx = np.zeros_like(atlas_px)
+    npx[..., 0] = -gx / length * .5 + .5
+    npx[..., 1] = -gy / length * .5 + .5
+    npx[..., 2] = nz / length * .5 + .5
+    npx[..., 3] = 1.0
+    normal = bpy.data.images.new(asset_id + "_foliage_normal", atlas_size, atlas_size, alpha=False)
+    normal.colorspace_settings.name = "Non-Color"
+    _set_image_pixels(normal, npx)
+    if debug_path:
+        os.makedirs(os.path.dirname(debug_path), exist_ok=True)
+        atlas.filepath_raw = debug_path
+        atlas.file_format = "PNG"
+        atlas.save()
+    return atlas, normal
+
+
+def _cards_from_arrays(data):
+    cards = []
+    centres_raw = np.asarray(data["card_centre"], dtype=np.float32)
+    if len(centres_raw):
+        centre_z = np.array([0.0, 0.0, float(np.median(centres_raw[:, 2]))], dtype=np.float32)
+        half_ext = np.maximum((centres_raw.max(axis=0) - centres_raw.min(axis=0)) * .5, 1e-3)
+        shell_score = np.linalg.norm((centres_raw - centre_z) / half_ext, axis=1)
+        fold_threshold = float(np.quantile(shell_score, .60))
+    else:
+        shell_score = np.array([])
+        fold_threshold = 1.0
+    for i in range(len(data["card_centre"])):
+        cards.append({
+            "cluster": int(data["card_cluster"][i]), "centre": data["card_centre"][i].astype(float),
+            "u": data["card_u"][i].astype(float), "v": data["card_v"][i].astype(float),
+            "normal": data["card_normal"][i].astype(float), "half": data["card_half"][i].astype(float),
+            "crop": data["card_crop"][i].astype(float) if "card_crop" in data else np.array([0.0, 1.0, 0.0, 1.0]),
+            "sprite": int(data["card_sprite"][i]), "tone": int(data["card_tone"][i]),
+            "fold": bool(len(shell_score) and shell_score[i] >= fold_threshold),
+        })
+    return cards
+
+
+def _leaf_tile_uv(sprite, tone, atlas_size, flip=False, crop=(0.0, 1.0, 0.0, 1.0), flip_v=False):
+    tile = atlas_size // 4
+    margin = max(2.0, tile * .012)
+    x0 = sprite * tile + margin; x1 = (sprite + 1) * tile - margin
+    y0 = tone * tile + margin; y1 = (tone + 1) * tile - margin
+    cx0, cx1, cy0, cy1 = [float(v) for v in crop]
+    x0, x1 = x0 + (x1 - x0) * cx0, x0 + (x1 - x0) * cx1
+    y0, y1 = y0 + (y1 - y0) * cy0, y0 + (y1 - y0) * cy1
+    if flip: x0, x1 = x1, x0
+    if flip_v: y0, y1 = y1, y0
+    return [(x0 / atlas_size, y0 / atlas_size), (x1 / atlas_size, y0 / atlas_size),
+            (x1 / atlas_size, y1 / atlas_size), (x0 / atlas_size, y1 / atlas_size)]
+
+
+def _final_card_mesh(asset_id, cards, assignments, material):
+    # assignments is ignored in round 2; sprite/tone per card select the atlas tile.
+    vertices, faces, uvcoords = [], [], []
+    loop_normals = []
+    centres = np.array([c["centre"] for c in cards])
+    crown_centre = np.array([0.0, 0.0, float(np.median(centres[:, 2]))])
+    atlas_size = 2048
+
+    def volume_normal(point, card):
+        outward = point - crown_centre
+        outward /= max(np.linalg.norm(outward), 1e-8)
+        n = card["normal"] * .4 + outward * .6
+        n /= max(np.linalg.norm(n), 1e-8)
+        return tuple(map(float, n))
+
+    for card in cards:
+        base = len(vertices)
+        corners = _card_corners(card)
+        long_strip = float(card["half"][1]) / max(float(card["half"][0]), 1e-6) > 2.2
+        if long_strip:
+            bend = .045 + ((int(card["cluster"]) * 1103515245 + 12345) & 31) / 31 * .055
+            sign = -1.0 if int(card["cluster"]) & 1 else 1.0
+            corners[0] = corners[0] + card["normal"] * (bend * sign)
+            corners[1] = corners[1] + card["normal"] * (bend * sign)
+        flip = bool((int(card["cluster"]) * 2654435761) & 1)
+        tile_uv = _leaf_tile_uv(card["sprite"], card["tone"], atlas_size, flip,
+                                 card.get("crop", (0.0, 1.0, 0.0, 1.0)), False)
+        if card.get("fold") and not long_strip:
+            # Centered crossed X-cluster (2 intersecting quads at ~68°-80° through centre c)
+            # replaces the old outward-protruding 90° V-tent fold. Every outer cluster stays
+            # embedded in the crown silhouette and presents broadside foliage from every angle
+            # without sharp origami creases sticking into the sky.
+            c, u, v, half, normal = card["centre"], card["u"], card["v"], card["half"], card["normal"]
+            hash01 = ((int(card["cluster"]) * 1103515245 + 679) & 255) / 255.0
+            hash02 = ((int(card["cluster"]) * 2246822519 + 3266489917) & 255) / 255.0
+            cross_angle = math.radians(66.0 + hash01 * 16.0) * (1.0 if hash02 >= .5 else -1.0)
+            # Rotate companion card around the vertical-aligned axis (axis_u) so the X-cross
+            # spine stays vertical and never points straight at an eye-level camera as a '+' star.
+            tilt = math.radians((hash02 - .5) * 32.0)
+            axis_u = u * math.cos(tilt) + v * math.sin(tilt)
+            axis_v = v * math.cos(tilt) - u * math.sin(tilt)
+            u2 = axis_u
+            v2 = axis_v * math.cos(cross_angle) + normal * math.sin(cross_angle)
+            half2 = half * .92
+            q1 = corners
+            q2 = [c - u2 * half2[0] - v2 * half2[1], c + u2 * half2[0] - v2 * half2[1],
+                  c + u2 * half2[0] + v2 * half2[1], c - u2 * half2[0] + v2 * half2[1]]
+            sprite2 = (card["sprite"] + 1 + (int(card["cluster"]) & 1)) % 4
+            tile_uv2 = _leaf_tile_uv(sprite2, card["tone"], atlas_size, not flip,
+                                     card.get("crop", (0.0, 1.0, 0.0, 1.0)), False)
+            vertices.extend([tuple(map(float, pnt)) for pnt in q1])
+            vertices.extend([tuple(map(float, pnt)) for pnt in q2])
+            faces.append((base, base + 1, base + 2, base + 3))
+            faces.append((base + 4, base + 5, base + 6, base + 7))
+            uvcoords.append(tile_uv)
+            uvcoords.append(tile_uv2)
+            for point in q1:
+                loop_normals.append(volume_normal(point, card))
+            for point in q2:
+                loop_normals.append(volume_normal(point, card))
+        else:
+            vertices.extend([tuple(map(float, pnt)) for pnt in corners])
+            faces.append((base, base + 1, base + 2, base + 3))
+            uvcoords.append(tile_uv)
+            for point in corners:
+                loop_normals.append(volume_normal(point, card))
+    mesh = bpy.data.meshes.new(asset_id + "_leaf_cards")
+    mesh.from_pydata(vertices, [], faces)
+    mesh.update()
+    mesh.materials.append(material)
+    uv = mesh.uv_layers.new(name="UVMap")
+    for face, coords in zip(mesh.polygons, uvcoords):
+        face.use_smooth = True
+        for loop, coord in zip(face.loop_indices, coords):
+            uv.data[loop].uv = coord
+    mesh.normals_split_custom_set(loop_normals)
+    obj = bpy.data.objects.new(asset_id + "_leaf_cards", mesh)
+    bpy.context.scene.collection.objects.link(obj)
+    return obj

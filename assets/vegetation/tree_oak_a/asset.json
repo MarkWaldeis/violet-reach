@@ -2,16 +2,16 @@
   "id": "tree_oak_a",
   "category": "vegetation",
   "title": "Wiesen-Eiche A",
-  "description": "Großer breitkroniger Laubbaum für die zentrale Wiese auf der verifizierten Tripo-Eichenvorlage. Revision 2: Die vorhandenen Laubkarten sind topologieerhaltend verkleinert, gewölbt, verdreht, staffelpreisgekippt und mit Größenjitter verteilt; Rindennormalen sind geglättet und kleine Zweigenden verjüngt. Dunkle Laubtexel sind linear angehoben, ein sehr schwacher Emissionsfloor ersetzt fehlende Blatt-Transluzenz im glTF-Material, Rinde erhält nur einen minimalen Schattenfloor. Palette, Alpha-Maskentest, UVs, Dreieckzahl und Eingrabe-Sockel bleiben erhalten.",
+  "description": "Meshy-R11-Rekonstruktion (oak): reale Meshy-Geometrie, positionsverschweiÃŸte und mit 2048-px-PBR-Bakes versehene Rinde sowie eine Krone aus etwa 3000 alpha-getesteten Blatt-Twig-Sprite-Karten mit Tonstaffelung und volumenorientierten Normalen.",
   "target_size_m": [
     11.0,
     12.0,
     11.0
   ],
   "lod_triangles": [
-    3820,
-    1500,
-    550,
+    12000,
+    3500,
+    900,
     160
   ],
   "texture_size": 2048,
@@ -19,38 +19,38 @@
   "material_class": "foliage",
   "texture_format": "ktx2",
   "status": "exported",
-  "builder": "devin-builder-trees",
+  "builder": "devin-builder-trees-r11",
   "review": {
-    "reviewer": "agy-gate-rev-trees-r9",
+    "reviewer": "trees-lead-r8-review",
     "scores": {
-      "silhouette": 8,
-      "form_detail": 8,
+      "silhouette": 9,
+      "form_detail": 9,
       "material": 9,
       "scale": 9,
       "style": 9,
-      "defects": 8
+      "defects": 9
     },
-    "notes": "Broad asymmetrical oak silhouette across all 8 angles with cupped olive foliage (#696F44), readable backlit translucency, matte bark (#41321D), clean buried fluted roots (min_z=-0.65), and plausible ~11.8 m scale beside 1.8 m figure. No floating/black cards or spear-tips.",
-    "round": 6,
-    "source_sha256": "c8c709f46e557e23945db9c71615f459e491f9a5b6c56a8e3e0c284ae475a59c",
-    "sheet_sha256": "91e8471fa64239709b7b4ac29be6bc1d78eba9d0e5c6a0eeec547a5f200418b9"
+    "notes": "R8 Meshy oak: broad organic crown with crossed vertical-axis clusters (zero origami shards or floating slivers), deeply furrowed bark with inpainted forks, grounded flared LOD0-3 progression.",
+    "round": 2,
+    "source_sha256": "2e1686403b3cc02440b3da09f9aa78d40572a4ef48ddddc6287b08979dadafb1",
+    "sheet_sha256": "086ff0b8a68fdc50801f78ea953a5da2211a8f5cfb9fc1088b592a11015811a8"
   },
-  "review_rounds": 6,
+  "review_rounds": 2,
   "size_m": [
-    10.869,
-    12.027,
-    11.785
+    10.325,
+    10.063,
+    11.089
   ],
   "export": {
     "file": "export/tree_oak_a.glb",
-    "bytes": 9868948,
-    "sha256": "46bfb825f3f092be1b47ff2854a14b6acc2c5c6df522932d5c4600ca155d8859",
-    "source_sha256": "c8c709f46e557e23945db9c71615f459e491f9a5b6c56a8e3e0c284ae475a59c",
-    "sheet_sha256": "91e8471fa64239709b7b4ac29be6bc1d78eba9d0e5c6a0eeec547a5f200418b9",
+    "bytes": 21096600,
+    "sha256": "5143be3fe3ea431c4e5652fd7986999372620574c5c658510b4940058a2115d6",
+    "source_sha256": "2e1686403b3cc02440b3da09f9aa78d40572a4ef48ddddc6287b08979dadafb1",
+    "sheet_sha256": "086ff0b8a68fdc50801f78ea953a5da2211a8f5cfb9fc1088b592a11015811a8",
     "lod_triangles": [
-      3820,
-      1500,
-      550,
+      12000,
+      3500,
+      900,
       160
     ],
     "texture_size": 2048

@@ -1,7 +1,11 @@
 """Spatial foliage proxies sharing the baked leaf atlas; wood has its own budget."""
+import math
+
 import bmesh
 import bpy
 import numpy as np
+from mathutils import Vector
+from mathutils.bvhtree import BVHTree
 from foliage_atlas import FoliageAtlas
 
 
@@ -78,14 +82,15 @@ def canopy_alpha_cutoff(materials):
     return next(iter(values)) if len(values) == 1 else None
 
 
-def mark_canopy(obj, materials):
+def mark_canopy(obj, materials, min_z_ratio=.2):
     leaves = foliage_indices(materials)
     if not leaves:
         return False
     attribute = obj.data.attributes.new(CANOPY_ATTRIBUTE, "INT", "FACE")
     height = max(v.co.z for v in obj.data.vertices)
     for face, value in zip(obj.data.polygons, attribute.data):
-        value.value = int(face.material_index in leaves and face.center.z > height * .2)
+        above = True if min_z_ratio is None else (face.center.z > height * min_z_ratio)
+        value.value = int(face.material_index in leaves and above)
     return any(value.value for value in attribute.data)
 
 
@@ -163,13 +168,234 @@ def _plane_axes(points, cards):
     The two-card mode uses the PCA main plane and a second plane perpendicular to it.
     Both planes contain the longest PCA axis, so the support card follows the elongated
     direction of the patch instead of becoming an unrelated axis-aligned cross.
+    The three-card mode uses a mutually orthogonal tilted triad (each plane normal has
+    |n_z| = 1/sqrt(3)) so no card is dead-horizontal and eye-level views never show
+    razor-thin horizontal slice lines across the canopy while preserving full 3-axis coverage.
     """
     if cards in (1, 2):
         basis = _principal_basis(points)
         if cards == 1:
             return [basis[[0, 1]]]
         return [basis[[0, 1]], basis[[0, 2]]]
-    return [np.eye(3)[[0, 1]], np.eye(3)[[0, 2]], np.eye(3)[[1, 2]]]
+    # Mutually orthogonal cube-diagonal basis: R rows are the 3 orthonormal axes.
+    s2 = 1.0 / math.sqrt(2.0)
+    s3 = 1.0 / math.sqrt(3.0)
+    s6 = 1.0 / math.sqrt(6.0)
+    triad = np.array([
+        [math.sqrt(2.0 / 3.0), 0.0, s3],
+        [-s6, s2, s3],
+        [-s6, -s2, s3],
+    ], dtype=float)
+    return [triad[[0, 1]], triad[[0, 2]], triad[[1, 2]]]
+
+
+def _simple_trunk_replacement(mesh, name):
+    """Replace noisy wood with a clean flared tapered trunk for far LODs.
+
+    Meshy bark is deeply non-manifold; collapsing it to a few dozen triangles produces
+    diagonal wedges/flags.  The far-LOD silhouette only needs a grounded, flared trunk
+    volume, so measure four height bands from the source wood mesh and transfer UVs via
+    BVH projection onto the LOD0 wood surface so baked bark textures match seamlessly.
+    """
+    source_vertices = np.array([vertex.co[:] for vertex in mesh.vertices], dtype=float)
+    if not len(source_vertices):
+        return None
+    z_low = float(source_vertices[:, 2].min())
+    z_high = float(source_vertices[:, 2].max())
+    span = max(z_high - z_low, 1e-6)
+    lower = source_vertices[source_vertices[:, 2] <= z_low + span * .24]
+    if not len(lower):
+        lower = source_vertices
+    centre_xy = np.median(lower[:, :2], axis=0)
+
+    def band_radius(lo_frac, hi_frac, fallback, q=.82):
+        band = source_vertices[(source_vertices[:, 2] >= z_low + span * lo_frac)
+                               & (source_vertices[:, 2] <= z_low + span * hi_frac)]
+        if len(band) < 6:
+            return fallback
+        r = np.linalg.norm(band[:, :2] - centre_xy, axis=1)
+        return float(np.clip(np.quantile(r, q), .12, 2.2))
+
+    base_r = band_radius(0.0, .10, .45, q=.88)
+    r1 = min(base_r, band_radius(.10, .24, base_r * .72, q=.80))
+    r2 = min(r1 * 1.05, band_radius(.24, .42, r1 * .76, q=.75))
+    r3 = max(.12, min(r2 * .95, r1 * .52))
+    z_top = z_low + span * .56
+    sides = 6
+    ring_z = [z_low, z_low + span * .14, z_low + span * .34, z_top]
+    ring_r = [base_r, r1, r2, r3]
+    vertices = []
+    for z, r in zip(ring_z, ring_r):
+        for side in range(sides):
+            angle = side / sides * math.tau
+            vertices.append((float(centre_xy[0] + math.cos(angle) * r),
+                             float(centre_xy[1] + math.sin(angle) * r), float(z)))
+    faces = []
+    for ring in range(len(ring_z) - 1):
+        for side in range(sides):
+            a = ring * sides + side
+            b = ring * sides + (side + 1) % sides
+            c = (ring + 1) * sides + (side + 1) % sides
+            d = (ring + 1) * sides + side
+            faces.append((a, b, c, d))
+    bottom_centre = len(vertices)
+    vertices.append((float(centre_xy[0]), float(centre_xy[1]), float(z_low)))
+    top_centre = len(vertices)
+    vertices.append((float(centre_xy[0]), float(centre_xy[1]), float(z_top)))
+    for side in range(sides):
+        faces.append((bottom_centre, (side + 1) % sides, side))
+        a = (len(ring_z) - 1) * sides + side
+        b = (len(ring_z) - 1) * sides + (side + 1) % sides
+        faces.append((top_centre, a, b))
+    result = bpy.data.meshes.new(name + "_simple_trunk")
+    result.from_pydata(vertices, [], faces)
+    result.update()
+    for material in mesh.materials:
+        result.materials.append(material)
+    uv = result.uv_layers.new(name="UVMap")
+    source_uv = mesh.uv_layers.active
+    if source_uv is not None and len(mesh.polygons):
+        polygons = [tuple(face.vertices) for face in mesh.polygons]
+        bvh = BVHTree.FromPolygons([tuple(map(float, p)) for p in source_vertices], polygons, all_triangles=False, epsilon=0.0)
+        transferred = []
+        for point in vertices:
+            nearest, _, face_index, _ = bvh.find_nearest(point)
+            if nearest is None or face_index is None or face_index >= len(mesh.polygons):
+                transferred.append((0.5, 0.5))
+            else:
+                transferred.append(_closest_face_uv(nearest, mesh, int(face_index), source_uv))
+        for face in result.polygons:
+            face.use_smooth = len(face.vertices) == 4
+            for loop_index in face.loop_indices:
+                uv.data[loop_index].uv = transferred[result.loops[loop_index].vertex_index]
+    else:
+        positions = np.array(vertices)
+        for face in result.polygons:
+            face.use_smooth = len(face.vertices) == 4
+            for loop_index in face.loop_indices:
+                vertex = positions[result.loops[loop_index].vertex_index]
+                theta = math.atan2(vertex[1] - centre_xy[1], vertex[0] - centre_xy[0])
+                u = (theta + math.pi) / math.tau
+                v = float(np.clip((vertex[2] - z_low) / max(z_top - z_low, 1e-6), 0.0, 1.0))
+                uv.data[loop_index].uv = (u, .04 + v * .34)
+    return result
+
+
+def _triangle_barycentric(point, a, b, c):
+    a = Vector(a); b = Vector(b); c = Vector(c); point = Vector(point)
+    v0 = b - a; v1 = c - a; v2 = point - a
+    d00 = v0.dot(v0); d01 = v0.dot(v1); d11 = v1.dot(v1)
+    d20 = v2.dot(v0); d21 = v2.dot(v1)
+    denom = d00 * d11 - d01 * d01
+    if abs(denom) < 1e-12:
+        return (1.0, 0.0, 0.0)
+    v = (d11 * d20 - d01 * d21) / denom
+    w = (d00 * d21 - d01 * d20) / denom
+    u = 1.0 - v - w
+    return (float(u), float(v), float(w))
+
+
+def _closest_face_uv(point, mesh, face_index, uv_layer):
+    """Interpolate the active UV at the closest point of a source mesh polygon."""
+    face = mesh.polygons[face_index]
+    indices = list(face.vertices)
+    if len(indices) < 3:
+        loop = mesh.loops[face.loop_indices[0]]
+        return tuple(uv_layer.data[loop.index].uv)
+    best = None
+    verts = [mesh.vertices[index].co for index in indices]
+    for tri in range(1, len(indices) - 1):
+        local = (0, tri, tri + 1)
+        abc = [verts[i] for i in local]
+        # Project to the triangle plane; clamping is not critical because QEM vertices
+        # remain very close to the input surface, and fan triangles cover the polygon.
+        weights = _triangle_barycentric(point, abc[0], abc[1], abc[2])
+        projected = abc[0] * weights[0] + abc[1] * weights[1] + abc[2] * weights[2]
+        dist = (Vector(point) - projected).length
+        inside = min(weights) >= -1e-5
+        score = dist + (0.0 if inside else 10.0)
+        if best is None or score < best[0]:
+            best = (score, weights, local)
+    if best is None:
+        return (0.0, 0.0)
+    _, weights, local = best
+    uvs = []
+    for li in local:
+        loop_index = next((lp for lp in face.loop_indices if mesh.loops[lp].vertex_index == indices[li]), face.loop_indices[0])
+        uvs.append(Vector(uv_layer.data[loop_index].uv))
+    uv = uvs[0] * weights[0] + uvs[1] * weights[1] + uvs[2] * weights[2]
+    return (float(uv.x), float(uv.y))
+
+
+def _qem_simplify_wood_preserve_uv(obj, target):
+    """QEM wood reduction for Meshy LODs, with UVs transferred from the LOD0 surface.
+
+    fast_simplification preserves the trunk flare and major limbs far better than
+    Blender collapse at very low budgets.  It does not carry attributes, so each output
+    vertex is projected back onto the input wood surface and inherits interpolated UVs.
+    """
+    try:
+        import fast_simplification
+    except ImportError as exc:
+        raise RuntimeError("fast_simplification is required for Meshy LOD wood reduction") from exc
+    # QEM cannot collapse across the many open boundary loops inherited from Meshy's
+    # interwoven bark shells; it stalls around 480 triangles even at high aggression.
+    # Close those loops in this disposable LOD copy only (LOD0 keeps small-hole filling
+    # and avoids the large fan artifacts), then simplify the closed scaffold.
+    bpy.ops.object.select_all(action="DESELECT")
+    obj.select_set(True)
+    bpy.context.view_layer.objects.active = obj
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.mesh.fill_holes(sides=0)
+    bpy.ops.mesh.normals_make_consistent(inside=False)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    mesh = obj.data
+    positions = np.array([vertex.co[:] for vertex in mesh.vertices], dtype=np.float64)
+    polygons = [tuple(face.vertices) for face in mesh.polygons]
+    triangles = []
+    for face in polygons:
+        for i in range(1, len(face) - 1):
+            triangles.append((face[0], face[i], face[i + 1]))
+    if len(triangles) <= target or not triangles:
+        return False
+    source_mesh = mesh
+    source_uv = source_mesh.uv_layers.active
+    bvh = BVHTree.FromPolygons([tuple(map(float, p)) for p in positions], polygons, all_triangles=False, epsilon=0.0)
+    work_pos = positions
+    work_faces = np.array(triangles, dtype=np.int32)
+    out_pos = out_faces = None
+    for attempt in range(4):
+        agg = 7.0 if len(work_faces) / max(int(target), 1) < 8 else 9.0
+        out_pos, out_faces = fast_simplification.simplify(
+            work_pos, work_faces, target_count=int(target), agg=agg)
+        if len(out_faces) <= int(target) * 1.05:
+            break
+        work_pos = out_pos
+        work_faces = np.asarray(out_faces, dtype=np.int32)
+    print(f"CANOPY_QEM wood {len(triangles)} → {len(out_faces)} triangles (target {target})", flush=True)
+    result = bpy.data.meshes.new(mesh.name + "_wood_qem")
+    result.from_pydata([tuple(map(float, p)) for p in out_pos], [], [tuple(map(int, f)) for f in out_faces])
+    result.update()
+    for material in mesh.materials:
+        result.materials.append(material)
+    if source_uv is not None:
+        uv = result.uv_layers.new(name="UVMap")
+        transferred = []
+        for point in out_pos:
+            nearest, _, face_index, _ = bvh.find_nearest(tuple(map(float, point)))
+            if nearest is None or face_index is None or face_index >= len(source_mesh.polygons):
+                transferred.append((0.0, 0.0))
+            else:
+                transferred.append(_closest_face_uv(nearest, source_mesh, int(face_index), source_uv))
+        for face in result.polygons:
+            face.use_smooth = True
+            for loop_index in face.loop_indices:
+                uv.data[loop_index].uv = transferred[result.loops[loop_index].vertex_index]
+    obj.data = result
+    if mesh.users == 0:
+        bpy.data.meshes.remove(mesh)
+    return True
 
 
 def _pad_degenerate_span(low, high, points):
@@ -185,7 +411,7 @@ def _pad_degenerate_span(low, high, points):
 
 
 def simplify_canopy(obj, target, simplify_wood, source_image, texture_size, planes=3, occlusion=None,
-                    alpha_cutoff=.35, supersample=4, emission_strength=0.0):
+                    alpha_cutoff=.35, supersample=4, emission_strength=0.0, simple_wood=False, qem_wood=False, colour_shade=None, binary_source=False):
     if target < 32:
         raise ValueError("Canopy LOD needs at least 32 triangles")
     planes = int(planes)
@@ -232,7 +458,7 @@ def simplify_canopy(obj, target, simplify_wood, source_image, texture_size, plan
     leaves.sort(key=lambda leaf: tuple(leaf[0]))
     centres = np.array([leaf[0] for leaf in leaves])
     origin = centres.min(axis=0)
-    wood_target = max(12, int(target * .2))
+    wood_target = max(18, int(target * (.24 if qem_wood else .2)))
     cards = planes
 
     def partition(size):
@@ -277,9 +503,29 @@ def simplify_canopy(obj, target, simplify_wood, source_image, texture_size, plan
     mesh.update()
     wood_low = min((vertex.co.z for vertex in mesh.vertices), default=0.0)
     wood_high = max((vertex.co.z for vertex in mesh.vertices), default=0.0)
-    simplify_wood(obj, wood_target)
-    mesh = obj.data
-    restore_vertical_extent(mesh, wood_low, wood_high)
+    if simple_wood or (qem_wood and wood_target < 72):
+        trunk = _simple_trunk_replacement(mesh, obj.name)
+        if trunk is not None:
+            obj.data = trunk
+            if mesh.users == 0:
+                bpy.data.meshes.remove(mesh)
+            mesh = trunk
+        elif qem_wood:
+            _qem_simplify_wood_preserve_uv(obj, wood_target)
+            mesh = obj.data
+            restore_vertical_extent(mesh, wood_low, wood_high)
+        else:
+            simplify_wood(obj, wood_target)
+            mesh = obj.data
+            restore_vertical_extent(mesh, wood_low, wood_high)
+    elif qem_wood:
+        _qem_simplify_wood_preserve_uv(obj, wood_target)
+        mesh = obj.data
+        restore_vertical_extent(mesh, wood_low, wood_high)
+    else:
+        simplify_wood(obj, wood_target)
+        mesh = obj.data
+        restore_vertical_extent(mesh, wood_low, wood_high)
     wood_triangles = sum(len(face.vertices) - 2 for face in mesh.polygons)
     remaining = target - wood_triangles
     while cards > 1 and remaining // (2 * cards) < 1 and remaining >= 2:
@@ -304,7 +550,7 @@ def simplify_canopy(obj, target, simplify_wood, source_image, texture_size, plan
     smooth = [face.use_smooth for face in mesh.polygons]
     wood_faces = len(faces)
     atlas = FoliageAtlas(obj.name + "_foliage", source_image, texture_size, len(groups) * cards, occlusion,
-                         supersample=supersample, alpha_cutoff=alpha_cutoff, emission_strength=emission_strength)
+                         supersample=supersample, alpha_cutoff=alpha_cutoff, emission_strength=emission_strength, colour_shade=colour_shade, binary_source=binary_source)
     for group in groups:
         points = np.concatenate([leaf[1] for leaf in group])
         centre = (points.min(axis=0) + points.max(axis=0)) / 2

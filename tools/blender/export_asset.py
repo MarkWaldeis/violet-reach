@@ -4,6 +4,7 @@ Turns the high-detail SOURCE into the game asset: LOD0 is decimated from the sou
 base colour, normal, roughness, occlusion and emission baked from it; lower LODs are rebuilt or
 decimated from LOD0 and share its textures. Writes <staging_dir>/<id>.raw.glb with nodes <id>_LOD0..n.
 """
+import json
 import math
 import os
 import sys
@@ -23,6 +24,13 @@ from canopy_lod import (  # noqa: E402
 
 asset_dir, export_dir = map(os.path.abspath, vrlib.script_args())
 meta = vrlib.load_meta(asset_dir)
+meshy_export_meta = {}
+meshy_meta_path = os.path.join(asset_dir, "meshy.json")
+if os.path.isfile(meshy_meta_path):
+    try:
+        meshy_export_meta = (json.load(open(meshy_meta_path, encoding="utf-8")).get("export") or {})
+    except (OSError, ValueError):
+        meshy_export_meta = {}
 asset_id = meta["id"]
 tex = int(meta.get("texture_size", 2048))
 lod_tris = meta["lod_triangles"]
@@ -381,7 +389,7 @@ if "canopy_alpha_cutoff" not in meta and "alpha_cutoff" not in meta:
 if meshy_b:
     emission_strength = meshy_finish(lod0, tex)
     images = {}
-    has_canopy = mark_canopy(lod0, source_materials)
+    has_canopy = mark_canopy(lod0, source_materials, min_z_ratio=None)
     if has_canopy:
         canopy_albedo, canopy_occlusion = canopy_textures(source_materials)
         canopy_emission = source_canopy_emission_strength(source_materials)
@@ -509,9 +517,24 @@ for i, target in enumerate(lod_tris[1:], start=1):
     if has_canopy:
         colour = bpy.data.images.get(source.get("canopy_albedo", "")) or images.get("basecolor")
         occlusion = bpy.data.images.get(source.get("canopy_occlusion", "")) or images.get("occlusion")
+    simple_wood_lods = {int(x) for x in meta.get("simple_wood_lods", [])}
+    lod_alpha_cutoff = canopy_alpha_cutoff
+    if meshy_b and canopy_alpha_cutoff is not None:
+        # Far impostors need small interior leaf holes to merge; keeping the LOD0 cutout
+        # threshold makes the coarse crown dissolve into separate cards at distance.
+        lod_alpha_cutoff = canopy_alpha_cutoff * {1: 1.0, 2: .80, 3: .70}.get(i, 1.0)
+    lod_planes_override = meshy_export_meta.get("lod_planes")
     if not has_canopy or colour is None or not simplify_canopy(
-            lod, target, decimate, colour, tex, planes=2 if i == 1 else 3, occlusion=occlusion,
-            alpha_cutoff=canopy_alpha_cutoff, supersample=canopy_atlas_supersample, emission_strength=canopy_emission):
+            lod, target, decimate, colour, tex,
+            planes=int(lod_planes_override) if lod_planes_override else (2 if i == 1 else 3),
+            occlusion=occlusion,
+            alpha_cutoff=lod_alpha_cutoff, supersample=canopy_atlas_supersample,
+            emission_strength=canopy_emission, simple_wood=(i in simple_wood_lods and not meshy_b),
+            qem_wood=meshy_b,
+            # Meshy impostors are projection-baked unlit albedo; without a small
+            # self-shadowing correction they render paler/bluer than the LOD0 cards.
+            colour_shade=(tuple(meshy_export_meta.get("lod_colour_shade") or ()) or ((.88, .90, .65) if i == 1 else (.94, .95, .78))) if meshy_b else None,
+            binary_source=meshy_b):
         decimate(lod, target, preserve_uvs=meshy_b)
     lods.append(lod)
 
