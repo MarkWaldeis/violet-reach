@@ -18,6 +18,7 @@ const {
   evaluateEdgeBreak,
   evaluateFarRockMask,
   evaluateFarScreeFan,
+  evaluateGreenCapMask,
   evaluateMacroGroundBlend,
   evaluateMeadowMosaic,
   evaluateMeadowReliefGradient,
@@ -93,7 +94,7 @@ test("Phase 2 terrain(surface) and transparent Beer-Lambert water material const
   surface.map.dispose();
 });
 
-test("Phase 6 distant rock exposure is slope/height-led and macro weights only modulate it", () => {
+test("Phase 6 distant rock exposure is strictly slope-led: white chalk cliffs on steep faces, lush green caps on high plateaus", () => {
   const slopeDeg = (degrees: number) => 1 - Math.cos(degrees * Math.PI / 180);
 
   for (const macroHint of [0, 0.5, 1]) {
@@ -101,20 +102,30 @@ test("Phase 6 distant rock exposure is slope/height-led and macro weights only m
     assert.equal(evaluateFarRockMask(220, slopeDeg(30), macroHint), 0);
   }
 
-  const low45MacroLow = evaluateFarRockMask(220, slopeDeg(45), 0);
-  const low45MacroHigh = evaluateFarRockMask(220, slopeDeg(45), 1);
-  assert.ok(low45MacroHigh > low45MacroLow);
-  assert.ok(low45MacroHigh - low45MacroLow <= 0.30);
-  assert.ok(evaluateFarRockMask(220, slopeDeg(40), 0.5) < 0.12);
-  assert.ok(evaluateFarRockMask(220, slopeDeg(45), 0.5) > 0.55);
-  assert.ok(evaluateFarRockMask(220, slopeDeg(50), 0.5) > 0.95);
+  // Flat/gentle plateau tops stay 100% green caps even at 550..700 m tableland heights (ref_17/20/22).
+  for (const h of [350, 460, 580, 700]) {
+    assert.equal(evaluateFarRockMask(h, slopeDeg(8), 0.5), 0, `flat plateau at ${h}m stays green`);
+    assert.equal(evaluateFarRockMask(h, slopeDeg(16), 0.5), 0, `tableland cap at ${h}m stays green`);
+    assert.equal(evaluateFarRockMask(h, slopeDeg(24), 0.5), 0, `gentle shoulder at ${h}m stays green`);
+    assert.ok(evaluateGreenCapMask(h, slopeDeg(10), 0) > 0.9, `green cap boost active at ${h}m`);
+  }
+  assert.equal(evaluateGreenCapMask(210, slopeDeg(8), 0), 0, "lowland meadows untouched by plateau cap boost");
+  assert.equal(evaluateGreenCapMask(500, slopeDeg(50), 1), 0, "sheer cliff walls get zero green cap boost");
 
-  assert.equal(evaluateFarRockMask(240, slopeDeg(20), 0.5), 0);
-  assert.ok(evaluateFarRockMask(390, slopeDeg(20), 0.5) > 0.24);
-  const highCap = evaluateFarRockMask(460, slopeDeg(8), 0.5);
-  assert.ok(highCap > 0.35);
-  assert.ok(highCap < 0.75);
-  assert.ok(evaluateFarRockMask(415, slopeDeg(8), 0.5, 1) > evaluateFarRockMask(415, slopeDeg(8), 0.5, 0));
+  // Steep escarpment walls expose white chalk cleanly; macro hints only modulate onset.
+  const low38MacroLow = evaluateFarRockMask(220, slopeDeg(38), 0);
+  const low38MacroHigh = evaluateFarRockMask(220, slopeDeg(38), 1);
+  assert.ok(low38MacroHigh > low38MacroLow);
+  assert.ok(low38MacroHigh - low38MacroLow <= 0.20);
+  assert.ok(evaluateFarRockMask(220, slopeDeg(38), 0.5) > 0.35);
+  assert.ok(evaluateFarRockMask(220, slopeDeg(45), 0.5) > 0.95);
+  assert.ok(evaluateFarRockMask(220, slopeDeg(50), 0.5) > 0.99);
+
+  // High mountain escarpments & MFD gullies soften onset to ~27..36 deg while protecting <25 deg caps.
+  assert.equal(evaluateFarRockMask(240, slopeDeg(32), 0.5), 0);
+  assert.ok(evaluateFarRockMask(500, slopeDeg(33), 0.5) > 0.55);
+  assert.ok(evaluateFarRockMask(500, slopeDeg(38), 0.5) > 0.95);
+  assert.ok(evaluateFarRockMask(420, slopeDeg(32), 0.5, 1) > evaluateFarRockMask(420, slopeDeg(32), 0.5, 0));
 });
 
 test("Phase 6 strata warp follows signed terrain relief and stays bounded relative to tile scale", () => {
@@ -362,7 +373,7 @@ test("midfield meadow relief is an analytic, bounded 14-37 m undulation that sta
   assert.ok(Number.isFinite(far[0]) && Math.hypot(...far) < 0.35);
 });
 
-test("distant mountain tint is identity up close and gives warm sun faces, cool shaded scree, ridges and gullies", () => {
+test("distant mountain tint is identity up close and gives bright neutral chalk sun faces, cool slate shadows, ridges and gullies", () => {
   const base = { aspect: 0, macroAo: 0.72, rock: 1 };
   for (const d of [0, 60, 180]) {
     for (const aspect of [-0.5, 0.5]) for (const macroAo of [0.3, 0.95]) {
@@ -371,13 +382,14 @@ test("distant mountain tint is identity up close and gives warm sun faces, cool 
   }
   const sun = evaluateMountainTint({ ...base, aspect: 0.5, distanceM: 1500 });
   const shade = evaluateMountainTint({ ...base, aspect: -0.5, distanceM: 1500 });
-  assert.ok(sun[0] / sun[2] > 1.15, "sun-facing rock is warm");
-  assert.ok(shade[1] > shade[0] && shade[2] > shade[0], "shaded rock is cooler/greener");
+  assert.ok(sun[0] >= sun[2] && sun[0] / sun[2] < 1.08, "sun-facing chalk stays crisp neutral-ivory without yellow sand cast");
+  assert.ok(shade[2] > shade[1] && shade[1] > shade[0], "shaded chalk cliff pulls cool sky-slate blue");
   const ridge = evaluateMountainTint({ ...base, macroAo: 0.95, distanceM: 1500 });
   const gully = evaluateMountainTint({ ...base, macroAo: 0.40, distanceM: 1500 });
   const lum = (c: number[]) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
   const mid = evaluateMountainTint({ ...base, distanceM: 1500 });
   assert.ok(lum(ridge) > lum(mid) * 1.04 && lum(gully) < lum(mid) * 0.9);
+  assert.ok(gully[2] > gully[0], "gullies shade cool slate instead of muddy warm brown");
   // Vegetated far slopes only get a reduced aspect share, no ridge highlight or rock weathering.
   const veg = evaluateMountainTint({ aspect: 0.5, macroAo: 0.95, rock: 0, distanceM: 1500, lichen: 1, ochre: 1 });
   assert.ok(Math.abs(veg[0] - 1) < Math.abs(sun[0] - 1) * 0.5);
@@ -385,14 +397,14 @@ test("distant mountain tint is identity up close and gives warm sun faces, cool 
 });
 
 test("far scree fans sit at moderate-slope rock feet, never on flat lowland or on the cliff itself", () => {
-  assert.ok(evaluateFarScreeFan(0.12, 0.05, 0.5, 0.5, 1) > 0.5);
+  assert.ok(evaluateFarScreeFan(0.12, 0.05, 0.5, 0.5, 1) > 0.3);
   assert.equal(evaluateFarScreeFan(0.02, 0.0, 0.5, 0.5, 1), 0, "flat ground");
   assert.equal(evaluateFarScreeFan(0.12, 0.05, 0.02, 0.5, 1), 0, "no rock nearby");
   assert.equal(evaluateFarScreeFan(0.30, 0.9, 0.8, 0.5, 1), 0, "the exposed cliff keeps its rock material");
   assert.equal(evaluateFarScreeFan(0.32, 0.02, 0.8, 0.5, 1), 0, "upper slope cutoff also protects aliased curtain faces");
   assert.equal(evaluateFarScreeFan(0.12, 0.05, 0.5, 0.5, 0), 0, "near views keep the authored screeBand");
   assert.ok(evaluateFarScreeFan(0.12, 0.05, 0.5, 0.40, 1) > evaluateFarScreeFan(0.12, 0.05, 0.5, 0.85, 1), "gully-led");
-  for (let s = 0; s <= 0.5; s += 0.05) assert.ok(evaluateFarScreeFan(s, 0, 1, 0.3, 1) <= 0.6 + 1e-12);
+  for (let s = 0; s <= 0.5; s += 0.05) assert.ok(evaluateFarScreeFan(s, 0, 1, 0.3, 1) <= 0.38 + 1e-12);
 });
 
 test("near cliff noise cannot create chalk downhill of the geological cliff slope", () => {

@@ -86,11 +86,11 @@
   },
   "chalk_rock": {
    "tile_m": 4.0,
-   "mean_srgb": "#B0A893",
-   "palette": "canyon_chalk",
-   "palette_srgb": "#BCB296",
-   "delta_e": 5.32,
-   "roughness_mean": 0.82,
+   "mean_srgb": "#D6D5D2",
+   "palette": "#E3E2DC",
+   "palette_srgb": "#E3E2DC",
+   "delta_e": 4.83,
+   "roughness_mean": 0.879,
    "files": [
     "1k/chalk_rock_albedo.webp",
     "1k/chalk_rock_normal.webp",
@@ -99,11 +99,11 @@
   },
   "strata_rock": {
    "tile_m": 4.0,
-   "mean_srgb": "#B2A996",
-   "palette": "canyon_chalk:0.6+canyon_strata:0.4",
-   "palette_srgb": "#B0A58D",
-   "delta_e": 3.29,
-   "roughness_mean": 0.84,
+   "mean_srgb": "#D4D4D2",
+   "palette": "#E2E1DB",
+   "palette_srgb": "#E2E1DB",
+   "delta_e": 5.03,
+   "roughness_mean": 0.879,
    "files": [
     "1k/strata_rock_albedo.webp",
     "1k/strata_rock_normal.webp",
