@@ -6,7 +6,7 @@ import numpy as np
 
 
 class FoliageAtlas:
-    def __init__(self, name, source, size, count, occlusion=None, supersample=4, alpha_cutoff=.35, emission_strength=0.0):
+    def __init__(self, name, source, size, count, occlusion=None, supersample=4, alpha_cutoff=.35, emission_strength=0.0, colour_shade=None, binary_source=False):
         self.size = size
         self.columns = math.ceil(math.sqrt(count))
         self.tile = size // self.columns
@@ -17,11 +17,16 @@ class FoliageAtlas:
             raise ValueError("Foliage atlas supersampling must be between 1 and 8")
         self.alpha_cutoff = float(alpha_cutoff)
         self.emission_strength = float(emission_strength)
+        self.colour_shade = np.array(colour_shade, dtype=np.float32) if colour_shade is not None else None
+        self.binary_source = bool(binary_source)
         if not 0 <= self.alpha_cutoff <= 1:
             raise ValueError("Foliage alpha cutoff must be between 0 and 1")
         self.pixels = np.zeros((size, size, 4), dtype=np.float32)
         self.source = np.array(source.pixels[:], dtype=np.float32).reshape(source.size[1], source.size[0], 4)
         self.occlusion = np.array(occlusion.pixels[:], dtype=np.float32).reshape(occlusion.size[1], occlusion.size[0], 4) if occlusion else None
+        # Texels below the LOD0 cutout are absent; fractional alpha above it is
+        # composited so partially transparent source edges keep the same coverage.
+        self.source_cutoff = max(float(alpha_cutoff), .34)
         self.source_constant = self.source[0, 0].copy() if np.all(self.source == self.source[0, 0]) else None
         self.occlusion_constant = (self.occlusion[0, 0].copy() if self.occlusion is not None
                                    and np.all(self.occlusion == self.occlusion[0, 0]) else None)
@@ -142,7 +147,11 @@ class FoliageAtlas:
                 colour = np.broadcast_to(self.source_constant, (len(local_y), 4))
             else:
                 colour = self._sample_nearest(self.source, coordinates)
-            coverage = np.clip(colour[:, 3], 0, 1).astype(np.float32)
+            if self.binary_source:
+                coverage = (colour[:, 3] >= self.source_cutoff).astype(np.float32)
+            else:
+                coverage = colour[:, 3].copy()
+                coverage[coverage < self.source_cutoff] = 0.0
             visible = coverage > 0
             if not visible.any():
                 continue
@@ -168,6 +177,8 @@ class FoliageAtlas:
         colour = np.zeros((self.tile, self.tile, 3), dtype=np.float32)
         colour_numerator = colour_sum.reshape(self.tile, factor, self.tile, factor, 3).sum(axis=(1, 3))
         np.divide(colour_numerator, alpha_sum[..., None], out=colour, where=alpha_sum[..., None] > 1e-7)
+        if self.colour_shade is not None:
+            colour *= self.colour_shade
         tile[..., :3] = colour
         tile[..., 3] = alpha
         if ao_sum is not None:
@@ -191,7 +202,11 @@ class FoliageAtlas:
         nodes, links = material.node_tree.nodes, material.node_tree.links
         shader = nodes["Principled BSDF"]
         shader.inputs["Metallic"].default_value = 0
-        shader.inputs["Roughness"].default_value = .76
+        shader.inputs["Roughness"].default_value = .92
+        if "Specular IOR Level" in shader.inputs:
+            shader.inputs["Specular IOR Level"].default_value = .02
+        elif "Specular" in shader.inputs:
+            shader.inputs["Specular"].default_value = .02
         texture = nodes.new("ShaderNodeTexImage")
         texture.image = self.image
         links.new(texture.outputs["Color"], shader.inputs["Base Color"])

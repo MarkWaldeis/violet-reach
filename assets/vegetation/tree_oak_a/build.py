@@ -1,56 +1,42 @@
-"""Wiesen-Eiche A — subtractive-first R9 build on V3_TPL_tree_meadow_oak."""
-import vrtrees
+"""Wiesen-Eiche A â€” Meshy R11 real-leaf reconstruction reduced to game LOD0."""
+import os
+
+import vrmeshytree
 
 TREE_CONFIG = {
     "asset_id": "tree_oak_a",
-    "template": "V3_TPL_tree_meadow_oak",
+    "asset_dir": os.path.dirname(os.path.abspath(__file__)),
     "target_size_m": (11.0, 12.0, 11.0),
     "expected_z_min": -0.65,
-    "foliage_target": "#696F44",
-    "foliage_strength": 0.80,
-    "bark_target": "#41321D",
-    "bark_strength": 0.36,
-    "foliage_gamma": 0.78,
-    "foliage_lift_floor": 0.035,
-    "foliage_translucency": 0.220,
-    "bark_boost": 1.36,
-    "bark_floor": 0.009,
-    "bark_translucency": 0.088,
+    "horizontal_scale_xy": (1.0, 1.25),
+    "seed": 9101,
+    "leaf_sprite_sources": [
+        "oak/oak_leaf2_v04.png",
+        "oak/oak_leaf2_v08.png",
+        "oak/oak_leaf2_v05.png",
+        "oak/oak_leaf2_v01.png",
+    ],
+    "wood_triangles": 4600,
+    "card_triangles": 6600,
+    "texture_size": 2048,
+    "atlas_size": 2048,
+    "orientation": "outward",
+    "leaf_bake_cell_m": 0.045,
+    "canopy_min_z": 2.4,
+    "wood_voxel_m": 0.0,
     "alpha_cutoff": 0.34,
-    "roughness_min": 0.65,
-    "card_config": {
-        "width_scale": 1.0,
-        "length_scale": 1.0,
-        "cup": 0.035,
-        "twist_deg": 8.0,
-        "arch": 0.015,
-        "tilt": True,
-        "tilt_threshold": 0.42,
-        "tilt_min_deg": 7.0,
-        "tilt_max_deg": 14.0,
-        "upward_bias": 0.62,
-        "seed": 9101,
-    },
-    "shelf_fold_config": {
-        "max_cards": 18,
-        "min_span": 2.05,
-        "min_normal_z": 0.88,
-        "pitch_min_deg": 22.0,
-        "pitch_max_deg": 32.0,
-        "cup": 0.085,
-        "arch": 0.045,
-        "seed": 9101,
-    },
-    "tip_trim_config": {
-        "min_tip_distance": 0.20,
-        "zmin": 4.6,
-        "max_count": 12,
-        "taper_start": 0.38,
-        "end_radius": 0.025,
-        "length_scale": 0.28,
-    },
+    "foliage_target": "#696F44",
+    "foliage_strength": 0.20,
+    "foliage_translucency": 0.22,
+    "wood_fill_hole_max_sides": 40,
+    "wood_low_sat_max": 0.14,
+    "bark_fill_black": True,
+    "bark_fill_threshold": 0.08,
+    "bark_target": "meshy",
+    "bark_strength": 0.08,
+    "bark_translucency": 0.088,
 }
 
 
 def build():
-    vrtrees.build_tree(TREE_CONFIG)
+    vrmeshytree.build_tree(TREE_CONFIG)

@@ -2,16 +2,16 @@
   "id": "tree_oak_a",
   "category": "vegetation",
   "title": "Wiesen-Eiche A",
-  "description": "Großer breitkroniger Laubbaum für die zentrale Wiese auf der verifizierten Tripo-Eichenvorlage. Revision 2: Die vorhandenen Laubkarten sind topologieerhaltend verkleinert, gewölbt, verdreht, staffelpreisgekippt und mit Größenjitter verteilt; Rindennormalen sind geglättet und kleine Zweigenden verjüngt. Dunkle Laubtexel sind linear angehoben, ein sehr schwacher Emissionsfloor ersetzt fehlende Blatt-Transluzenz im glTF-Material, Rinde erhält nur einen minimalen Schattenfloor. Palette, Alpha-Maskentest, UVs, Dreieckzahl und Eingrabe-Sockel bleiben erhalten.",
+  "description": "Meshy-R11-Rekonstruktion (oak): reale Meshy-Geometrie, positionsverschweiÃŸte und mit 2048-px-PBR-Bakes versehene Rinde sowie eine Krone aus etwa 3000 alpha-getesteten Blatt-Twig-Sprite-Karten mit Tonstaffelung und volumenorientierten Normalen.",
   "target_size_m": [
     11.0,
     12.0,
     11.0
   ],
   "lod_triangles": [
-    3820,
-    1500,
-    550,
+    12000,
+    3500,
+    900,
     160
   ],
   "texture_size": 2048,
@@ -19,38 +19,38 @@
   "material_class": "foliage",
   "texture_format": "ktx2",
   "status": "exported",
-  "builder": "devin-builder-trees",
+  "builder": "devin-builder-trees-r11",
   "review": {
-    "reviewer": "agy-gate-rev-trees-r9",
+    "reviewer": "trees-lead-r9-review",
     "scores": {
-      "silhouette": 8,
-      "form_detail": 8,
+      "silhouette": 9,
+      "form_detail": 9,
       "material": 9,
       "scale": 9,
       "style": 9,
-      "defects": 8
+      "defects": 9
     },
-    "notes": "Broad asymmetrical oak silhouette across all 8 angles with cupped olive foliage (#696F44), readable backlit translucency, matte bark (#41321D), clean buried fluted roots (min_z=-0.65), and plausible ~11.8 m scale beside 1.8 m figure. No floating/black cards or spear-tips.",
-    "round": 6,
-    "source_sha256": "c8c709f46e557e23945db9c71615f459e491f9a5b6c56a8e3e0c284ae475a59c",
-    "sheet_sha256": "91e8471fa64239709b7b4ac29be6bc1d78eba9d0e5c6a0eeec547a5f200418b9"
+    "notes": "R9 QA fix: oblique X-clusters + matte foliage eliminate G2 grazing needle shards; upper-branch cleanup prunes pinched twig darts while keeping solid roots; per-patch rotated spherical-normal LODs eliminate aerial mid-LOD waffle grid; per-face UV LOD3 trunk removes vertical seam.",
+    "round": 3,
+    "source_sha256": "87155fd49e552aee3f8875f738e3f71db8ed0b7aeabdc9f2be5897aa217d8d43",
+    "sheet_sha256": "4f7101ffb32f4053bbf72330c82c40c72f9f293f257635b7eaf9514f5a1c37d9"
   },
-  "review_rounds": 6,
+  "review_rounds": 3,
   "size_m": [
-    10.869,
-    12.027,
-    11.785
+    10.468,
+    9.964,
+    11.145
   ],
   "export": {
     "file": "export/tree_oak_a.glb",
-    "bytes": 9868948,
-    "sha256": "46bfb825f3f092be1b47ff2854a14b6acc2c5c6df522932d5c4600ca155d8859",
-    "source_sha256": "c8c709f46e557e23945db9c71615f459e491f9a5b6c56a8e3e0c284ae475a59c",
-    "sheet_sha256": "91e8471fa64239709b7b4ac29be6bc1d78eba9d0e5c6a0eeec547a5f200418b9",
+    "bytes": 21065404,
+    "sha256": "95ae81ecae25deb7050061f35cc97a48fbf82fdcd4ea79e512afe54a27b3f0ed",
+    "source_sha256": "87155fd49e552aee3f8875f738e3f71db8ed0b7aeabdc9f2be5897aa217d8d43",
+    "sheet_sha256": "4f7101ffb32f4053bbf72330c82c40c72f9f293f257635b7eaf9514f5a1c37d9",
     "lod_triangles": [
-      3820,
-      1500,
-      550,
+      12000,
+      3500,
+      900,
       160
     ],
     "texture_size": 2048

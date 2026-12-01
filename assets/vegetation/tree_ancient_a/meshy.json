@@ -1,0 +1,55 @@
+{
+  "asset": "tree_ancient_a",
+  "class": "B",
+  "image": {
+    "task_id": null,
+    "resource": "grok-image",
+    "ai_model": "grok image_gen",
+    "file": "tree_ancient_a/image/r11_ancient_v03.png",
+    "sha256": "1e318dfbf7705a13888f62a616a7ec9fc78d10452a034f4345cba5d3901da005"
+  },
+  "model": {
+    "task_id": "01a22de3-0201-71cd-a686-90273e3beedd",
+    "resource": "image-to-3d",
+    "model_type": "standard",
+    "ai_model": "meshy-7.1",
+    "texture_model": "meshy-7",
+    "enable_pbr": true,
+    "texture_resolution": "4k",
+    "texture_prompt": "photorealistic tree bark and foliage, even neutral lighting, no baked shadows",
+    "credits": 30,
+    "file": "tree_ancient_a/model/R11-p1/model.glb",
+    "sha256": "c56fb2e4bdc7d1ec52baac2e4d63d19a6bc9d0f9feb6f5c00b41136c0cf793b8",
+    "remove_lighting": true
+  },
+  "leaf_sprites": [
+    {
+      "file": "tree_ancient_a/image/leaf_v01.png",
+      "sha256": "033468beffae83c4e55e5b4ab6a2208dd71368e4d456b6cc39bb8619b203c64b",
+      "source": "trees_r11/ancient/ancient_leaf2_v08.png",
+      "resource": "grok-image",
+      "ai_model": "grok image_gen"
+    },
+    {
+      "file": "tree_ancient_a/image/leaf_v02.png",
+      "sha256": "ea7020eb9a5e234ec1cc69c48d018200b43c7ec00b166ecd173da17fbe3a8fd3",
+      "source": "trees_r11/ancient/ancient_leaf2_v01.png",
+      "resource": "grok-image",
+      "ai_model": "grok image_gen"
+    },
+    {
+      "file": "tree_ancient_a/image/leaf_v03.png",
+      "sha256": "b5547041fd48995965e8b1ee1e085cd3b45f3f415329efbf33c17a69d1daa2a6",
+      "source": "trees_r11/ancient/ancient_leaf2_v02.png",
+      "resource": "grok-image",
+      "ai_model": "grok image_gen"
+    },
+    {
+      "file": "tree_ancient_a/image/leaf_v04.png",
+      "sha256": "4537b7cda8a834852c989b0d64c19c54a91844420e48f5fcb060d17849f1d5af",
+      "source": "trees_r11/ancient/ancient_leaf2_v03.png",
+      "resource": "grok-image",
+      "ai_model": "grok image_gen"
+    }
+  ]
+}
