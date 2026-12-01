@@ -41,19 +41,20 @@ const MACRO_SIZE = 8192;
 // CPU mirrors of the small geological scalars used by the TSL shader below.
 // Keeping the thresholds in one place lets the Node tests verify the slope/height-led
 // rock model without evaluating WebGPU nodes in a browser.
-const FAR_ROCK_SLOPE_START = 0.215; // 1 - normal.y; soft onset near 38 deg terrain slope
-const FAR_ROCK_SLOPE_END = 0.345; // fully exposed near 49 deg terrain slope
-const FAR_ROCK_ALPINE_SLOPE_START = 0.030; // approx. 14 deg
-const FAR_ROCK_ALPINE_SLOPE_END = 0.100; // approx. 26 deg
-const FAR_ROCK_ALPINE_HEIGHT_START = 315;
-const FAR_ROCK_ALPINE_HEIGHT_END = 400;
-const FAR_ROCK_CAP_HEIGHT_START = 420;
-const FAR_ROCK_CAP_HEIGHT_END = 490;
-const FAR_ROCK_MACRO_BASE = 0.78;
-const FAR_ROCK_MACRO_RANGE = 0.44;
-const FAR_ROCK_NOISE_JITTER = 0.032;
-const FAR_ROCK_GRAIN_JITTER = 0.020;
-const FAR_ROCK_HEIGHT_JITTER_M = 24.0;
+// Aligned with mountains-geo escarpment/tableland contract: flat/gentle plateau caps (0..25 deg)
+// stay lush green even at 500..700m+, while steep escarpment walls (33..43 deg lowland, 27..36 deg
+// alpine faces/chutes) cleanly expose bright white stratified chalk limestone.
+const FAR_ROCK_SLOPE_START = 0.190; // 1 - normal.y; escarpment cliff onset near 36.0 deg
+const FAR_ROCK_SLOPE_END = 0.275; // fully exposed white chalk wall near 43.5 deg
+const FAR_ROCK_ALPINE_SLOPE_START = 0.120; // ~28.4 deg: keeps <25 deg tableland caps lush green
+const FAR_ROCK_ALPINE_SLOPE_END = 0.205; // ~37.3 deg: crisp mountain cliff faces & MFD gullies
+const FAR_ROCK_ALPINE_HEIGHT_START = 340;
+const FAR_ROCK_ALPINE_HEIGHT_END = 480;
+const FAR_ROCK_MACRO_BASE = 0.92;
+const FAR_ROCK_MACRO_RANGE = 0.16;
+const FAR_ROCK_NOISE_JITTER = 0.028;
+const FAR_ROCK_GRAIN_JITTER = 0.036;
+const FAR_ROCK_HEIGHT_JITTER_M = 28.0;
 // Near cliffs: slope noise may erode the rock boundary, but it must not create chalk exposure
 // downhill of the geological slope threshold. Positive breakup is therefore gated on slopes that
 // are already at/inside the cliff band; negative breakup remains omnidirectional edge erosion.
@@ -163,26 +164,32 @@ const MEADOW_RELIEF_NEAR_END = 30;
 const MEADOW_RELIEF_PHASE_MACRO = 4.0;
 const MEADOW_RELIEF_PHASE_MOSAIC = 3.0;
 
-// Distant mountains: break the clay/paper look with cheap hue structure from existing signals only —
-// sun aspect (warm sun-facing vs. cool greener shaded scree), macro AO as ridge/gully proxy (AO ~0.43..0.89
-// on rock, 5-95 %), alpine-scale lichen/ochre weathering from alias-free trig fields and pale scree fans.
+// Distant mountains: crisp bright warm-ivory chalk limestone walls with deep neutral-charcoal rock
+// crevices and lush green plateau caps (ref_17, ref_20, ref_22) — neither warm tan sand nor blue snow.
 const MOUNTAIN_TINT_DIST_START = 180;
 const MOUNTAIN_TINT_DIST_END = 520;
-const MOUNTAIN_ASPECT_GAIN = 2.4; // |n.xz| ~0.4 on 25 deg slopes reaches full warm/cool
+const MOUNTAIN_ASPECT_GAIN = 2.4; // |n.xz| ~0.4 on 25 deg slopes reaches full sunlit/shaded split
 const MOUNTAIN_VEG_ASPECT_SHARE = 0.35;
-const MOUNTAIN_RIDGE_AO_START = 0.80;
-const MOUNTAIN_RIDGE_AO_END = 0.93;
-const MOUNTAIN_GULLY_AO_START = 0.68;
-const MOUNTAIN_GULLY_AO_END = 0.45;
+const MOUNTAIN_RIDGE_AO_START = 0.78;
+const MOUNTAIN_RIDGE_AO_END = 0.92;
+const MOUNTAIN_GULLY_AO_START = 0.70;
+const MOUNTAIN_GULLY_AO_END = 0.44;
 export const MOUNTAIN_TINTS = {
-  sunWarm: [1.07, 1.01, 0.89],
-  shadeCool: [0.88, 0.95, 0.93],
-  ridge: [1.09, 1.06, 0.99],
-  gully: [0.80, 0.87, 0.84],
-  lichen: [0.88, 0.93, 0.82],
-  ochre: [1.06, 0.96, 0.82],
+  sunWarm: [1.08, 1.04, 0.96],
+  shadeCool: [0.78, 0.81, 0.85],
+  ridge: [1.10, 1.08, 1.04],
+  gully: [0.62, 0.61, 0.59],
+  lichen: [0.80, 0.88, 0.74],
+  ochre: [0.96, 0.91, 0.82],
 } as const;
-const FAR_SCREE_MAX = 0.6;
+const FAR_SCREE_MAX = 0.22;
+// Bright warm-ivory chalk baseline (linear RGB -> ~#CCC9BF sRGB, matching ivory stone monuments & F4 cliffs).
+const CHALK_DISTANT_LINEAR = [0.60, 0.58, 0.52] as const;
+const CHALK_CREVICE_TINT = [0.46, 0.44, 0.40] as const;
+const GREEN_CAP_HEIGHT_START = 225;
+const GREEN_CAP_HEIGHT_END = 310;
+const GREEN_CAP_SLOPE_FLAT = 0.06;
+const GREEN_CAP_SLOPE_MAX = 0.17;
 
 function clampNumber(value: number, min = 0, max = 1): number {
   return Math.min(max, Math.max(min, value));
@@ -195,8 +202,9 @@ function smoothstepNumber(edge0: number, edge1: number, value: number): number {
 
 /**
  * Numeric mirror of the distant-rock mask. `slope01` is the shader's `1 - normal.y`
- * measure, not degrees. Macro weight only scales an existing geological exposure;
- * it can never create rock on flat lowland by itself.
+ * measure, not degrees. Strictly slope-led so flat/gentle plateau tops (0..25 deg) stay
+ * lush green caps even at 500..700m+, while steep escarpment walls cleanly expose white chalk.
+ * Macro weight only modulates an existing geological exposure; it never creates rock on flatland.
  */
 export function evaluateFarRockMask(
   heightM: number,
@@ -210,12 +218,20 @@ export function evaluateFarRockMask(
   const organicHeightM = heightM + (broadVariation - 0.5) * FAR_ROCK_HEIGHT_JITTER_M;
   const slopeExposure = smoothstepNumber(FAR_ROCK_SLOPE_START, FAR_ROCK_SLOPE_END, slope01 + jitter);
   const alpineSlopeExposure = smoothstepNumber(FAR_ROCK_ALPINE_HEIGHT_START, FAR_ROCK_ALPINE_HEIGHT_END, organicHeightM)
-    * smoothstepNumber(FAR_ROCK_ALPINE_SLOPE_START, FAR_ROCK_ALPINE_SLOPE_END, slope01 + jitter * 0.5)
-    * 0.78;
-  const alpineCapExposure = smoothstepNumber(FAR_ROCK_CAP_HEIGHT_START, FAR_ROCK_CAP_HEIGHT_END, organicHeightM) * 0.92;
-  const geologicalExposure = Math.max(slopeExposure, alpineSlopeExposure, alpineCapExposure);
+    * smoothstepNumber(FAR_ROCK_ALPINE_SLOPE_START, FAR_ROCK_ALPINE_SLOPE_END, slope01 + jitter * 0.5);
+  const geologicalExposure = Math.max(slopeExposure, alpineSlopeExposure);
   const macroModulation = FAR_ROCK_MACRO_BASE + FAR_ROCK_MACRO_RANGE * clampNumber(macroHint);
   return clampNumber(geologicalExposure * macroModulation);
+}
+
+/**
+ * Numeric mirror of the elevated green plateau/ledge cap boost. Active on flatter non-cliff
+ * tablelands and mountain benches above the valley floor, zero on lowland meadows and sheer cliffs.
+ */
+export function evaluateGreenCapMask(heightM: number, slope01: number, cliffMask: number): number {
+  const elevation = smoothstepNumber(GREEN_CAP_HEIGHT_START, GREEN_CAP_HEIGHT_END, heightM);
+  const flatness = 1 - smoothstepNumber(GREEN_CAP_SLOPE_FLAT, GREEN_CAP_SLOPE_MAX, slope01);
+  return clampNumber(elevation * flatness * (1 - clampNumber(cliffMask)));
 }
 
 /**
@@ -743,7 +759,7 @@ export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContact
   const microAoFade = smoothstep(18, 95, dist).oneMinus();
   const microNormalFade = smoothstep(8, 42, dist).oneMinus();
   const closeTileFade = smoothstep(12.0, 48.0, dist);
-  const cliffNormalFade = smoothstep(60, 1200, dist).oneMinus().mul(0.60).add(0.40);
+  const cliffNormalFade = smoothstep(80, 1800, dist).oneMinus().mul(0.45).add(0.55);
 
   // Lean 4-noise budget (3 planar + 1 cliff strata, matching p2-r14 ALU) with pure-trig domain warp (+-48 m):
   // breaks smooth velvet hills into sweeping 140m/55m/18m islands without circular polka-dots or extra noise cost.
@@ -938,12 +954,12 @@ export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContact
     return { albedo: alb, deltaWorld, orh };
   };
 
-  const cChalkFine = sampleWallCliff(6, 9.5, true, 0.45);
-  const cStrataMacro = sampleWallCliff(7, 64.0, false, 1.0);
+  const cChalkFine = sampleWallCliff(6, 11.5, true, 0.55);
+  const cStrataMacro = sampleWallCliff(7, 118.0, true, 1.35);
 
-  // Genuine steep cliffs near; distant exposure is led by terrain slope/elevation. MacroWB only
-  // scales that geological exposure (0.78..1.22x), so low flatland can never turn into rock
-  // merely because a blurred macro weight or strata fraction is nonzero there.
+  // Genuine steep cliffs near; distant exposure is strictly slope-led (aligned with mountains-geo
+  // escarpments & tablelands). Flat/gentle plateau caps stay lush green even at 500..700m+, while
+  // steep walls expose bright white stratified chalk limestone.
   const farLod = smoothstep(70, 220, dist);
   const nearRockBreakup = cChalkFine.orh.b.sub(0.5).mul(0.085).add(smallNoise.sub(0.5).mul(0.042)).add(macro18.sub(0.5).mul(0.038));
   // Directional breakup (see evaluateNearCliffMask): noise can erode cliff edges everywhere, but
@@ -958,28 +974,33 @@ export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContact
   const screeBandBase = smoothstep(0.135, 0.245, geomSlope.add(screeJitter)).mul(nearCliffBase.oneMinus()).mul(farLod.oneMinus());
   const screeBand = nearScreeEnabled ? screeBandBase : float(0);
   const farRockHint = macroWB.b.add(macroWB.a).clamp(0, 1);
-  const farRockJitter = macro18.sub(0.5).mul(FAR_ROCK_NOISE_JITTER).add(cChalkFine.orh.b.sub(0.5).mul(FAR_ROCK_GRAIN_JITTER));
+  const farRockGrain = mix(cChalkFine.orh.b, cStrataMacro.orh.b, smoothstep(140, 520, dist));
+  const farRockJitter = macro18.sub(0.5).mul(FAR_ROCK_NOISE_JITTER).add(farRockGrain.sub(0.5).mul(FAR_ROCK_GRAIN_JITTER));
   const organicRockHeight = p.y.add(macro55.sub(0.5).mul(FAR_ROCK_HEIGHT_JITTER_M));
   const slopeExposure = smoothstep(FAR_ROCK_SLOPE_START, FAR_ROCK_SLOPE_END, geomSlope.add(farRockJitter));
   const alpineSlopeExposure = smoothstep(FAR_ROCK_ALPINE_HEIGHT_START, FAR_ROCK_ALPINE_HEIGHT_END, organicRockHeight)
-    .mul(smoothstep(FAR_ROCK_ALPINE_SLOPE_START, FAR_ROCK_ALPINE_SLOPE_END, geomSlope.add(farRockJitter.mul(0.5))))
-    .mul(0.78);
-  const alpineCapExposure = smoothstep(FAR_ROCK_CAP_HEIGHT_START, FAR_ROCK_CAP_HEIGHT_END, organicRockHeight).mul(0.92);
-  const geologicalRock = slopeExposure.max(alpineSlopeExposure).max(alpineCapExposure);
+    .mul(smoothstep(FAR_ROCK_ALPINE_SLOPE_START, FAR_ROCK_ALPINE_SLOPE_END, geomSlope.add(farRockJitter.mul(0.5))));
+  const geologicalRock = slopeExposure.max(alpineSlopeExposure);
   const macroRockModulation = farRockHint.mul(FAR_ROCK_MACRO_RANGE).add(FAR_ROCK_MACRO_BASE);
   const farCliff = geologicalRock.mul(macroRockModulation).clamp(0, 1);
   const cliffMask = mix(nearCliff, farCliff, farLod);
   const normal = mix(smoothNormal, geomNormal, cliffMask.mul(farLod.oneMinus())).normalize();
   const slope = normal.y.abs().oneMinus();
   const north = normal.z.negate().max(0);
+  const greenCapMask = smoothstep(GREEN_CAP_HEIGHT_START, GREEN_CAP_HEIGHT_END, p.y)
+    .mul(smoothstep(GREEN_CAP_SLOPE_FLAT, GREEN_CAP_SLOPE_MAX, geomSlope).oneMinus())
+    .mul(cliffMask.oneMinus());
 
   // Rolling, sweeping multi-scale hill transitions (140m / 55m / 18m) inspired by ref_09_crescent_grass.jpg:
   // wide smoothsteps prevent sharp dark cow-spots while keeping warm sunlit olive, pale dry-grass & earthy soil reads.
-  const ridgeExposure = smoothstep(0.03, 0.18, slope).mul(0.22).add(smoothstep(18, 96, p.y.sub(180)).mul(0.16));
+  // Elevated plateau caps suppress excess dry-straw/soil washout so tablelands read lush green above white chalk walls.
+  const ridgeExposure = smoothstep(0.03, 0.18, slope).mul(0.22).add(smoothstep(18, 96, p.y.sub(180)).mul(0.16))
+    .mul(greenCapMask.mul(0.75).oneMinus());
   const drySignal = macro140.mul(0.45).add(macro55.mul(0.38)).add(macro18.mul(0.17))
     .add(ridgeExposure)
     .sub(hollow.mul(0.32))
-    .sub(damp.mul(0.16));
+    .sub(damp.mul(0.16))
+    .sub(greenCapMask.mul(0.28));
   const dryIsland = smoothstep(0.14, 0.86, drySignal);
 
   const dampMod = damp.mul(macro18.mul(0.55).add(0.45));
@@ -989,11 +1010,13 @@ export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContact
     .add(hollow.mul(0.42))
     .add(north.mul(0.26))
     .add(dampMod.mul(0.22))
+    .add(greenCapMask.mul(0.28))
     .sub(dryIsland.mul(0.32));
   const mossIsland = smoothstep(0.24, 0.90, mossSignal);
 
-  const soilPatch = smoothstep(0.38, 0.88, earthField.mul(0.50).add(macro18.mul(0.32)).add(macroGrainField.mul(0.18)));
-  const slopeSoil = smoothstep(0.085, 0.22, geomSlope).mul(0.30);
+  const soilPatch = smoothstep(0.38, 0.88, earthField.mul(0.50).add(macro18.mul(0.32)).add(macroGrainField.mul(0.18)))
+    .mul(greenCapMask.mul(0.65).oneMinus());
+  const slopeSoil = smoothstep(0.085, 0.22, geomSlope).mul(0.30).mul(greenCapMask.mul(0.70).oneMinus());
 
   // Resolved midfield scree is a soil matrix with sparse clasts, not a solid pale gravel carpet.
   // Close range keeps the original detailed balance; by ~140 m the fan is softer and darker.
@@ -1271,36 +1294,49 @@ export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContact
     .add(lGravel.orh.mul(bw5))
     .add(lMoss.orh.mul(bw6));
 
-  // Distance-scaled fractured limestone strata for both near hero cliffs (G7) and far mountains.
-  // The vertical phase shares the wall UV terrain warp, so ledges undulate around ridges, shoulders
-  // and hollows rather than locking to a single world-horizontal elevation or a directional sine axis.
-  const strataY = p.y.sub(strataWarpForScale(64.0, 0.9));
+  // Distance-scaled fractured warm-ivory chalk limestone strata (ref_17/20/22).
+  // Completely non-periodic: combines irregular Grok chalk/strata PBR textures (11.5 m close/mid +
+  // 118 m domain-warped macro crags) with non-periodic 3D ledge noise and photogrammetry crevice AO,
+  // avoiding any orthogonal/waffle grid artefacts while delivering deep rocky fracture contrast.
+  const strataY = p.y.sub(strataWarpForScale(72.0, 1.0));
   // The 3D ledge noise only feeds cliff colour/normal terms that are mixed in by cliffMask: skip it where that is 0.
   const bandBroad = select(cliffMask.greaterThan(0),
-    mx_noise_float(vec3(p.x.mul(0.008), strataY.mul(0.11), p.z.mul(0.008))).mul(0.5).add(0.5), float(0.5));
-  const ledgeStep = smoothstep(0.28, 0.72, bandBroad);
-  const bandShift = ledgeStep.mul(0.68).add(cChalkFine.orh.b.mul(0.32));
+    mx_noise_float(vec3(p.x.mul(0.0065), strataY.mul(0.085), p.z.mul(0.0065))).mul(0.5).add(0.5), float(0.5));
+  const ledgeStep = smoothstep(0.24, 0.76, bandBroad);
+  const bandShift = ledgeStep.mul(0.62).add(cChalkFine.orh.b.mul(0.22)).add(cStrataMacro.orh.b.mul(0.16));
 
-  const chalkCol = cChalkFine.albedo.mul(vec3(1.07, 1.03, 0.95));
-  const strataCol = cStrataMacro.albedo.mul(vec3(0.84, 0.80, 0.72));
+  // Crisp warm-ivory chalk limestone albedo (matches foreground F4 cliffs & monuments; never blue snow or tan sand).
+  const chalkCol = cChalkFine.albedo.mul(vec3(0.98, 0.95, 0.88)).clamp(0, 0.86);
+  const strataCol = cStrataMacro.albedo.mul(vec3(0.92, 0.89, 0.82)).clamp(0, 0.82);
   const macroRockWeight = macroWB.b.add(macroWB.a).max(0.001);
   const macroStrataRatio = macroWB.a.div(macroRockWeight).clamp(0, 1);
   const strataMix = smoothstep(0.10, 0.82, bandShift).mul(0.52).add(0.36)
     .add(macroStrataRatio.sub(0.5).mul(0.16))
     .clamp(0, 0.94);
-  const cliffFarMix = smoothstep(35, 320, dist).mul(0.62).add(strataMix.mul(0.38)).clamp(0, 1);
+  const cliffFarMix = smoothstep(45, 360, dist).mul(0.58).add(strataMix.mul(0.42)).clamp(0, 1);
   const distantCliffCalm = smoothstep(DISTANT_CLIFF_CALM_START, DISTANT_CLIFF_CALM_END, dist);
-  const strataToneDetail = mix(float(0.72), float(1.14), ledgeStep);
-  const strataTone = mix(strataToneDetail, float(1), distantCliffCalm.mul(0.55));
-  const cliffAlbedoDetail = mix(chalkCol, strataCol, cliffFarMix).mul(strataTone);
-  const distantRockSwatch = swatch("canyon_chalk").clone().lerp(swatch("canyon_strata"), 0.35);
-  const distantRockTone = vec3(distantRockSwatch.r, distantRockSwatch.g, distantRockSwatch.b);
-  const cliffAlbedo = mix(cliffAlbedoDetail, distantRockTone, distantCliffCalm.mul(0.48));
-  const cliffDeltaWorld = mix(cChalkFine.deltaWorld.mul(0.85), cStrataMacro.deltaWorld.mul(1.30), cliffFarMix);
-  const cliffOrh = cChalkFine.orh;
+
+  // Photogrammetry rock crevice AO + irregular non-periodic strata/crag shading (0 periodic grid lines).
+  const cliffCreviceAo = mix(cChalkFine.orh.r, cStrataMacro.orh.r, cliffFarMix);
+  const cragDark = smoothstep(0.22, 0.74, macro55.mul(0.55).add(earthField.mul(0.45)));
+  const creviceFactor = smoothstep(0.16, 0.84, cliffCreviceAo.mul(0.64).add(ledgeStep.mul(0.22)).add(cragDark.mul(0.14)));
+  const creviceColor = mix(vec3(CHALK_CREVICE_TINT[0], CHALK_CREVICE_TINT[1], CHALK_CREVICE_TINT[2]), vec3(1.06, 1.05, 1.00), creviceFactor);
+  const strataToneDetail = mix(float(0.76), float(1.12), ledgeStep);
+  const strataTone = mix(strataToneDetail, float(1), distantCliffCalm.mul(0.20));
+  const cliffAlbedoDetail = mix(chalkCol, strataCol, cliffFarMix).mul(strataTone).mul(creviceColor);
+  const distantRockTone = vec3(CHALK_DISTANT_LINEAR[0], CHALK_DISTANT_LINEAR[1], CHALK_DISTANT_LINEAR[2]);
+  // Preserve rugged distant rock fractures & strata contrast instead of washing out to flat white.
+  const cliffAlbedo = mix(cliffAlbedoDetail, distantRockTone, distantCliffCalm.mul(0.14));
+  const cliffDeltaWorld = mix(cChalkFine.deltaWorld.mul(1.15), cStrataMacro.deltaWorld.mul(1.65), cliffFarMix);
+  const cliffOrh = mix(cChalkFine.orh, cStrataMacro.orh, cliffFarMix);
 
   const alpineFarFade = smoothstep(380, 1400, dist).mul(smoothstep(260, 420, p.y));
-  const nearAlbedo = mix(planarAlbedo, cliffAlbedo, cliffMask);
+  // Rich natural green-moss plateau cap & crisp cliff-lip turf overhang (ref_17/20/22).
+  const capTint = mix(vec3(1, 1, 1), vec3(0.82, 1.15, 0.70), greenCapMask.mul(0.58));
+  const cappedPlanarAlbedo = planarAlbedo.mul(capTint);
+  const rimLip = cliffMask.mul(cliffMask.oneMinus()).mul(4.0);
+  const rimShadow = mix(vec3(1, 1, 1), vec3(0.64, 0.74, 0.56), rimLip.mul(0.34).mul(farLod.mul(0.6).add(0.4)));
+  const nearAlbedo = mix(cappedPlanarAlbedo, cliffAlbedo, cliffMask).mul(rimShadow);
 
   // Broad distant vegetation mottling. The playable slice has authored tree instances, but the
   // surrounding 8-km terrain visible from H1/H2 does not; there the planar texture mips otherwise
@@ -1310,7 +1346,7 @@ export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContact
   const canopySignal = macro55.mul(0.62).add(macro18.mul(0.38));
   const canopyPatch = smoothstep(0.48, 0.78, canopySignal);
   const canopyDistance = smoothstep(55, 150, dist);
-  const canopyAltitude = smoothstep(255, 340, p.y).oneMinus();
+  const canopyAltitude = smoothstep(420, 620, p.y).oneMinus();
   const canopyMask = canopyPatch
     .mul(canopyDistance)
     .mul(canopyAltitude)
@@ -1320,15 +1356,22 @@ export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContact
   const canopyAlbedo = nearAlbedo.mul(vec3(0.72, 0.85, 0.60));
   const landscapeAlbedo = mix(nearAlbedo, canopyAlbedo, canopyMask);
 
+  // Keep lowland distant macro colour (forests/meadows in H1/H2), but do NOT overwrite ivory chalk
+  // cliffs or elevated green plateau caps with stale/warm macro_color_ao RGB (macro_color_ao.a
+  // horizon AO still applies everywhere!).
+  const lowlandMacroMask = cliffMask.oneMinus().mul(smoothstep(290, 360, p.y).oneMinus());
   const macroGroundBlend = smoothstep(MACRO_GROUND_BLEND_START, MACRO_GROUND_BLEND_END, dist)
     .mul(MACRO_GROUND_BLEND_STRENGTH)
     .add(alpineFarFade.mul(MACRO_GROUND_ALPINE_BOOST))
-    .clamp(0, 0.9);
+    .clamp(0, 0.9)
+    .mul(lowlandMacroMask);
   const farMacroAlbedo = mix(landscapeAlbedo, macroColorAo.rgb, float(MACRO_GROUND_COLOR_MIX));
   const combinedOrh = mix(planarOrh, cliffOrh, cliffMask);
   const softOrhAo = mix(float(0.66), float(1.0), combinedOrh.r);
-  const microAO = mix(float(1), mix(softOrhAo, combinedOrh.r, cliffMask), microAoFade);
-  const macroAO = mix(float(0.76), float(1.14), macroColorAo.a);
+  // Keep cliff photogrammetry crevice AO active at mountain distances (only planar micro AO fades at 95 m).
+  const farCliffAo = mix(float(0.58), float(1.04), cliffCreviceAo);
+  const microAO = mix(mix(float(1), softOrhAo, microAoFade), mix(farCliffAo, cliffCreviceAo, microAoFade), cliffMask);
+  const macroAO = mix(mix(float(0.76), float(1.14), macroColorAo.a), mix(float(0.56), float(1.14), macroColorAo.a), cliffMask);
   const meadowLift = float(1.0).add(bw0.mul(0.06).add(bw1.mul(0.10)).mul(cliffMask.oneMinus()));
   const contactShade = mix(float(1), float(0.52), contactOcclusion);
   // Mosaic colour families survive the far macro blend; only vegetation-covered, guarded, non-rock ground.
@@ -1363,10 +1406,11 @@ export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContact
     .mul(mix(oneV, tintC(MOUNTAIN_TINTS.ochre), ochrePatch));
   const screeBreakup = smoothstep(0.30, 0.62, earthWaveA.mul(0.5).add(sweepB.mul(0.3)).add(macro55.mul(0.2)));
   const farScreeDepositSlope = smoothstep(0.04, 0.10, geomSlope).mul(smoothstep(0.18, 0.28, geomSlope).oneMinus());
+  const farScreeElevGate = smoothstep(255, 320, p.y);
   const farScreeBase = farLod.mul(smoothstep(0.08, 0.30, farRockHint)).mul(smoothstep(0.15, 0.6, geologicalRock).oneMinus())
-    .mul(farScreeDepositSlope).mul(gullyAo.mul(0.45).add(0.55)).mul(screeBreakup).mul(FAR_SCREE_MAX);
+    .mul(farScreeDepositSlope).mul(farScreeElevGate).mul(gullyAo.mul(0.45).add(0.55)).mul(screeBreakup).mul(FAR_SCREE_MAX);
   const farScree = farScreeEnabled ? farScreeBase : float(0);
-  const screeAlbedo = distantRockTone.mul(mix(float(0.84), float(1.02), sweepA));
+  const screeAlbedo = mix(lSoil.albedo, cliffAlbedo, float(0.48)).mul(mix(float(0.76), float(0.94), sweepA));
   const groundAlbedo = mix(mix(landscapeAlbedo, farMacroAlbedo, macroGroundBlend).mul(mosaicTint), screeAlbedo, farScree)
     .mul(mountainTint);
   const finalColor = groundAlbedo.mul(microAO).mul(macroAO).mul(shoreDampMul).mul(meadowLift).mul(contactShade);
@@ -1421,6 +1465,14 @@ export function terrainReflectionMaterial() {
   const macroUv = positionWorld.xz.sub(vec2(MACRO_MIN, MACRO_MIN)).div(MACRO_SIZE).clamp(0, 1);
   const macro = texture(macroColorAoTex, macroUv);
   const n = normalWorldGeometry.normalize();
+  const reflSlope = n.y.abs().oneMinus();
+  const reflHigh = smoothstep(260, 360, positionWorld.y);
+  const reflCliff = smoothstep(FAR_ROCK_SLOPE_START, FAR_ROCK_SLOPE_END, reflSlope)
+    .max(reflHigh.mul(smoothstep(FAR_ROCK_ALPINE_SLOPE_START, FAR_ROCK_ALPINE_SLOPE_END, reflSlope)));
+  const reflChalk = vec3(CHALK_DISTANT_LINEAR[0], CHALK_DISTANT_LINEAR[1], CHALK_DISTANT_LINEAR[2]);
+  const reflCapGreen = vec3(0.14, 0.19, 0.065);
+  const reflCap = reflHigh.mul(smoothstep(GREEN_CAP_SLOPE_FLAT, GREEN_CAP_SLOPE_MAX, reflSlope).oneMinus()).mul(reflCliff.oneMinus());
+  const reflAlbedo = mix(mix(macro.rgb, reflCapGreen, reflCap.mul(0.75)), reflChalk, reflCliff);
   const ndotl = dot(n, vec3(sunDirection)).max(0);
   const hemiT = n.y.mul(0.5).add(0.5);
   const skyFill = swatch("sky_blue").clone().lerp(swatch("cloud_cream"), 0.65);
@@ -1428,6 +1480,6 @@ export function terrainReflectionMaterial() {
   const sunLit = color(new Color("#FFF4E0")).mul(ndotl.mul(1.15));
   const ambient = mix(color(groundFill), color(skyFill), hemiT).mul(0.74);
   const macroAO = mix(float(0.76), float(1.10), macro.a);
-  material.colorNode = macro.rgb.mul(sunLit.add(ambient)).mul(macroAO);
+  material.colorNode = reflAlbedo.mul(sunLit.add(ambient)).mul(macroAO);
   return material;
 }

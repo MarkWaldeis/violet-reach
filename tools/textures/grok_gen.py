@@ -15,10 +15,14 @@ P = json.loads((Path(__file__).parent / "prompts.json").read_text(encoding="utf-
 SESS = Path(os.environ["USERPROFILE"]) / ".grok" / "sessions"
 
 
+CLIFF_NAMES = {"chalk_rock", "strata_rock"}
+
+
 def prompt_for(name):
     for grp, common in (("ground", "_common_ground"), ("detail", "_common_detail")):
         if name in P[grp]:
-            return P[grp][name] + " " + P[common]
+            c = "_common_cliff" if (grp == "ground" and name in CLIFF_NAMES and "_common_cliff" in P) else common
+            return P[grp][name] + " " + P[c]
     raise KeyError(name)
 
 
