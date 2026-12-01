@@ -26,7 +26,7 @@
   "status": "exported",
   "builder": "devin-builder-trees-r11",
   "review": {
-    "reviewer": "trees-lead-r8-review",
+    "reviewer": "trees-lead-r9-review",
     "scores": {
       "silhouette": 9,
       "form_detail": 9,
@@ -35,12 +35,12 @@
       "style": 9,
       "defects": 9
     },
-    "notes": "R8 Meshy willow: natural downward cascading weeping curtains with visible trunk/arches, fixed canopy height mask (zero brown blocks in LOD1-3) and lod_planes=2 vertical curtain LOD0-3 continuity.",
-    "round": 2,
-    "source_sha256": "8203f48d2e332800fccb2dc327e7819da39a8d81d455c9421448f1e52cee3872",
-    "sheet_sha256": "28702b22ad0eecb9410b897cfb1f3cd01baba98db545be3fcd1bb2007ddc01b8"
+    "notes": "R9 QA fix: strictly vertical lod_vertical_planes=True eliminates diagonal strips in LOD3; spherical normals and canopy height mask keep clean cascading curtains across LOD0-3.",
+    "round": 3,
+    "source_sha256": "6b891cb90ed46380970ebb58963cd47befce647ac68526f2d09a6afa6bfc3c49",
+    "sheet_sha256": "7b279b51ac184e74499a5a22c98f4583c1def0d877727b145ddcba39a64ca1ad"
   },
-  "review_rounds": 2,
+  "review_rounds": 3,
   "size_m": [
     9.879,
     9.426,
@@ -48,10 +48,10 @@
   ],
   "export": {
     "file": "export/tree_willow_a.glb",
-    "bytes": 21312948,
-    "sha256": "20218d7393c988988584d124d8639711d5a6996ff2f6b2ef30e1efd3b8ecaf3a",
-    "source_sha256": "8203f48d2e332800fccb2dc327e7819da39a8d81d455c9421448f1e52cee3872",
-    "sheet_sha256": "28702b22ad0eecb9410b897cfb1f3cd01baba98db545be3fcd1bb2007ddc01b8",
+    "bytes": 21630012,
+    "sha256": "37f1a3fbe825164c0d003ef416ab862156d2f4ad2b89f6cf9c45d46e64be8eeb",
+    "source_sha256": "6b891cb90ed46380970ebb58963cd47befce647ac68526f2d09a6afa6bfc3c49",
+    "sheet_sha256": "7b279b51ac184e74499a5a22c98f4583c1def0d877727b145ddcba39a64ca1ad",
     "lod_triangles": [
       10000,
       3500,

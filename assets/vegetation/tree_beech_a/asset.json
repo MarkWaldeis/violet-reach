@@ -21,32 +21,32 @@
   "status": "exported",
   "builder": "devin-builder-trees-r11",
   "review": {
-    "reviewer": "trees-lead-r8-review",
+    "reviewer": "trees-lead-r9-review",
     "scores": {
       "silhouette": 9,
       "form_detail": 9,
-      "material": 8,
+      "material": 9,
       "scale": 9,
       "style": 9,
       "defects": 9
     },
-    "notes": "R8 Meshy beech: recovered full silver-grey branch scaffold via low-sat wood segmentation, natural bark shading (lower translucency, full normal strength, stray lower fin removed), dense layered foliage, clean LOD0-3.",
-    "round": 2,
-    "source_sha256": "cfe50ed9285685f5888d3cd97dd1bd7991e3334a8f8cc23449b0e126988716b8",
-    "sheet_sha256": "97cdeafedc66e9bc9b9fab8ef193a4d5aa8f0ce8bfe1bfc82bc43e420ff9879c"
+    "notes": "R9 QA fix: weathered European beech bark with 3D horizontal lenticels, lichen mottling, and mossy organic fluted root flare; mid-trunk stub smoothly tucked without holes; full branch scaffold preserved; zero aerial waffle grid.",
+    "round": 3,
+    "source_sha256": "242b41cbf00856b6c584883b3d41dc6e846a8acd1ed224a34c9b8d95bda69529",
+    "sheet_sha256": "eab20ea123b99bd33fe0ffa27aa00bc312b8c6469c0987c4cbbb1913cea6ce24"
   },
-  "review_rounds": 2,
+  "review_rounds": 3,
   "size_m": [
-    10.263,
-    9.856,
-    11.042
+    10.282,
+    9.773,
+    11.058
   ],
   "export": {
     "file": "export/tree_beech_a.glb",
-    "bytes": 20611660,
-    "sha256": "3af76128f170672eb2cdccd3e80e93e25784b691b5beaa1151fddc64a57fdc75",
-    "source_sha256": "cfe50ed9285685f5888d3cd97dd1bd7991e3334a8f8cc23449b0e126988716b8",
-    "sheet_sha256": "97cdeafedc66e9bc9b9fab8ef193a4d5aa8f0ce8bfe1bfc82bc43e420ff9879c",
+    "bytes": 18848064,
+    "sha256": "c1b3057daa105bf70d0374f0bbc122c937d6e504b983eded171f414c62ff41d3",
+    "source_sha256": "242b41cbf00856b6c584883b3d41dc6e846a8acd1ed224a34c9b8d95bda69529",
+    "sheet_sha256": "eab20ea123b99bd33fe0ffa27aa00bc312b8c6469c0987c4cbbb1913cea6ce24",
     "lod_triangles": [
       12000,
       3500,

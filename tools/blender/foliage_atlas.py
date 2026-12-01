@@ -202,7 +202,11 @@ class FoliageAtlas:
         nodes, links = material.node_tree.nodes, material.node_tree.links
         shader = nodes["Principled BSDF"]
         shader.inputs["Metallic"].default_value = 0
-        shader.inputs["Roughness"].default_value = .76
+        shader.inputs["Roughness"].default_value = .92
+        if "Specular IOR Level" in shader.inputs:
+            shader.inputs["Specular IOR Level"].default_value = .02
+        elif "Specular" in shader.inputs:
+            shader.inputs["Specular"].default_value = .02
         texture = nodes.new("ShaderNodeTexImage")
         texture.image = self.image
         links.new(texture.outputs["Color"], shader.inputs["Base Color"])

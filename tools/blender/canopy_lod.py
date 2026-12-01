@@ -162,22 +162,28 @@ def _principal_basis(points):
     return _orthonormal_basis(rows)
 
 
-def _plane_axes(points, cards):
+def _plane_axes(points, cards, seed_angle=0.0, vertical_only=False):
     """Return projection axes for one, two, or three impostor cards.
 
-    The two-card mode uses the PCA main plane and a second plane perpendicular to it.
-    Both planes contain the longest PCA axis, so the support card follows the elongated
-    direction of the patch instead of becoming an unrelated axis-aligned cross.
-    The three-card mode uses a mutually orthogonal tilted triad (each plane normal has
-    |n_z| = 1/sqrt(3)) so no card is dead-horizontal and eye-level views never show
-    razor-thin horizontal slice lines across the canopy while preserving full 3-axis coverage.
+    The two-card mode uses the PCA main plane and a second plane perpendicular to it,
+    or two perpendicular strictly-vertical planes when ``vertical_only`` is set (for
+    weeping willow curtains so coarse LOD3 patches never tilt diagonally).
+    The three-card mode uses a mutually orthogonal 35.3°-tilted triad rotated per-patch
+    by ``seed_angle`` around Z so no card is dead-horizontal and adjacent grid patches
+    never align into a parallel waffle/cross-hatch grid from aerial views.
     """
+    if cards == 2 and vertical_only:
+        c, s = math.cos(seed_angle), math.sin(seed_angle)
+        z = np.array([0.0, 0.0, 1.0], dtype=float)
+        h1 = np.array([c, s, 0.0], dtype=float)
+        h2 = np.array([-s, c, 0.0], dtype=float)
+        return [np.vstack([z, h1]), np.vstack([z, h2])]
     if cards in (1, 2):
         basis = _principal_basis(points)
         if cards == 1:
             return [basis[[0, 1]]]
         return [basis[[0, 1]], basis[[0, 2]]]
-    # Mutually orthogonal cube-diagonal basis: R rows are the 3 orthonormal axes.
+    # Mutually orthogonal cube-diagonal basis rotated around Z by seed_angle.
     s2 = 1.0 / math.sqrt(2.0)
     s3 = 1.0 / math.sqrt(3.0)
     s6 = 1.0 / math.sqrt(6.0)
@@ -186,6 +192,10 @@ def _plane_axes(points, cards):
         [-s6, s2, s3],
         [-s6, -s2, s3],
     ], dtype=float)
+    if seed_angle:
+        c, s = math.cos(seed_angle), math.sin(seed_angle)
+        rot = np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]], dtype=float)
+        triad = triad @ rot.T
     return [triad[[0, 1]], triad[[0, 2]], triad[[1, 2]]]
 
 
@@ -220,9 +230,9 @@ def _simple_trunk_replacement(mesh, name):
     r1 = min(base_r, band_radius(.10, .24, base_r * .72, q=.80))
     r2 = min(r1 * 1.05, band_radius(.24, .42, r1 * .76, q=.75))
     r3 = max(.12, min(r2 * .95, r1 * .52))
-    z_top = z_low + span * .56
+    z_top = z_low + span * .66
     sides = 6
-    ring_z = [z_low, z_low + span * .14, z_low + span * .34, z_top]
+    ring_z = [z_low, z_low + span * .15, z_low + span * .38, z_top]
     ring_r = [base_r, r1, r2, r3]
     vertices = []
     for z, r in zip(ring_z, ring_r):
@@ -257,17 +267,28 @@ def _simple_trunk_replacement(mesh, name):
     if source_uv is not None and len(mesh.polygons):
         polygons = [tuple(face.vertices) for face in mesh.polygons]
         bvh = BVHTree.FromPolygons([tuple(map(float, p)) for p in source_vertices], polygons, all_triangles=False, epsilon=0.0)
-        transferred = []
-        for point in vertices:
-            nearest, _, face_index, _ = bvh.find_nearest(point)
-            if nearest is None or face_index is None or face_index >= len(mesh.polygons):
-                transferred.append((0.5, 0.5))
-            else:
-                transferred.append(_closest_face_uv(nearest, mesh, int(face_index), source_uv))
+        # Sample per-face so adjacent vertices never span across disconnected UV atlas islands
+        # (which caused dark vertical UV-seam slits on LOD3 simple trunks).
         for face in result.polygons:
             face.use_smooth = len(face.vertices) == 4
+            center = tuple(float(v) for v in face.center)
+            nearest, _, face_index, _ = bvh.find_nearest(center)
+            if nearest is None or face_index is None or face_index >= len(mesh.polygons):
+                base_uv = (0.5, 0.5)
+            else:
+                base_uv = _closest_face_uv(nearest, mesh, int(face_index), source_uv)
             for loop_index in face.loop_indices:
-                uv.data[loop_index].uv = transferred[result.loops[loop_index].vertex_index]
+                vpos = tuple(float(v) for v in result.vertices[result.loops[loop_index].vertex_index].co)
+                # Project vertex onto the SAME source polygon as the face center for seam-free local UVs
+                if face_index is not None and face_index < len(mesh.polygons):
+                    uv_pt = _closest_face_uv(vpos, mesh, int(face_index), source_uv)
+                    # Clamp tightly around base_uv to stay inside the bark UV island
+                    du = max(-.018, min(.018, uv_pt[0] - base_uv[0]))
+                    dv = max(-.018, min(.018, uv_pt[1] - base_uv[1]))
+                    uv.data[loop_index].uv = (max(0.0, min(1.0, base_uv[0] + du)),
+                                              max(0.0, min(1.0, base_uv[1] + dv)))
+                else:
+                    uv.data[loop_index].uv = base_uv
     else:
         positions = np.array(vertices)
         for face in result.polygons:
@@ -411,7 +432,7 @@ def _pad_degenerate_span(low, high, points):
 
 
 def simplify_canopy(obj, target, simplify_wood, source_image, texture_size, planes=3, occlusion=None,
-                    alpha_cutoff=.35, supersample=4, emission_strength=0.0, simple_wood=False, qem_wood=False, colour_shade=None, binary_source=False):
+                    alpha_cutoff=.35, supersample=4, emission_strength=0.0, simple_wood=False, qem_wood=False, colour_shade=None, binary_source=False, vertical_only=False):
     if target < 32:
         raise ValueError("Canopy LOD needs at least 32 triangles")
     planes = int(planes)
@@ -551,10 +572,20 @@ def simplify_canopy(obj, target, simplify_wood, source_image, texture_size, plan
     wood_faces = len(faces)
     atlas = FoliageAtlas(obj.name + "_foliage", source_image, texture_size, len(groups) * cards, occlusion,
                          supersample=supersample, alpha_cutoff=alpha_cutoff, emission_strength=emission_strength, colour_shade=colour_shade, binary_source=binary_source)
-    for group in groups:
+    crown_centre = np.array([
+        float(np.median(centres[:, 0])),
+        float(np.median(centres[:, 1])),
+        float(np.median(centres[:, 2])),
+    ], dtype=float)
+    for group_idx, group in enumerate(groups):
         points = np.concatenate([leaf[1] for leaf in group])
         centre = (points.min(axis=0) + points.max(axis=0)) / 2
-        axes = _plane_axes(points, cards)
+        # Deterministic per-patch yaw breaks up Cartesian grid alignment so aerial views
+        # never see a regular waffle/cross-hatch lattice across mid-LOD crowns.
+        patch_hash = ((group_idx * 2654435761 + int(round((centre[0] + 100.0) * 97)) * 374761393
+                       + int(round((centre[1] + 100.0) * 131)) * 668265263) & 0xFFFF) / 65536.0
+        seed_angle = patch_hash * math.tau
+        axes = _plane_axes(points, cards, seed_angle=seed_angle, vertical_only=vertical_only)
         for basis in axes:
             projected = (points - centre) @ basis.T
             low, high = projected.min(axis=0), projected.max(axis=0)
@@ -564,7 +595,7 @@ def simplify_canopy(obj, target, simplify_wood, source_image, texture_size, plan
                 vertices.append(tuple(centre + x * basis[0] + y * basis[1]))
             faces.append(tuple(range(offset, offset + 4)))
             texture.append(atlas.add(group, basis, centre, low, high))
-            smooth.append(False)
+            smooth.append(True)
     result = bpy.data.meshes.new(mesh.name + "_canopy")
     result.from_pydata(vertices, [], faces)
     result.update()
@@ -580,6 +611,32 @@ def simplify_canopy(obj, target, simplify_wood, source_image, texture_size, plan
         attribute.data[face.index].value = int(face.index >= wood_faces)
         for index, coordinate in zip(face.loop_indices, coordinates):
             uv.data[index].uv = coordinate
+    # Apply smooth outward-upward spherical canopy normals to LOD foliage cards (matching LOD0
+    # volume normals) while keeping wood's own normals intact. This eliminates dark back-facing
+    # planar walls that created black waffle/lattice lines on mid-LOD crowns from aerial views.
+    result.update()
+    loop_normals = []
+    vert_normals = [Vector(v.normal) for v in result.vertices]
+    for face in result.polygons:
+        is_canopy = face.index >= wood_faces
+        for lp in face.loop_indices:
+            vi = result.loops[lp].vertex_index
+            if is_canopy:
+                p = np.array(result.vertices[vi].co[:], dtype=float)
+                outward = p - crown_centre
+                norm = float(np.linalg.norm(outward))
+                outward = outward / norm if norm > 1e-6 else np.array([0.0, 0.0, 1.0])
+                n = outward * .68 + np.array([0.0, 0.0, .32])
+                n /= max(float(np.linalg.norm(n)), 1e-8)
+                loop_normals.append(tuple(map(float, n)))
+            else:
+                vn = vert_normals[vi] if face.use_smooth else Vector(face.normal)
+                if vn.length < 1e-6:
+                    vn = Vector((0.0, 0.0, 1.0))
+                else:
+                    vn = vn.normalized()
+                loop_normals.append((float(vn.x), float(vn.y), float(vn.z)))
+    result.normals_split_custom_set(loop_normals)
     obj.data = result
     obj["canopy_albedo"] = atlas.image.name
     obj["canopy_occlusion"] = atlas.image.name + "_occlusion" if occlusion else ""

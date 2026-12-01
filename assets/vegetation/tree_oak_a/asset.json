@@ -21,7 +21,7 @@
   "status": "exported",
   "builder": "devin-builder-trees-r11",
   "review": {
-    "reviewer": "trees-lead-r8-review",
+    "reviewer": "trees-lead-r9-review",
     "scores": {
       "silhouette": 9,
       "form_detail": 9,
@@ -30,23 +30,23 @@
       "style": 9,
       "defects": 9
     },
-    "notes": "R8 Meshy oak: broad organic crown with crossed vertical-axis clusters (zero origami shards or floating slivers), deeply furrowed bark with inpainted forks, grounded flared LOD0-3 progression.",
-    "round": 2,
-    "source_sha256": "2e1686403b3cc02440b3da09f9aa78d40572a4ef48ddddc6287b08979dadafb1",
-    "sheet_sha256": "086ff0b8a68fdc50801f78ea953a5da2211a8f5cfb9fc1088b592a11015811a8"
+    "notes": "R9 QA fix: oblique X-clusters + matte foliage eliminate G2 grazing needle shards; upper-branch cleanup prunes pinched twig darts while keeping solid roots; per-patch rotated spherical-normal LODs eliminate aerial mid-LOD waffle grid; per-face UV LOD3 trunk removes vertical seam.",
+    "round": 3,
+    "source_sha256": "87155fd49e552aee3f8875f738e3f71db8ed0b7aeabdc9f2be5897aa217d8d43",
+    "sheet_sha256": "4f7101ffb32f4053bbf72330c82c40c72f9f293f257635b7eaf9514f5a1c37d9"
   },
-  "review_rounds": 2,
+  "review_rounds": 3,
   "size_m": [
-    10.325,
-    10.063,
-    11.089
+    10.468,
+    9.964,
+    11.145
   ],
   "export": {
     "file": "export/tree_oak_a.glb",
-    "bytes": 21096600,
-    "sha256": "5143be3fe3ea431c4e5652fd7986999372620574c5c658510b4940058a2115d6",
-    "source_sha256": "2e1686403b3cc02440b3da09f9aa78d40572a4ef48ddddc6287b08979dadafb1",
-    "sheet_sha256": "086ff0b8a68fdc50801f78ea953a5da2211a8f5cfb9fc1088b592a11015811a8",
+    "bytes": 21065404,
+    "sha256": "95ae81ecae25deb7050061f35cc97a48fbf82fdcd4ea79e512afe54a27b3f0ed",
+    "source_sha256": "87155fd49e552aee3f8875f738e3f71db8ed0b7aeabdc9f2be5897aa217d8d43",
+    "sheet_sha256": "4f7101ffb32f4053bbf72330c82c40c72f9f293f257635b7eaf9514f5a1c37d9",
     "lod_triangles": [
       12000,
       3500,

@@ -58,6 +58,7 @@
       1.04,
       1.02
     ],
-    "lod_planes": 2
+    "lod_planes": 2,
+    "lod_vertical_planes": true
   }
 }

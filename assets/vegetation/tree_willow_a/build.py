@@ -31,6 +31,7 @@ TREE_CONFIG = {
     "foliage_translucency": 0.20,
     "lod_colour_shade": [1.04, 1.04, 1.02],
     "lod_planes": 2,
+    "lod_vertical_planes": True,
     "bark_target": "meshy",
     "bark_strength": 0.08,
     "bark_translucency": 0.088,

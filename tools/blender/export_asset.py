@@ -524,6 +524,7 @@ for i, target in enumerate(lod_tris[1:], start=1):
         # threshold makes the coarse crown dissolve into separate cards at distance.
         lod_alpha_cutoff = canopy_alpha_cutoff * {1: 1.0, 2: .80, 3: .70}.get(i, 1.0)
     lod_planes_override = meshy_export_meta.get("lod_planes")
+    lod_vertical_only = bool(meshy_export_meta.get("lod_vertical_planes", False))
     if not has_canopy or colour is None or not simplify_canopy(
             lod, target, decimate, colour, tex,
             planes=int(lod_planes_override) if lod_planes_override else (2 if i == 1 else 3),
@@ -534,7 +535,8 @@ for i, target in enumerate(lod_tris[1:], start=1):
             # Meshy impostors are projection-baked unlit albedo; without a small
             # self-shadowing correction they render paler/bluer than the LOD0 cards.
             colour_shade=(tuple(meshy_export_meta.get("lod_colour_shade") or ()) or ((.88, .90, .65) if i == 1 else (.94, .95, .78))) if meshy_b else None,
-            binary_source=meshy_b):
+            binary_source=meshy_b,
+            vertical_only=lod_vertical_only):
         decimate(lod, target, preserve_uvs=meshy_b)
     lods.append(lod)
 

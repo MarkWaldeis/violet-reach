@@ -260,10 +260,12 @@ def _prepare(asset_dir, cfg, started):
         "leaf_cell": float(cfg.get("leaf_bake_cell_m", .045)),
         "cards": int(int(cfg.get("card_triangles", 6400)) / (2.8 if cfg.get("orientation", "outward") != "cascade" else 2.0)),
         "orientation": cfg.get("orientation", "outward"),
-        "card_version": 9 if cfg.get("orientation") == "cascade" else 7,
+        "card_version": 9 if cfg.get("orientation") == "cascade" else 8,
         "seed": int(cfg.get("seed", 9101)),
         "version": 13,
         "wood_low_sat_max": float(cfg.get("wood_low_sat_max", .08)),
+        "trunk_root_flare": float(cfg.get("trunk_root_flare", 0.0)),
+        "trunk_mid_clamp_r": float(cfg.get("trunk_mid_clamp_r", 0.0)),
         "prune_below_z": cfg.get("wood_prune_below_z"),
         "prune_radius": cfg.get("wood_prune_radius"),
         "crown_xy_scale": float(cfg.get("crown_xy_scale", 1.0)),
@@ -271,6 +273,10 @@ def _prepare(asset_dir, cfg, started):
     }
     if abs(float(cfg.get("wood_low_sat_max", .08)) - .08) < 1e-9:
         cache_key.pop("wood_low_sat_max", None)
+    if float(cfg.get("trunk_root_flare", 0.0)) <= 0.0:
+        cache_key.pop("trunk_root_flare", None)
+    if float(cfg.get("trunk_mid_clamp_r", 0.0)) <= 0.0:
+        cache_key.pop("trunk_mid_clamp_r", None)
     if float(cfg.get("crown_xy_scale", 1.0)) == 1.0:
         cache_key.pop("crown_xy_scale", None)
     if list(cfg.get("horizontal_scale_xy", (1.0, 1.0))) == [1.0, 1.0]:
@@ -344,6 +350,32 @@ def _prepare(asset_dir, cfg, started):
         pruned_wood_count = 0
 
     wood_pos, wood_uv, wood_faces = _compact_mesh(blender_pos, uv0, tri0, wood_final)
+    trunk_clamp_r = float(cfg.get("trunk_mid_clamp_r", 0.0) or 0.0)
+    if trunk_clamp_r > 0.0 and len(wood_pos):
+        # Smoothly tuck lower-trunk stubs inward without deleting faces or opening holes.
+        z0, z1 = [float(x) for x in cfg.get("trunk_mid_clamp_z", (1.6, 3.65))]
+        wood_pos = wood_pos.copy()
+        r = np.hypot(wood_pos[:, 0], wood_pos[:, 1])
+        band = (wood_pos[:, 2] >= z0) & (wood_pos[:, 2] <= z1) & (r > trunk_clamp_r)
+        if band.any():
+            # Smooth transition at band ends so no hard step appears
+            fade = np.minimum(np.clip((wood_pos[band, 2] - z0) / 0.35, 0.0, 1.0),
+                              np.clip((z1 - wood_pos[band, 2]) / 0.35, 0.0, 1.0))
+            target_r = r[band] * (1.0 - fade) + trunk_clamp_r * fade
+            clamp_scale = target_r / np.maximum(r[band], 1e-6)
+            wood_pos[band, 0] *= clamp_scale
+            wood_pos[band, 1] *= clamp_scale
+    root_flare = float(cfg.get("trunk_root_flare", 0.0) or 0.0)
+    if root_flare > 0.0 and len(wood_pos):
+        gz = float(cfg.get("expected_z_min", -.65))
+        flare_h = 1.85
+        t = np.clip((wood_pos[:, 2] - gz) / flare_h, 0.0, 1.0)
+        theta = np.arctan2(wood_pos[:, 1], wood_pos[:, 0])
+        flutes = 0.62 + 0.38 * np.cos(6.0 * theta + 0.65 * np.sin(3.0 * theta + 0.4))
+        scale_xy = 1.0 + root_flare * ((1.0 - t) ** 2.1) * flutes
+        wood_pos = wood_pos.copy()
+        wood_pos[:, 0] *= scale_xy
+        wood_pos[:, 1] *= scale_xy
     wood_weld_pos, wood_weld = _exact_weld(wood_pos, return_positions=True)
     wood_weld_faces = wood_weld[wood_faces].astype(np.uint32)
 
@@ -509,33 +541,56 @@ def _keep_largest_mesh_component(obj):
 
 
 def _cleanup_low_wood(obj, hole_sides=12):
-    """Remove pathological QEM slivers/dangling flaps and cap small holes cleanly."""
+    """Iteratively prune jagged branch-tip darts, pinched paper-thin twigs, and slivers."""
     bm = bmesh.new()
     bm.from_mesh(obj.data)
-    bad = []
-    for face in bm.faces:
-        lengths = [edge.calc_length() for edge in face.edges]
-        area = max(float(face.calc_area()), 1e-12)
-        longest = max(lengths) if lengths else 0.0
-        shortest = min(lengths) if lengths else 0.0
-        aspect = longest * longest / (2.0 * area) if area else 999.0
-        boundary_edges = sum(1 for edge in face.edges if edge.is_boundary)
-        # Drop degenerate slivers and dangling single-edge boundary flaps/spikes
-        if (area < 1e-6 or aspect > 10.0
-                or (shortest > 0 and longest / shortest > 9.0 and area < .008)
-                or (boundary_edges >= 2 and area < .025)):
-            bad.append(face)
-    if bad:
-        bmesh.ops.delete(bm, geom=bad, context="FACES")
-    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
-    # Gently relax ragged open boundary vertices at branch/canopy cuts so they don't stick out as jagged spikes
-    bverts = [v for v in bm.verts if v.is_boundary]
-    if bverts:
-        bmesh.ops.smooth_vert(bm, verts=bverts, factor=0.45, use_axis_x=True, use_axis_y=True, use_axis_z=True)
+    total_deleted = 0
+    for _ in range(4):
+        bm.normal_update()
+        bad = set()
+        # Drop pinched paper-thin upper-canopy twig faces (z > 3.6m only, preserving deep
+        # lower trunk/root buttress furrows on ancient/oak trunks).
+        for edge in bm.edges:
+            lf = list(edge.link_faces)
+            if len(lf) > 2:
+                for f in lf:
+                    if f.calc_center_median().z > 3.6 and f.calc_area() < .035:
+                        bad.add(f)
+            elif len(lf) == 2:
+                if lf[0].normal.dot(lf[1].normal) < -.25:
+                    for f in lf:
+                        if f.calc_center_median().z > 3.6 and f.calc_area() < .045:
+                            bad.add(f)
+        for face in bm.faces:
+            lengths = [edge.calc_length() for edge in face.edges]
+            area = max(float(face.calc_area()), 1e-12)
+            longest = max(lengths) if lengths else 0.0
+            shortest = min(lengths) if lengths else 0.0
+            aspect = longest * longest / (2.0 * area) if area else 999.0
+            boundary_edges = sum(1 for edge in face.edges if edge.is_boundary)
+            upper = face.calc_center_median().z > 3.4
+            # Prune ALL upper open-boundary triangular darts and thin slivers; preserve solid lower trunk
+            if (area < 1e-6 or aspect > (7.5 if upper else 12.0)
+                    or (shortest > 0 and longest / shortest > (7.5 if upper else 11.0) and area < .020)
+                    or (boundary_edges >= 2 and (upper or area < .025))):
+                bad.add(face)
+        if not bad:
+            break
+        total_deleted += len(bad)
+        bmesh.ops.delete(bm, geom=list(bad), context="FACES")
+        bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
+    # Gently relax open boundary rings at branch/canopy cuts so tips are rounded, not spikes
+    for _ in range(2):
+        bverts = [v for v in bm.verts if v.is_boundary]
+        if not bverts:
+            break
+        bmesh.ops.smooth_vert(bm, verts=bverts, factor=0.5, use_axis_x=True, use_axis_y=True, use_axis_z=True)
     bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
     bm.to_mesh(obj.data)
     bm.free()
     obj.data.update()
+    # Drop any detached floating twig darts separated by pruning
+    _keep_largest_mesh_component(obj)
     _select([obj], obj)
     bpy.ops.object.mode_set(mode="EDIT")
     bpy.ops.mesh.select_all(action="SELECT")
@@ -543,7 +598,7 @@ def _cleanup_low_wood(obj, hole_sides=12):
     bpy.ops.mesh.normals_make_consistent(inside=False)
     bpy.ops.object.mode_set(mode="OBJECT")
     obj.data.update()
-    return len(bad)
+    return total_deleted
 
 
 def _orient_wood_components_outward(obj):
@@ -638,31 +693,138 @@ def _load_image(path, name, noncolor=False):
     return img
 
 
-def _meshy_material(name, textures):
+def _meshy_material(name, textures, detail_style=None, ground_z=-.65):
     mat = bpy.data.materials.new(name)
     mat.use_nodes = True
     mat.use_backface_culling = False
     nt = mat.node_tree
     bsdf = nt.nodes["Principled BSDF"]
     base = _load_image(textures[0], name + "_meshy_basecolor")
-    node = nt.nodes.new("ShaderNodeTexImage")
-    node.image = base
-    nt.links.new(node.outputs["Color"], bsdf.inputs["Base Color"])
+    base_node = nt.nodes.new("ShaderNodeTexImage")
+    base_node.image = base
+    color_out = base_node.outputs["Color"]
+    rough_out = None
     if len(textures) > 1:
         orm = _load_image(textures[1], name + "_meshy_metrough", noncolor=True)
         tex = nt.nodes.new("ShaderNodeTexImage")
         tex.image = orm
         sep = nt.nodes.new("ShaderNodeSeparateColor")
         nt.links.new(tex.outputs["Color"], sep.inputs["Color"])
-        nt.links.new(sep.outputs["Green"], bsdf.inputs["Roughness"])
+        rough_out = sep.outputs["Green"]
     bsdf.inputs["Metallic"].default_value = 0.0
+    normal_out = None
     if len(textures) > 2:
         normal_img = _load_image(textures[2], name + "_meshy_normal", noncolor=True)
         tex = nt.nodes.new("ShaderNodeTexImage")
         tex.image = normal_img
         nmap = nt.nodes.new("ShaderNodeNormalMap")
         nt.links.new(tex.outputs["Color"], nmap.inputs["Color"])
-        nt.links.new(nmap.outputs["Normal"], bsdf.inputs["Normal"])
+        normal_out = nmap.outputs["Normal"]
+
+    if detail_style == "beech":
+        # Layer seamless 3D object-space European beech (Fagus sylvatica) bark detail onto
+        # the high-res source before Cycles baking: horizontal elephant-skin lenticels &
+        # bark wrinkles, subtle pale-sage lichen patches, and mossy damp root-flare contact.
+        tcoord = nt.nodes.new("ShaderNodeTexCoord")
+        # 1. Fine horizontal lenticel bands
+        map_lent = nt.nodes.new("ShaderNodeMapping")
+        map_lent.inputs["Scale"].default_value = (1.8, 1.8, 20.0)
+        nt.links.new(tcoord.outputs["Object"], map_lent.inputs["Vector"])
+        n_lent = nt.nodes.new("ShaderNodeTexNoise")
+        n_lent.inputs["Scale"].default_value = 2.4
+        n_lent.inputs["Detail"].default_value = 8.0
+        n_lent.inputs["Roughness"].default_value = 0.65
+        nt.links.new(map_lent.outputs["Vector"], n_lent.inputs["Vector"])
+        # 2. Medium elephant-skin bark creases + subtle vertical rain streaks
+        map_fold = nt.nodes.new("ShaderNodeMapping")
+        map_fold.inputs["Scale"].default_value = (2.2, 2.2, 6.5)
+        nt.links.new(tcoord.outputs["Object"], map_fold.inputs["Vector"])
+        n_fold = nt.nodes.new("ShaderNodeTexNoise")
+        n_fold.inputs["Scale"].default_value = 2.6
+        n_fold.inputs["Detail"].default_value = 6.0
+        n_fold.inputs["Roughness"].default_value = 0.58
+        nt.links.new(map_fold.outputs["Vector"], n_fold.inputs["Vector"])
+        # Combine bump height
+        m_height = nt.nodes.new("ShaderNodeMath")
+        m_height.operation = "MULTIPLY_ADD"
+        m_height.inputs[1].default_value = 0.55
+        nt.links.new(n_lent.outputs["Fac"], m_height.inputs[0])
+        nt.links.new(n_fold.outputs["Fac"], m_height.inputs[2])
+        # Darken crevices & lenticel bands into albedo
+        ramp_bark = nt.nodes.new("ShaderNodeValToRGB")
+        ramp_bark.color_ramp.elements[0].position = 0.42
+        ramp_bark.color_ramp.elements[0].color = (0.38, 0.36, 0.33, 1.0)
+        ramp_bark.color_ramp.elements[1].position = 1.08
+        ramp_bark.color_ramp.elements[1].color = (0.94, 0.92, 0.87, 1.0)
+        nt.links.new(m_height.outputs["Value"], ramp_bark.inputs["Fac"])
+        mix_grain = nt.nodes.new("ShaderNodeMix")
+        mix_grain.data_type = "RGBA"
+        mix_grain.blend_type = "MULTIPLY"
+        mix_grain.inputs["Factor"].default_value = 0.72
+        nt.links.new(color_out, mix_grain.inputs["A"])
+        nt.links.new(ramp_bark.outputs["Color"], mix_grain.inputs["B"])
+        color_out = mix_grain.outputs["Result"]
+        # 3. Subtle pale-sage lichen mottling
+        n_lich = nt.nodes.new("ShaderNodeTexNoise")
+        n_lich.inputs["Scale"].default_value = 4.6
+        n_lich.inputs["Detail"].default_value = 8.0
+        n_lich.inputs["Roughness"].default_value = 0.62
+        nt.links.new(tcoord.outputs["Object"], n_lich.inputs["Vector"])
+        ramp_lich = nt.nodes.new("ShaderNodeValToRGB")
+        ramp_lich.color_ramp.elements[0].position = 0.58
+        ramp_lich.color_ramp.elements[0].color = (0.0, 0.0, 0.0, 1.0)
+        ramp_lich.color_ramp.elements[1].position = 0.74
+        ramp_lich.color_ramp.elements[1].color = (0.26, 0.26, 0.26, 1.0)
+        nt.links.new(n_lich.outputs["Fac"], ramp_lich.inputs["Fac"])
+        mix_lich = nt.nodes.new("ShaderNodeMix")
+        mix_lich.data_type = "RGBA"
+        mix_lich.inputs["B"].default_value = (0.34, 0.37, 0.29, 1.0)
+        nt.links.new(ramp_lich.outputs["Color"], mix_lich.inputs["Factor"])
+        nt.links.new(color_out, mix_lich.inputs["A"])
+        color_out = mix_lich.outputs["Result"]
+        # 4. Mossy damp root flare base near ground_z
+        sep_z = nt.nodes.new("ShaderNodeSeparateXYZ")
+        nt.links.new(tcoord.outputs["Object"], sep_z.inputs["Vector"])
+        map_z = nt.nodes.new("ShaderNodeMapRange")
+        map_z.clamp = True
+        map_z.inputs["From Min"].default_value = float(ground_z) + 0.15
+        map_z.inputs["From Max"].default_value = float(ground_z) + 1.55
+        map_z.inputs["To Min"].default_value = 0.78
+        map_z.inputs["To Max"].default_value = 0.0
+        nt.links.new(sep_z.outputs["Z"], map_z.inputs["Value"])
+        moss_mul = nt.nodes.new("ShaderNodeMath")
+        moss_mul.operation = "MULTIPLY"
+        nt.links.new(map_z.outputs["Result"], moss_mul.inputs[0])
+        nt.links.new(n_lich.outputs["Fac"], moss_mul.inputs[1])
+        mix_moss = nt.nodes.new("ShaderNodeMix")
+        mix_moss.data_type = "RGBA"
+        mix_moss.inputs["B"].default_value = (0.09, 0.12, 0.05, 1.0)
+        nt.links.new(moss_mul.outputs["Value"], mix_moss.inputs["Factor"])
+        nt.links.new(color_out, mix_moss.inputs["A"])
+        color_out = mix_moss.outputs["Result"]
+        # 5. Bump normal relief for horizontal lenticels + folds
+        bump = nt.nodes.new("ShaderNodeBump")
+        bump.inputs["Strength"].default_value = 0.72
+        bump.inputs["Distance"].default_value = 0.025
+        nt.links.new(m_height.outputs["Value"], bump.inputs["Height"])
+        if normal_out is not None:
+            nt.links.new(normal_out, bump.inputs["Normal"])
+        normal_out = bump.outputs["Normal"]
+        # Matte weathered bark roughness (0.82..0.96)
+        r_map = nt.nodes.new("ShaderNodeMapRange")
+        r_map.clamp = True
+        r_map.inputs["From Min"].default_value = 0.35
+        r_map.inputs["From Max"].default_value = 1.15
+        r_map.inputs["To Min"].default_value = 0.96
+        r_map.inputs["To Max"].default_value = 0.80
+        nt.links.new(m_height.outputs["Value"], r_map.inputs["Value"])
+        rough_out = r_map.outputs["Result"]
+
+    nt.links.new(color_out, bsdf.inputs["Base Color"])
+    if rough_out is not None:
+        nt.links.new(rough_out, bsdf.inputs["Roughness"])
+    if normal_out is not None:
+        nt.links.new(normal_out, bsdf.inputs["Normal"])
     return mat
 
 
@@ -896,11 +1058,11 @@ def _foliage_material(asset_id, atlas, normal, alpha_cutoff, translucency):
     nt = mat.node_tree
     bsdf = nt.nodes["Principled BSDF"]
     bsdf.inputs["Metallic"].default_value = 0.0
-    bsdf.inputs["Roughness"].default_value = .86
+    bsdf.inputs["Roughness"].default_value = .94
     if "Specular IOR Level" in bsdf.inputs:
-        bsdf.inputs["Specular IOR Level"].default_value = .12
+        bsdf.inputs["Specular IOR Level"].default_value = .02
     elif "Specular" in bsdf.inputs:
-        bsdf.inputs["Specular"].default_value = .12
+        bsdf.inputs["Specular"].default_value = .02
     tex = nt.nodes.new("ShaderNodeTexImage")
     tex.image = atlas
     nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
@@ -945,6 +1107,8 @@ def build_tree(cfg):
         export_meta["lod_colour_shade"] = cfg.get("lod_colour_shade")
     if "lod_planes" in cfg:
         export_meta["lod_planes"] = int(cfg["lod_planes"])
+    if "lod_vertical_planes" in cfg:
+        export_meta["lod_vertical_planes"] = bool(cfg["lod_vertical_planes"])
     if export_meta and lineage.get("export") != export_meta:
         lineage["export"] = export_meta
         with open(meshy_meta_path, "w", encoding="utf-8", newline="\n") as f:
@@ -963,15 +1127,18 @@ def build_tree(cfg):
     cache_wanted = {"wood_target": wood_target, "texture_size": int(cfg.get("texture_size", 2048)),
                     "bark_target": bark_target,
                     "bark_strength": float(cfg.get("bark_strength", .18)),
+                    "bark_detail_style": cfg.get("bark_detail_style"),
                     "fill_holes": bool(cfg.get("wood_fill_holes", True)),
                     "fill_hole_sides": int(cfg.get("wood_fill_hole_max_sides", 12)),
                     "voxel_m": float(cfg.get("wood_voxel_m", 0.0) or 0.0),
-                    "wood_cleanup_version": 7,
+                    "wood_cleanup_version": 9,
                     "weld_tolerance": float(cfg.get("wood_weld_tolerance", .008) or 0.0),
                     "fill_black": bool(cfg.get("bark_fill_black", False)),
                     "fill_threshold": float(cfg.get("bark_fill_threshold", .02)),
                     "bark_bake_extrusion": float(cfg.get("bark_bake_extrusion", .09)),
-                    "prep": wood_prep_key, "version": 12}
+                    "prep": wood_prep_key, "version": 13}
+    if not cache_wanted.get("bark_detail_style"):
+        cache_wanted.pop("bark_detail_style", None)
 
     if not cache_wanted.get("fill_black"):
         cache_wanted.pop("fill_black", None)
@@ -994,7 +1161,10 @@ def build_tree(cfg):
 
     if wood_low is None:
         wood_high = _mesh_object(asset_id + "_wood_high", data["wood_pos"], data["wood_faces"], data["wood_uv"])
-        wood_high.data.materials.append(_meshy_material(asset_id + "_meshy_wood_source", textures))
+        wood_high.data.materials.append(_meshy_material(
+            asset_id + "_meshy_wood_source", textures,
+            detail_style=cfg.get("bark_detail_style"),
+            ground_z=float(cfg.get("expected_z_min", -.65))))
         wood_low = _mesh_object(asset_id + "_wood_low", data["wood_weld_pos"], data["wood_weld_faces"])
         welded_close = _weld_mesh_tolerance(wood_low, float(cfg.get("wood_weld_tolerance", .008) or 0.0))
         components_before = _keep_largest_mesh_component(wood_low)
@@ -1123,7 +1293,7 @@ def _make_cards(leaf_pos, leaf_faces, leaf_uv, texture_path, target_cards, seed,
         return rng.choice(len(weights), size=count, replace=True, p=weights)
 
     total = int(target_cards)
-    filler_count = int(round(total * (.04 if orientation == "cascade" else .05))); outer_count = total - filler_count
+    filler_count = int(round(total * (.04 if orientation == "cascade" else .10))); outer_count = total - filler_count
     candidates = []
     outer_weights = areas * (.01 + outer ** (4.2 if orientation == "cascade" else 3.2)) * (.20 + face_density ** 1.15)
     if orientation == "cascade":
@@ -1197,9 +1367,9 @@ def _make_cards(leaf_pos, leaf_faces, leaf_uv, texture_path, target_cards, seed,
             return False
         c = centroids[fi].copy()
         if kind == "fill":
-            size = float(rng.uniform(.82, 1.02)); spacing = .46 if orientation == "cascade" else .42
+            size = float(rng.uniform(.86, 1.08)); spacing = .46 if orientation == "cascade" else .42
         else:
-            size = float(rng.uniform(.36, .54) if orientation != "cascade" else rng.uniform(.44, .68))
+            size = float(rng.uniform(.40, .58) if orientation != "cascade" else rng.uniform(.44, .68))
             spacing = (.52 + size * .24) if orientation == "cascade" else (.25 + size * .18)
         if enforce and near(c, spacing):
             return False
@@ -1548,7 +1718,10 @@ def _final_card_mesh(asset_id, cards, assignments, material):
     def volume_normal(point, card):
         outward = point - crown_centre
         outward /= max(np.linalg.norm(outward), 1e-8)
-        n = card["normal"] * .4 + outward * .6
+        n = card["normal"] * .35 + outward * .65
+        # Keep underside canopy normals softly upward-biased so looking up from beneath
+        # the tree does not catch harsh inverted sky/sun flashes on grazing cards.
+        n[2] = max(float(n[2]), .12)
         n /= max(np.linalg.norm(n), 1e-8)
         return tuple(map(float, n))
 
@@ -1573,9 +1746,10 @@ def _final_card_mesh(asset_id, cards, assignments, material):
             hash01 = ((int(card["cluster"]) * 1103515245 + 679) & 255) / 255.0
             hash02 = ((int(card["cluster"]) * 2246822519 + 3266489917) & 255) / 255.0
             cross_angle = math.radians(66.0 + hash01 * 16.0) * (1.0 if hash02 >= .5 else -1.0)
-            # Rotate companion card around the vertical-aligned axis (axis_u) so the X-cross
-            # spine stays vertical and never points straight at an eye-level camera as a '+' star.
-            tilt = math.radians((hash02 - .5) * 32.0)
+            # Rotate companion card around an oblique ~50° diagonal axis so the crossed pair
+            # presents broadside leaf clusters from eye-level, under-canopy (looking straight up),
+            # AND aerial views — eliminating razor-thin vertical needles when looking up in G2.
+            tilt = math.radians(42.0 + hash02 * 22.0) * (1.0 if (int(card["cluster"]) & 2) else -1.0)
             axis_u = u * math.cos(tilt) + v * math.sin(tilt)
             axis_v = v * math.cos(tilt) - u * math.sin(tilt)
             u2 = axis_u
