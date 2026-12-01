@@ -6,7 +6,7 @@ import {
 import {
   abs, attribute, cameraPosition, cameraViewMatrix, cos, dot, float, materialColor, materialEmissive,
   materialNormal, materialRoughness, mix, mx_noise_float, normalViewGeometry, normalWorldGeometry,
-  positionGeometry, positionWorld, sin, smoothstep, texture, vec2, vec3, vec4,
+  positionGeometry, positionWorld, sin, smoothstep, texture, uniform, vec2, vec3, vec4,
 } from "three/tsl";
 
 // Keep detail-maps importable in bare Node tests: atmosphere.ts/palette.ts use Vite-only raw JSON.
@@ -324,7 +324,7 @@ export function applyAssetDetailMap(material: Material, assetId: string, contact
   }
 
   let byClass = patchedCache.get(material);
-  const patchKey = `${assetId}:${cls}:${contactBelow === undefined ? "plain" : `base${contactBelow}`}`;
+  const patchKey = `${assetId}:${cls}:${contactBelow === undefined ? "plain" : "contact"}`;
   if (byClass?.has(patchKey)) return byClass.get(patchKey)!;
 
   let nodeMat: MeshStandardNodeMaterial;
@@ -349,6 +349,9 @@ export function applyAssetDetailMap(material: Material, assetId: string, contact
   nodeMat.alphaToCoverage = material.alphaToCoverage;
 
   const tuning = detailTuningForAsset(assetId, cls);
+  // Asset-specific embedding depth is data, not shader topology: a fixed-name uniform keeps the
+  // generated WGSL byte-identical for all materials in the same structural detail class.
+  const contactBelowUniform = uniform(contactBelow ?? 0).setName("uContactBelow");
   const p = positionWorld;
   const nW = normalWorldGeometry.normalize();
   const blend = abs(nW).pow(4);
@@ -456,7 +459,7 @@ export function applyAssetDetailMap(material: Material, assetId: string, contact
     // LOD; the two-sided band curve runs per fragment and is broken by the sampled roughness signal
     // so the result reads as soil/contact occlusion, not a clean dirt ring.
     const contactHeight = attribute("contactBase", "float") as Node<"float">;
-    const baseMask = smoothstep(-contactBelow, 0, contactHeight).mul(smoothstep(0, 1, contactHeight).oneMinus());
+    const baseMask = smoothstep(contactBelowUniform.negate(), 0, contactHeight).mul(smoothstep(0, 1, contactHeight).oneMinus());
     const sideWeight = smoothstep(0.25, 0.85, nW.y.oneMinus());
     const contactBreakup = roughSignal.mul(0.10).add(0.90).clamp(0.72, 1.0);
     const contactDistanceFade = smoothstep(35, 140, detailDistance).oneMinus().mul(0.72).add(0.28);

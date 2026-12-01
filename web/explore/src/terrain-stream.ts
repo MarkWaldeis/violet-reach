@@ -8,7 +8,7 @@ import { buildRtinTerrainMesh, rtinErrors, TERRAIN_RTIN_TOLERANCE_M } from "./te
 import { REFLECTION_LAYER } from "./quality.ts";
 import { type Bounds } from "./slice.ts";
 
-const FETCH_LIMIT = 4;
+const FETCH_LIMIT = 12;
 const ACTIVE_LIMIT = 180;
 const BUILD_LIMIT = 2;
 const RETRIES = 2;

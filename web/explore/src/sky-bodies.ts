@@ -1,14 +1,60 @@
 import {
   Color, DataTexture, DoubleSide, EquirectangularReflectionMapping, FloatType,
   InstancedBufferAttribute, InstancedMesh, LinearFilter, LinearSRGBColorSpace,
-  Matrix4, MeshBasicNodeMaterial, Object3D, PlaneGeometry, RGBAFormat, Vector3, type Node,
+  Matrix4, MeshBasicNodeMaterial, Object3D, PlaneGeometry, RepeatWrapping, RGBAFormat, Vector3, type Node,
 } from "three/webgpu";
 import {
-  abs, attribute, color, cos, cross, dot, float, max, mix, mx_noise_float, normalize,
+  abs, attribute, color, cos, cross, dot, float, max, mix, normalize,
   sin, smoothstep, sqrt, texture, uniform, uv, vec2, vec3,
 } from "three/tsl";
 import { swatch } from "./palette.ts";
 import { REFLECTION_LAYER } from "./quality.ts";
+
+/** Tileable multi-channel value-noise texture. The sky bodies are static and only need a
+ * repeatable organic perturbation field; sampling this texture avoids dozens of inlined
+ * MaterialX Perlin implementations in the fullscreen background shader. */
+function skyNoiseHash(ix: number, iy: number, seed: number) {
+  let h = Math.imul(ix, 0x27D4EB2D) ^ Math.imul(iy, 0x165667B1) ^ Math.imul(seed, 0x9E3779B9);
+  h ^= h >>> 15; h = Math.imul(h, 0x85EBCA6B); h ^= h >>> 13; h = Math.imul(h, 0xC2B2AE35); h ^= h >>> 16;
+  return (h >>> 0) / 0x100000000;
+}
+function tileableValueNoise(u: number, v: number, frequency: number, seed: number) {
+  const x = u * frequency, y = v * frequency;
+  const x0 = Math.floor(x), y0 = Math.floor(y);
+  const fx = x - x0, fy = y - y0;
+  const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+  const at = (ix: number, iy: number) => skyNoiseHash(((ix % frequency) + frequency) % frequency, ((iy % frequency) + frequency) % frequency, seed);
+  const a = at(x0, y0), b = at(x0 + 1, y0), c = at(x0, y0 + 1), d = at(x0 + 1, y0 + 1);
+  return (a + (b - a) * sx) * (1 - sy) + (c + (d - c) * sx) * sy;
+}
+function makeSkyNoiseTexture(size = 128) {
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const u = x / size, v = y / size, at = (y * size + x) * 4;
+    for (let c = 0; c < 3; c++) {
+      const seed = 17 + c * 31;
+      data[at + c] = Math.round(255 * Math.max(0, Math.min(1,
+        tileableValueNoise(u, v, 4, seed) * 0.46 + tileableValueNoise(u, v, 9, seed + 3) * 0.31 + tileableValueNoise(u, v, 19, seed + 7) * 0.23,
+      )));
+    }
+    data[at + 3] = 255;
+  }
+  const tex = new DataTexture(data, size, size, RGBAFormat);
+  tex.colorSpace = LinearSRGBColorSpace;
+  tex.wrapS = tex.wrapT = RepeatWrapping;
+  tex.minFilter = tex.magFilter = LinearFilter;
+  tex.generateMipmaps = false;
+  tex.needsUpdate = true;
+  return tex;
+}
+const skyNoiseTexture = makeSkyNoiseTexture();
+/** Signed inexpensive 3D-ish noise in approximately [-1, 1], built from two tiled 2D projections. */
+export function skyNoise3(p: Node<"vec3">): Node<"float"> {
+  const a = texture(skyNoiseTexture, vec2(p.x, p.y).add(vec2(p.z.mul(0.371), p.z.mul(0.173)))).r;
+  const b = texture(skyNoiseTexture, vec2(p.y, p.z).add(vec2(p.x.mul(0.197), p.x.mul(0.283)))).g;
+  return a.mul(2).sub(1).add(b.mul(2).sub(1)).mul(0.5);
+}
+
 
 /** Prominent SE/SSE sky direction framed cleanly across F1, F2, H2, G1, G4, G6. */
 export const giantPlanetDirection = new Vector3(0.55, 0.205, 0.808).normalize();
@@ -382,8 +428,8 @@ export function createCloudBillboards(sunDir: Vector3): InstancedMesh {
   const finalCol = mix(rawCol, horizonVeil, horizonMix);
 
   // Organic multi-frequency base dissolution above exact cell baseline_v guarantees zero horizontal card edges
-  const baseWave = mx_noise_float(vec3(qUV.x.mul(9.0).add(metaAttr.z), qUV.y.mul(5.0), metaAttr.z.mul(0.37))).mul(0.075)
-    .add(mx_noise_float(vec3(qUV.x.mul(23.0).sub(metaAttr.z), qUV.y.mul(11.0), 3.1)).mul(0.03));
+  const baseWave = skyNoise3(vec3(qUV.x.mul(9.0).add(metaAttr.z), qUV.y.mul(5.0), metaAttr.z.mul(0.37))).mul(0.075)
+    .add(skyNoise3(vec3(qUV.x.mul(23.0).sub(metaAttr.z), qUV.y.mul(11.0), 3.1)).mul(0.03));
   const aboveBase = qUV.y.sub(metaAttr.x.add(0.022)).add(baseWave);
   const hardFloor = smoothstep(metaAttr.x.add(0.006), metaAttr.x.add(0.045), qUV.y);
   const baseFade = smoothstep(0.0, 0.19, aboveBase).mul(hardFloor);
@@ -433,8 +479,8 @@ export function buildCelestialBodiesNode(direction: Node<"vec3">, skyColor: Node
     const lat = py.mul(cosT).add(px.mul(sinT)).add(float(1.0).sub(nz).mul(0.12));
     const lon = px.mul(cosT).sub(py.mul(sinT));
 
-    const swirl = mx_noise_float(vec3(lon.mul(2.4), lat.mul(9.5), nz.mul(1.8))).mul(0.085);
-    const fineWarp = mx_noise_float(vec3(lon.mul(6.0), lat.mul(22.0), nz.mul(3.5))).mul(0.035);
+    const swirl = skyNoise3(vec3(lon.mul(2.4), lat.mul(9.5), nz.mul(1.8))).mul(0.085);
+    const fineWarp = skyNoise3(vec3(lon.mul(6.0), lat.mul(22.0), nz.mul(3.5))).mul(0.035);
     const bandCoord = lat.add(swirl).add(fineWarp);
 
     const band1 = sin(bandCoord.mul(11.5)).mul(0.5).add(0.5);
@@ -498,8 +544,8 @@ export function buildCelestialBodiesNode(direction: Node<"vec3">, skyColor: Node
     // Ridged angular fracture noise carves a razor-crisp craggy canyon bite in the upper-right quadrant.
     // The distant shard keeps the same silhouette language but skips the finest octave: at ~45 px
     // that octave is only marginally readable, while every noise node here costs full-screen shader work.
-    const biteN1 = abs(mx_noise_float(vec3(rx.mul(3.8), ry.mul(3.8), 1.3))).mul(lightweight ? 0.22 : 0.28);
-    const biteN2 = lightweight ? float(0) : abs(mx_noise_float(vec3(rx.mul(10.5), ry.mul(10.5), 4.7))).mul(0.10);
+    const biteN1 = abs(skyNoise3(vec3(rx.mul(3.8), ry.mul(3.8), 1.3))).mul(lightweight ? 0.22 : 0.28);
+    const biteN2 = lightweight ? float(0) : abs(skyNoise3(vec3(rx.mul(10.5), ry.mul(10.5), 4.7))).mul(0.10);
     const biteX = rx.sub(0.56);
     const biteY = ry.sub(0.48);
     const biteDist = sqrt(biteX.mul(biteX).add(biteY.mul(biteY))).add(biteN1).add(biteN2);
@@ -508,7 +554,7 @@ export function buildCelestialBodiesNode(direction: Node<"vec3">, skyColor: Node
     // Sharp polygonal rock plates & shards (razor-crisp anti-aliased edges). Distant mode uses
     // the three dominant plates and one shared jagged field instead of six independent noise samples.
     const activeChunks = lightweight ? rockChunks.slice(0, 3) : rockChunks;
-    const sharedJagged = lightweight ? abs(mx_noise_float(vec3(rx.mul(8.5), ry.mul(8.5), 13.6))).mul(0.20) : float(0);
+    const sharedJagged = lightweight ? abs(skyNoise3(vec3(rx.mul(8.5), ry.mul(8.5), 13.6))).mul(0.20) : float(0);
     let chunkMask: Node<"float"> = float(0);
     let chunkNxAcc: Node<"float"> = float(0);
     let chunkNyAcc: Node<"float"> = float(0);
@@ -518,7 +564,7 @@ export function buildCelestialBodiesNode(direction: Node<"vec3">, skyColor: Node
       const ux = dx.mul(cosC).add(dy.mul(sinC)).div(c.sx);
       const uy = dx.mul(-sinC).add(dy.mul(cosC)).div(c.sy);
       const polyDist = max(abs(ux), abs(uy)).mul(0.65).add(abs(ux).add(abs(uy)).mul(0.35));
-      const jagged = lightweight ? sharedJagged : abs(mx_noise_float(vec3(rx.mul(8.5), ry.mul(8.5), c.seed))).mul(0.28);
+      const jagged = lightweight ? sharedJagged : abs(skyNoise3(vec3(rx.mul(8.5), ry.mul(8.5), c.seed))).mul(0.28);
       const m = smoothstep(1.0, 0.975, polyDist.add(jagged));
       chunkMask = max(chunkMask, m);
       chunkNxAcc = chunkNxAcc.add(ux.mul(0.6).mul(m));
@@ -526,8 +572,8 @@ export function buildCelestialBodiesNode(direction: Node<"vec3">, skyColor: Node
     }
 
     const totalMask = max(intactMask, chunkMask).mul(smoothstep(0.0, 0.05, pzSky));
-    const crater = mx_noise_float(vec3(px.mul(6.5), py.mul(6.5), nz.mul(4.5))).mul(0.5).add(0.5);
-    const fineCrater = lightweight ? crater : mx_noise_float(vec3(px.mul(16.0), py.mul(16.0), nz.mul(10.0))).mul(0.5).add(0.5);
+    const crater = skyNoise3(vec3(px.mul(6.5), py.mul(6.5), nz.mul(4.5))).mul(0.5).add(0.5);
+    const fineCrater = lightweight ? crater : skyNoise3(vec3(px.mul(16.0), py.mul(16.0), nz.mul(10.0))).mul(0.5).add(0.5);
     const craterTex = crater.mul(0.68).add(fineCrater.mul(0.32));
 
     const cliffBevel = smoothstep(0.56, 0.74, biteDist).oneMinus().mul(intactMask);
