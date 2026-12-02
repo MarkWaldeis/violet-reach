@@ -17,7 +17,7 @@
   "meshy_class": "B",
   "material_class": "stone_white",
   "texture_format": "ktx2",
-  "status": "approved",
+  "status": "exported",
   "builder": "team-trellis-heroes-r1",
   "review": {
     "reviewer": "independent-hero-review-r1",
@@ -34,5 +34,23 @@
     "source_sha256": "ad4a41628f270c36640fe15cf175505b156b020889aa3b18443e168521fb1fc4",
     "sheet_sha256": "6e4c1c7a321498335490abc99302289bf744a62bdefafe2f79248b31f43d6436"
   },
-  "review_rounds": 1
+  "review_rounds": 1,
+  "size_m": [
+    7.99,
+    2.04,
+    6.935
+  ],
+  "export": {
+    "file": "export/ruin_arch_a.glb",
+    "bytes": 1937412,
+    "sha256": "dd847c8d87eaa3238a2b648168771cc0a2edb6e4607b935d7319493afa4c52d8",
+    "source_sha256": "ad4a41628f270c36640fe15cf175505b156b020889aa3b18443e168521fb1fc4",
+    "sheet_sha256": "6e4c1c7a321498335490abc99302289bf744a62bdefafe2f79248b31f43d6436",
+    "lod_triangles": [
+      9000,
+      3200,
+      1000
+    ],
+    "texture_size": 1024
+  }
 }

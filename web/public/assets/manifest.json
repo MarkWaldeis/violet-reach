@@ -92,6 +92,19 @@
       "material_class": "stone_white"
     },
     {
+      "id": "ruin_arch_a",
+      "category": "monuments",
+      "title": "Ruinenbogen A (Trellis)",
+      "file": "ruin_arch_a.glb",
+      "size_m": [
+        7.99,
+        2.04,
+        6.935
+      ],
+      "bytes": 1937412,
+      "material_class": "stone_white"
+    },
+    {
       "id": "ruin_wall_a",
       "category": "monuments",
       "title": "Ruinenmauer Kalkstein A",
@@ -209,6 +222,19 @@
       "material_class": "rock_chalk"
     },
     {
+      "id": "cliff_chalk_wall_c",
+      "category": "rocks",
+      "title": "Kalkstein-Klippenwand C (Trellis)",
+      "file": "cliff_chalk_wall_c.glb",
+      "size_m": [
+        33.992,
+        33.054,
+        30.0
+      ],
+      "bytes": 6307352,
+      "material_class": "rock_chalk"
+    },
+    {
       "id": "rock_pillar_chalk_a",
       "category": "rocks",
       "title": "Kalkstein-Felssäule A",
@@ -284,6 +310,18 @@
         1.145
       ],
       "bytes": 5120352
+    },
+    {
+      "id": "airship_white_violet_a",
+      "category": "sky",
+      "title": "Weiß-violettes Luftschiff A (Trellis)",
+      "file": "airship_white_violet_a.glb",
+      "size_m": [
+        48.011,
+        18.616,
+        31.13
+      ],
+      "bytes": 1879620
     },
     {
       "id": "skyship_pod_a",

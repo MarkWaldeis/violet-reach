@@ -17,7 +17,7 @@
   "texture_size": 1024,
   "meshy_class": "B",
   "texture_format": "ktx2",
-  "status": "approved",
+  "status": "exported",
   "builder": "team-trellis-heroes-r1",
   "review": {
     "reviewer": "independent-hero-review-r1",
@@ -34,5 +34,24 @@
     "source_sha256": "1c684050b47b232f4229ea026e4cd7d7aa22eaa5c8c245dfdacba947b4e16328",
     "sheet_sha256": "f5d37cf7297b98d8bbb550b2eb3a51c8a25b7e6a70796e676665f92d8a830abc"
   },
-  "review_rounds": 1
+  "review_rounds": 1,
+  "size_m": [
+    48.011,
+    18.616,
+    31.13
+  ],
+  "export": {
+    "file": "export/airship_white_violet_a.glb",
+    "bytes": 1879620,
+    "sha256": "0994552fb0b0ca90893e0fbcdf593573285900b354848ea5decea2339db164a9",
+    "source_sha256": "1c684050b47b232f4229ea026e4cd7d7aa22eaa5c8c245dfdacba947b4e16328",
+    "sheet_sha256": "f5d37cf7297b98d8bbb550b2eb3a51c8a25b7e6a70796e676665f92d8a830abc",
+    "lod_triangles": [
+      8000,
+      3000,
+      900,
+      300
+    ],
+    "texture_size": 1024
+  }
 }

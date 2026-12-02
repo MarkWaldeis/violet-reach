@@ -20,7 +20,7 @@
   "status": "exported",
   "builder": "team-trellis-assets-r1",
   "review": {
-    "reviewer": "independent-t0-review-r1",
+    "reviewer": "independent-hero-review-r1",
     "scores": {
       "silhouette": 8,
       "form_detail": 8,
@@ -29,12 +29,12 @@
       "style": 9,
       "defects": 8
     },
-    "notes": "Stepped chalk silhouette matches the reference and Violet Reach canyon style; scale reads correctly against the 1.8 m figure. Layered matte chalk is convincing though somewhat cool and mottled in closeup. A few tiny dark pinholes remain, but no blocking seam, floating geometry, or major bake defect.",
-    "round": 1,
-    "source_sha256": "7bc856f1c15bfcaa64ab78013537153dd5d7ee7d34fc1d8b3abb6056dd741855",
-    "sheet_sha256": "3092a9e966a4f0e1b569cfe900b00ec58527b6dfd1cbc03341b88c614038b1fa"
+    "notes": "Revalidation after the center-pivot pipeline change: the fresh 64-sample sheet preserves the approved ground-pivot result. Stepped chalk silhouette matches the reference, scale reads correctly against the figure, and layered matte chalk remains convincing. Residual closeup softness/mottling and a few tiny dark pinholes are nonblocking; no new seam, floating geometry, pivot shift, or major bake defect.",
+    "round": 2,
+    "source_sha256": "625946c994fe53aff1ecbc2b4ab80df9801a21aa2040bc3663317b2e72e1e591",
+    "sheet_sha256": "bac58526a49639d917e9848c20fce22844199018443f96db47e00f91b1b020aa"
   },
-  "review_rounds": 1,
+  "review_rounds": 2,
   "size_m": [
     1.977,
     2.4,
@@ -44,8 +44,8 @@
     "file": "export/boulder_chalk_b.glb",
     "bytes": 1518436,
     "sha256": "69f932ae9f1c52cfa0bb582decf679e8915478c8aa885e75065e9711499bb382",
-    "source_sha256": "7bc856f1c15bfcaa64ab78013537153dd5d7ee7d34fc1d8b3abb6056dd741855",
-    "sheet_sha256": "3092a9e966a4f0e1b569cfe900b00ec58527b6dfd1cbc03341b88c614038b1fa",
+    "source_sha256": "625946c994fe53aff1ecbc2b4ab80df9801a21aa2040bc3663317b2e72e1e591",
+    "sheet_sha256": "bac58526a49639d917e9848c20fce22844199018443f96db47e00f91b1b020aa",
     "lod_triangles": [
       3500,
       1200,

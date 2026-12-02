@@ -17,7 +17,7 @@
   "meshy_class": "B",
   "material_class": "rock_chalk",
   "texture_format": "ktx2",
-  "status": "approved",
+  "status": "exported",
   "builder": "team-trellis-heroes-r1",
   "review": {
     "reviewer": "independent-hero-review-r1",
@@ -34,5 +34,23 @@
     "source_sha256": "e3401e7b42e6950dc28b343a324759c60756e655fefd03ea175e97b9b3ad5e10",
     "sheet_sha256": "db7c81d395d4825b63ab51fb31ae259fc46fa191247fbcf12a5b5769b33b0688"
   },
-  "review_rounds": 1
+  "review_rounds": 1,
+  "size_m": [
+    33.992,
+    33.054,
+    30.0
+  ],
+  "export": {
+    "file": "export/cliff_chalk_wall_c.glb",
+    "bytes": 6307352,
+    "sha256": "cafa8a2131aabd9c23d7540ea0967e4681b8323a222cc52b19f1cfd8de5e4217",
+    "source_sha256": "e3401e7b42e6950dc28b343a324759c60756e655fefd03ea175e97b9b3ad5e10",
+    "sheet_sha256": "db7c81d395d4825b63ab51fb31ae259fc46fa191247fbcf12a5b5769b33b0688",
+    "lod_triangles": [
+      16000,
+      6000,
+      2000
+    ],
+    "texture_size": 2048
+  }
 }
