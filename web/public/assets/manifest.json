@@ -428,6 +428,19 @@
       "material_class": "bark"
     },
     {
+      "id": "stump_roots_b",
+      "category": "vegetation",
+      "title": "Baumstumpf mit Wurzelanlauf B (Trellis)",
+      "file": "stump_roots_b.glb",
+      "size_m": [
+        1.44,
+        1.339,
+        1.269
+      ],
+      "bytes": 1762240,
+      "material_class": "bark"
+    },
+    {
       "id": "tree_ancient_a",
       "category": "vegetation",
       "title": "Knorriger Altbaum A",

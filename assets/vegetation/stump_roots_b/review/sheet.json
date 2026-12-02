@@ -7,7 +7,7 @@
   ],
   "objects": 1,
   "samples": 64,
-  "render_seconds": 326.3,
+  "render_seconds": 743.5,
   "blender": "5.2.2 LTS",
   "tiles": [
     "turn_020",
@@ -23,6 +23,6 @@
     "wire",
     "clay"
   ],
-  "source_sha256": "e524fe6fbba2bf9532a67aa5c29cbb8ca613e42c2dbcac3c6d710ea380ba5886",
-  "sheet_sha256": "64ebb0447c507fe31856afa1a8668a8fc42418c4cb416980317bdac6a79f3baf"
+  "source_sha256": "2a3775b78eccce740042ea391e20081526ee234acd5be677de8c575a85b6ecd5",
+  "sheet_sha256": "db38963374fbafa376211727c3f6bc44b8bf0451758ca2a531400c1f631e4e42"
 }

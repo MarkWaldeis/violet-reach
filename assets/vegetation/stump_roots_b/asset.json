@@ -17,7 +17,7 @@
   "meshy_class": "B",
   "material_class": "bark",
   "texture_format": "ktx2",
-  "status": "approved",
+  "status": "exported",
   "builder": "team-trellis-assets-r1",
   "review": {
     "reviewer": "independent-t0-review-r1",
@@ -29,10 +29,28 @@
       "style": 8,
       "defects": 8
     },
-    "notes": "Fresh non-draft sheet checked against the external Trellis reference. Strong flared-root silhouette, broken crown, correct compact scale and rough bark material. The repaired mesh is boundary-free/manifold; the few remaining dark pits read as narrow organic bark crevices rather than missing triangular mesh. Visible scan faceting and small crevice shadows keep this at the pass threshold.",
-    "round": 2,
-    "source_sha256": "e524fe6fbba2bf9532a67aa5c29cbb8ca613e42c2dbcac3c6d710ea380ba5886",
-    "sheet_sha256": "64ebb0447c507fe31856afa1a8668a8fc42418c4cb416980317bdac6a79f3baf"
+    "notes": "Pipeline-hash revalidation: fresh non-draft sheet is visually equivalent to the approved repair sheet (no meaningful pixel difference; same geometry, dimensions and remaining narrow organic bark crevices). Strong flared-root silhouette, broken crown, correct compact scale and rough bark material. No new defect from the shared vrtrellis pipeline hash change; visible scan faceting and small crevice shadows keep this at the pass threshold.",
+    "round": 3,
+    "source_sha256": "2a3775b78eccce740042ea391e20081526ee234acd5be677de8c575a85b6ecd5",
+    "sheet_sha256": "db38963374fbafa376211727c3f6bc44b8bf0451758ca2a531400c1f631e4e42"
   },
-  "review_rounds": 2
+  "review_rounds": 3,
+  "size_m": [
+    1.44,
+    1.339,
+    1.269
+  ],
+  "export": {
+    "file": "export/stump_roots_b.glb",
+    "bytes": 1762240,
+    "sha256": "f12402d59b70682f6f66f29c2ce01a0889650b5993a506119583f028b9923dc9",
+    "source_sha256": "2a3775b78eccce740042ea391e20081526ee234acd5be677de8c575a85b6ecd5",
+    "sheet_sha256": "db38963374fbafa376211727c3f6bc44b8bf0451758ca2a531400c1f631e4e42",
+    "lod_triangles": [
+      3500,
+      1200,
+      400
+    ],
+    "texture_size": 1024
+  }
 }
