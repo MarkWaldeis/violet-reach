@@ -12,8 +12,21 @@ import { REFLECTION_LAYER, SHADOW_PROXY_LAYER } from "./quality.ts";
 import { qaFlag } from "./qa-params.ts";
 import type { HorizontalMirrorView } from "./planar-mirror.ts";
 
-const REFLECTED_HERO_ASSETS = new Set(["gate_white_a", "bridge_arch_a", "column_white_a", "stair_terrace_a", "trunk_acacia_a", "trunk_acacia_b", "trunk_baobab_a", "monument_split_disc_a", "monument_rib_crown_a", "island_shoal_a", "arch_sandstone_a", "ruin_wall_a", "lake_shore_a", "shore_rocks_wet_a"]);
+const REFLECTED_HERO_ASSETS = new Set([
+  "gate_white_a", "bridge_arch_a", "column_white_a", "stair_terrace_a",
+  "trunk_acacia_a", "trunk_acacia_b", "trunk_baobab_a",
+  "monument_split_disc_a", "monument_rib_crown_a", "island_shoal_a",
+  "arch_sandstone_a", "ruin_wall_a", "lake_shore_a", "shore_rocks_wet_a",
+  // Trellis T0 water-adjacent hardscape heroes. Large airborne assets such as
+  // airship_white_violet_a deliberately stay out of this list.
+  "cliff_chalk_wall_c", "ruin_arch_a", "crystal_giant_a",
+]);
 const REFLECTED_CANOPY_ASSETS = new Set(["tree_oak_a", "tree_beech_a", "tree_ancient_a", "tree_willow_a"]);
+
+/** Exact opt-in for coarse planar-reflection proxies; size alone must not make an asset reflective. */
+export function isReflectedHeroAsset(assetId: string): boolean {
+  return REFLECTED_HERO_ASSETS.has(assetId);
+}
 
 // Anchored broadleaf canopy redistribution is enabled by default for LOD0-LOD2 after the
 // r6 structural rework: generated UV windows are leaf-dominant subregions of the authored
@@ -35,9 +48,13 @@ export function contactBaseFade(assetId: string): number {
   if (/^rock_pillar_chalk_/.test(assetId)) return 2.6;
   if (/^monument_rib_crown_/.test(assetId)) return 2.2;
   if (/^island_shoal_/.test(assetId)) return 1.6;
-  if (/^(gate_white_|bridge_arch_|stair_terrace_|arch_sandstone_|column_white_|ruin_wall_|lake_shore_)/.test(assetId)) return 1.05;
-  if (/^(crystal_cluster_|crystal_spire_)/.test(assetId)) return 0.75;
+  if (/^(gate_white_|bridge_arch_|stair_terrace_|arch_sandstone_|column_white_|ruin_wall_|ruin_arch_|lake_shore_)/.test(assetId)) return 1.05;
+  if (/^(crystal_cluster_|crystal_spire_|crystal_giant_)/.test(assetId)) return 0.75;
   if (/^(shore_rocks_wet_|boulder_chalk_|rock_slab_|scree_pile_)/.test(assetId)) return 0.42;
+  // Rooty stumps are vertical wood/ground interfaces and profit from a short soil line.
+  // Fallen logs and tree trunks deliberately stay untreated: their contact is lengthwise or
+  // vegetation-specific rather than a horizontal mineral hardscape band.
+  if (/^stump_roots_/.test(assetId)) return 0.24;
   return 0;
 }
 
@@ -207,7 +224,7 @@ export class InstanceAssets {
         // Canopy and hero assets both reflect through one coarse, mirror-frustum-culled proxy for every
         // instance. Canopy LOD1/LOD2 main meshes used to be enabled in the reflection layer wholesale,
         // which re-rendered every visible LOD>=1 tree (1.0-2.0k tris) a second time, even far inland.
-        const reflectionLOD = REFLECTED_HERO_ASSETS.has(id) ? heroReflectionLOD(renderLevels)
+        const reflectionLOD = isReflectedHeroAsset(id) ? heroReflectionLOD(renderLevels)
           : REFLECTED_CANOPY_ASSETS.has(id) ? canopyReflectionLOD(renderLevels) : -1;
         const reflectionIndex = reflectionLOD >= 0 ? renderLevels.indexOf(reflectionLOD) : -1;
         const reflectionMode = reflectionIndex >= 0 ? "all" as const : "none" as const;

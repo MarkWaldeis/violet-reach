@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import { aerialLODDistances, assetRenderOptions, chunkVisible, instanceLOD, instanceLODDistanceFactor, instanceTint, lodDistances, spatialChunks, vegetationInstanceShape } from "../src/instance-lod.ts";
-import { contactBand, contactBandCurve, contactBandHeight, contactBandMask, contactBaseFade, medianLocalEmbed, simplifiedReflectionLOD } from "../src/instance-assets.ts";
+import { contactBand, contactBandCurve, contactBandHeight, contactBandMask, contactBaseFade, heroReflectionLOD, isReflectedHeroAsset, medianLocalEmbed, shadowProxyLOD, simplifiedReflectionLOD } from "../src/instance-assets.ts";
 
 test("asset rendering overrides preserve defaults and validate finite distance, quality and shadow limits", () => {
   assert.deepEqual(assetRenderOptions(2), { maxDistance: 80, lodScale: 1, lodRatio: 3, aerialLODScale: 1, tintVariation: 0, shadowLODs: 2, maxLOD: Number.MAX_SAFE_INTEGER });
@@ -90,7 +90,14 @@ test("instance LOD distance jitter is deterministic, bounded and position depend
 
 test("hardscape contact base uses the real median embedding and a bounded two-sided band", () => {
   assert.equal(contactBaseFade("cliff_chalk_wall_a"), 3.8, "Klippen bekommen einen breiten Sockelauslauf");
+  assert.equal(contactBaseFade("cliff_chalk_wall_c"), 3.8, "die Trellis-Cliff-Familie nutzt denselben breiten Sockelauslauf");
+  assert.equal(contactBaseFade("boulder_chalk_b"), 0.42, "die Trellis-Chalk-Boulder-Familie bleibt beim kleinen Felsband");
   assert.equal(contactBaseFade("column_white_a"), 1.05, "Säulen bekommen einen architektonischen Sockel");
+  assert.equal(contactBaseFade("ruin_arch_a"), 1.05, "Ruinenbögen werden wie tragende Architektur verankert");
+  assert.equal(contactBaseFade("crystal_giant_a"), 0.75, "Riesenkristalle bleiben bei der bestehenden Kristall-Kontaktlänge");
+  assert.equal(contactBaseFade("stump_roots_b"), 0.24, "vertikale Wurzelstümpfe erhalten nur eine sehr kurze Erdlinie");
+  assert.equal(contactBaseFade("log_fallen_a"), 0, "liegende Stämme bekommen kein horizontales Mineralband");
+  assert.equal(contactBaseFade("trunk_broadleaf_a"), 0, "Baumstamm-Scaffolds bleiben vorerst vegetationsspezifisch unbehandelt");
   assert.equal(contactBaseFade("tree_oak_a"), 0, "Vegetation bleibt von Hardscape-Kontaktband ausgenommen");
 
   const embed = medianLocalEmbed([
@@ -182,6 +189,27 @@ test("canopy reflection proxy uses the first simplified LOD and respects LOD0-on
   assert.equal(simplifiedReflectionLOD([0, 2, 3]), 2);
   assert.equal(simplifiedReflectionLOD([0]), -1);
   assert.equal(simplifiedReflectionLOD([]), -1);
+});
+
+test("Trellis hardscape reflection heroes are exact opt-ins and never size-only guesses", () => {
+  for (const id of ["cliff_chalk_wall_c", "ruin_arch_a", "crystal_giant_a"]) {
+    assert.equal(isReflectedHeroAsset(id), true, `${id} may reflect when the mirror frustum makes it water-visible`);
+  }
+  for (const id of ["airship_white_violet_a", "boulder_chalk_b", "stump_roots_b", "trunk_broadleaf_a", "tree_oak_a"]) {
+    assert.equal(isReflectedHeroAsset(id), false, `${id} must not become a hero reflection merely by size or family`);
+  }
+  assert.equal(heroReflectionLOD([0, 1, 2]), 2, "hero reflections use the first coarse LOD");
+  assert.equal(heroReflectionLOD([0, 1, 3]), 3, "missing LOD2 falls forward to the available coarse level");
+  assert.equal(heroReflectionLOD([0]), 0, "a LOD0-only hero still has its authored silhouette as fallback");
+  assert.equal(heroReflectionLOD([]), -1);
+});
+
+test("high-poly shadow proxies stay conservative and use the coarsest available simplified LOD", () => {
+  assert.equal(shadowProxyLOD([0, 1, 2], 30_000), 2);
+  assert.equal(shadowProxyLOD([0, 1, 3], 30_000), 3);
+  assert.equal(shadowProxyLOD([0, 1], 30_000), 1, "LOD1 is acceptable when higher levels are capped or absent");
+  assert.equal(shadowProxyLOD([0, 1, 2], 4_999), -1, "cheap visible meshes cast their own shadows");
+  assert.equal(shadowProxyLOD([0], 30_000), -1, "no simplified proxy is invented when only LOD0 exists");
 });
 
 test("coarse understory LODs drop bark sheets that spread over the whole foliage footprint", async () => {

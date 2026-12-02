@@ -4,14 +4,16 @@ import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { bakeWaterContactSegments, bakeWaterContacts, WATER_CONTACT_TEXTURE_RESOLUTION, waterContactTextureFromData } from "../src/water-contacts.ts";
 
+function sample128(map: ReturnType<typeof bakeWaterContacts>, x: number, z: number) {
+  const px = Math.min(127, Math.max(0, Math.floor(((x - map.minX) / map.sizeX) * 128)));
+  const py = Math.min(127, Math.max(0, Math.floor(((z - map.minZ) / map.sizeZ) * 128)));
+  const i = (py * 128 + px) * 4;
+  return [...map.texture.image.data.slice(i, i + 4)];
+}
+
 test("baked water contact map encodes distance, outward normal and bounded strength", () => {
   const map = bakeWaterContacts([{ asset: "island_shoal_a", x: 680, z: 1561, yaw: 0.79, scale: 3 }], 128);
-  const sample = (x: number, z: number) => {
-    const px = Math.min(127, Math.max(0, Math.floor(((x - map.minX) / map.sizeX) * 128)));
-    const py = Math.min(127, Math.max(0, Math.floor(((z - map.minZ) / map.sizeZ) * 128)));
-    const i = (py * 128 + px) * 4;
-    return [...map.texture.image.data.slice(i, i + 4)];
-  };
+  const sample = (x: number, z: number) => sample128(map, x, z);
 
   const centre = sample(680, 1561);
   assert.equal(centre[0], 0, "inside the island footprint starts at the contact distance zero");
@@ -30,8 +32,28 @@ test("baked water contact map encodes distance, outward normal and bounded stren
   assert.ok(strongestNormal![1] > 128, "east-side outward normal points positive x");
 });
 
-test("water contact bake ignores unrelated assets and stays compact", () => {
-  const map = bakeWaterContacts([{ asset: "tree_oak_a", x: 680, z: 1561 }], 128);
+test("Trellis hardscape pilots receive exact moderate fallback water contacts", () => {
+  for (const [asset, minimum] of [
+    ["boulder_chalk_b", 140],
+    ["ruin_arch_a", 80],
+    ["crystal_giant_a", 130],
+  ] as const) {
+    const map = bakeWaterContacts([{ asset, x: 680, z: 1561, yaw: 0.2, scale: 1 }], 128);
+    const centre = sample128(map, 680, 1561);
+    assert.ok(centre[0] < 40, `${asset} centre remains inside or immediately beside its coarse waterline footprint, got red=${centre[0]}`);
+    assert.ok(centre[3] >= minimum, `${asset} centre carries contact strength, got ${centre[3]}`);
+    assert.equal(sample128(map, 450, 1425)[3], 0, `${asset} stays local`);
+  }
+});
+
+test("water contact bake ignores vegetation, huge cliffs, airborne assets and unrelated assets", () => {
+  const map = bakeWaterContacts([
+    { asset: "tree_oak_a", x: 680, z: 1561 },
+    { asset: "stump_roots_b", x: 680, z: 1561 },
+    { asset: "trunk_broadleaf_a", x: 680, z: 1561 },
+    { asset: "cliff_chalk_wall_c", x: 680, z: 1561 },
+    { asset: "airship_white_violet_a", x: 680, z: 1561 },
+  ], 128);
   assert.equal(map.texture.image.width, 128);
   assert.equal(map.texture.image.height, 128);
   assert.ok(map.texture.image.data.every((v, i) => (i % 4 === 0 ? v === 255 : i % 4 === 3 ? v === 0 : v === 128)));

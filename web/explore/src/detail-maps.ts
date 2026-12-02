@@ -192,6 +192,20 @@ function mineralWeatheringNode(p: Node<"vec3">, tileM: number) {
 }
 
 const assetClassMap = new Map<string, string>();
+
+/** Exact Trellis T0 fallbacks for classes already represented by the detail texture set.
+ * Manifest material_class metadata remains authoritative; these entries only keep the new
+ * pilot assets on the existing class-driven path if metadata is absent during integration.
+ * The mixed-material airship intentionally has no fallback guess. */
+const FALLBACK_ASSET_DETAIL_CLASSES: Readonly<Record<string, string>> = Object.freeze({
+  boulder_chalk_b: "rock_chalk",
+  cliff_chalk_wall_c: "rock_chalk",
+  ruin_arch_a: "stone_white",
+  crystal_giant_a: "crystal",
+  stump_roots_b: "bark",
+  trunk_broadleaf_a: "bark",
+});
+
 const detailMetaMap = new Map<string, DetailTextureEntry>();
 const loadedClasses = new Map<string, LoadedDetailClass>();
 let manifestsPromise: Promise<void> | null = null;
@@ -204,6 +218,11 @@ export function detailClassForMaterial(assetClass: string | undefined, materialN
   if (assetClass !== "foliage") return assetClass;
   if (/(?:^|[^a-z0-9])(?:bark|trunk|wood)(?:[^a-z0-9]|$)/i.test(materialName)) return "bark";
   return undefined;
+}
+
+/** Manifest-first asset material class with only exact, already-supported Trellis pilot fallbacks. */
+export function detailClassForAsset(assetId: string): string | undefined {
+  return assetClassMap.get(assetId) ?? FALLBACK_ASSET_DETAIL_CLASSES[assetId];
 }
 
 function proceduralNoiseEnabled() {
@@ -284,7 +303,7 @@ export async function prepareDetailMapsForAssets(assetIds: string[]): Promise<vo
   if (typeof window === "undefined") return;
   const needed = new Set<string>();
   for (const id of assetIds) {
-    const cls = assetClassMap.get(id);
+    const cls = detailClassForAsset(id);
     if (cls && cls !== "foliage" && detailMetaMap.has(cls) && !loadedClasses.has(cls)) needed.add(cls);
     if (cls === "foliage" && detailMetaMap.has("bark") && !loadedClasses.has("bark")) needed.add("bark");
   }
@@ -316,7 +335,7 @@ export async function prepareDetailMapsForAssets(assetIds: string[]): Promise<vo
  * instead of leaf-scale detail.
  */
 export function applyAssetDetailMap(material: Material, assetId: string, contactBelow?: number): Material {
-  const cls = detailClassForMaterial(assetClassMap.get(assetId), material.name);
+  const cls = detailClassForMaterial(detailClassForAsset(assetId), material.name);
   const detail = cls ? loadedClasses.get(cls) : undefined;
   if (!cls || !detail) return material;
   if (!(material instanceof MeshStandardMaterial) && !(material instanceof MeshStandardNodeMaterial)) {
