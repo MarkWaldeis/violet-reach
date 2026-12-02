@@ -36,6 +36,14 @@ export const SINGLE_SLOPE_ALIGNMENT = Object.freeze({
   // 0.85 is the measured minimum with margin: at the steepest shipped slab slope (~31.6 deg) the
   // residual mismatch is ~4.6 deg, or ~0.18 m over a 2.2 m half-width, below the 0.25 m burial offset.
   rock_slab_a: 0.85,
+  // Trellis M1 flat talus/ruin pieces are broad enough to inherit most of the measured slope.
+  // Architectural rubble keeps a weaker blend so authored fallen orientations remain visible.
+  scree_pile_b: 0.78,
+  paving_broken_a: 0.58,
+  lintel_fallen_a: 0.55,
+  ruin_blocks_d: 0.5,
+  column_broken_b: 0.45,
+  capital_fallen_a: 0.45,
 } as Record<string, number>);
 
 /** Normalise the linear blend of world-up and a terrain normal; amount 0 = upright, 1 = terrain-aligned. */

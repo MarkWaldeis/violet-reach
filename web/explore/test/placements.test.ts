@@ -42,6 +42,10 @@ test("wide rock slabs partly drape steep terrain while compact singles remain up
   assert.ok(alignedAngle > 20 && alignedAngle < 27, `strong partial slope alignment angle ${alignedAngle}`);
   assert.equal(expandPlacements([slab], sloped, water, undefined, undefined, { singleSlopeAlign: false })[0].normal, undefined);
   assert.equal(expandPlacements([{ ...slab, asset: "crystal" }], sloped, water)[0].normal, undefined);
+  for (const asset of ["scree_pile_b", "paving_broken_a", "ruin_blocks_d", "column_broken_b", "capital_fallen_a", "lintel_fallen_a"]) {
+    assert.ok(expandPlacements([{ ...slab, asset }], sloped, water)[0].normal, `${asset} needs partial slope alignment`);
+  }
+  assert.equal(expandPlacements([{ ...slab, asset: "boulder_chalk_b" }], sloped, water)[0].normal, undefined);
 });
 
 test("partial slope normals are bounded and unit length", () => {
