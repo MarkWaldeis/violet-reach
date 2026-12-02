@@ -103,11 +103,14 @@ def _validate_conversion_meta(meta):
     rebudget = meta.get("lod_rebudget")
     if not isinstance(rebudget, dict):
         raise SystemExit("trellis.json: lod_rebudget must be an object")
-    for key in ("source_lod_triangles", "target_lod_triangles"):
-        values = rebudget.get(key)
-        if (not isinstance(values, list) or len(values) != 3
-                or any(type(v) is not int or v <= 0 for v in values)):
-            raise SystemExit(f"trellis.json: lod_rebudget.{key} must be three positive integers")
+    source_values = rebudget.get("source_lod_triangles")
+    if (not isinstance(source_values, list) or len(source_values) != 3
+            or any(type(v) is not int or v <= 0 for v in source_values)):
+        raise SystemExit("trellis.json: lod_rebudget.source_lod_triangles must be three positive integers")
+    target_values = rebudget.get("target_lod_triangles")
+    if (not isinstance(target_values, list) or len(target_values) not in (3, 4)
+            or any(type(v) is not int or v <= 0 for v in target_values)):
+        raise SystemExit("trellis.json: lod_rebudget.target_lod_triangles must be three or four positive integers")
 
     exception = meta.get("meshy_exception")
     if exception is not False and not (isinstance(exception, str) and exception.strip()):
@@ -376,16 +379,20 @@ def _bounds_after_transform(objs, transform):
     return Vector(lo), Vector(hi)
 
 
-def normalize(objs, size_m=None, height=None, min_z=0.0, yaw_deg=0.0, scale=1.0):
-    """Trellis-aware normalization preserving a deliberate negative burial depth.
+def normalize(objs, size_m=None, height=None, min_z=0.0, yaw_deg=0.0, scale=1.0,
+              pivot="ground"):
+    """Trellis-aware normalization preserving deliberate ground embed or a floating pivot.
 
-    Transforms are applied, the footprint is centred on XY, and the lowest vertex is placed
-    at exactly ``min_z`` (for the T0 pilots a negative embed such as -0.30 m).  Unlike
-    vrmeshy.normalize this never forces z_min to zero.  ``size_m`` uses the established
-    Violet Reach largest-to-largest uniform fit; ``height`` instead pins the total Z extent.
-    ``scale`` is an additional uniform multiplier and ``yaw_deg`` rotates around Z before
-    centring.  After the final transform apply every object has the project pivot
-    convention: identity transform, origin at ground centre (X/Y centre, Z=0 plane).
+    Transforms are applied and the footprint is centred on XY.  With the default
+    ``pivot="ground"`` the lowest vertex is placed at exactly ``min_z`` (for the T0 pilots
+    a negative embed such as -0.30 m).  Unlike vrmeshy.normalize this never forces z_min
+    to zero.  With ``pivot="center"`` the full XYZ bounding-box centre is placed at the
+    origin instead; this is intended for floating ships/sky assets and ignores ``min_z``.
+    ``size_m`` uses the established Violet Reach largest-to-largest uniform fit;
+    ``height`` instead pins the total Z extent.  ``scale`` is an additional uniform
+    multiplier and ``yaw_deg`` rotates around Z before centring.  After the final transform
+    apply every object has identity transforms and the chosen pivot encoded in its mesh
+    vertices.
     """
     if not objs:
         raise ValueError("normalize needs at least one object")
@@ -393,6 +400,8 @@ def normalize(objs, size_m=None, height=None, min_z=0.0, yaw_deg=0.0, scale=1.0)
         raise ValueError("normalize accepts size_m or height, not both")
     if not math.isfinite(min_z):
         raise ValueError("min_z must be finite")
+    if pivot not in {"ground", "center"}:
+        raise ValueError("pivot must be 'ground' or 'center'")
     if not math.isfinite(scale) or scale <= 0:
         raise ValueError("scale must be positive and finite")
 
@@ -419,7 +428,8 @@ def normalize(objs, size_m=None, height=None, min_z=0.0, yaw_deg=0.0, scale=1.0)
 
     rs = rotation @ Matrix.Scale(factor, 4)
     lo, hi = _bounds_after_transform(objs, rs)
-    offset = Vector((-(lo.x + hi.x) / 2, -(lo.y + hi.y) / 2, min_z - lo.z))
+    z_offset = min_z - lo.z if pivot == "ground" else -(lo.z + hi.z) / 2
+    offset = Vector((-(lo.x + hi.x) / 2, -(lo.y + hi.y) / 2, z_offset))
     matrix = Matrix.Translation(offset) @ rs
     for obj in objs:
         obj.matrix_world = matrix @ obj.matrix_world
@@ -552,14 +562,15 @@ def link_source(objs):
 
 
 def prepare(asset_dir, size_m=None, height=None, min_z=0.0, yaw_deg=0.0, scale=1.0,
-            loose_fraction=0.002, roughness_min=0.5, metallic=0.0, target_hex=None,
-            grade_strength=0.0, delight=False, delight_radius=0.25, single_sided=True,
-            link=True):
+            pivot="ground", loose_fraction=0.002, roughness_min=0.5, metallic=0.0,
+            target_hex=None, grade_strength=0.0, delight=False, delight_radius=0.25,
+            single_sided=True, link=True):
     """Run the generic first-pass Trellis ingestion pipeline and return SOURCE objects."""
     objs = load_lod0(asset_dir)
     if loose_fraction is not None:
         vrmeshy.drop_loose(objs, min_fraction=loose_fraction)
-    normalize(objs, size_m=size_m, height=height, min_z=min_z, yaw_deg=yaw_deg, scale=scale)
+    normalize(objs, size_m=size_m, height=height, min_z=min_z, yaw_deg=yaw_deg, scale=scale,
+              pivot=pivot)
     finish_materials(objs, roughness_min=roughness_min, metallic=metallic,
                      target_hex=target_hex, grade_strength=grade_strength,
                      delight=delight, delight_radius=delight_radius,

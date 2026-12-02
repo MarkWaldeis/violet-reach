@@ -2,7 +2,8 @@
 
 Renders the review sheet for the Blender quality gate: 8 turntable views, 2 close-ups,
 a wireframe view and a clay view, with a 1.8 m figure for scale. Writes review/sheet.jpg,
-review/hero.jpg, review/closeup.jpg and review/sheet.json.
+review/hero.jpg, review/closeup.jpg and review/sheet.json.  Centre-pivoted floating assets
+can set the scene value ``vr_review_ground_z`` to move the studio ground below the asset.
 
 --draft renders only one turntable view and the two close-ups to review/draft.jpg (not committed),
 for fast iteration while modelling.
@@ -19,6 +20,7 @@ import bpy  # noqa: E402
 import numpy as np  # noqa: E402
 from mathutils import Vector  # noqa: E402
 import vrlib  # noqa: E402
+import vrreview  # noqa: E402
 
 args = vrlib.script_args()
 asset_dir = os.path.abspath(args[0])
@@ -75,8 +77,7 @@ def studio():
     bpy.ops.mesh.primitive_plane_add(size=max(60, radius * 30), location=(0, 0, 0))
     ground = bpy.context.object
     ground.name = "vr_ground"
-    if context:
-        ground.location.z = min(lo.z, 0) - .02
+    ground.location.z = vrreview.ground_z(scene, lo, bool(context))
     gmat = bpy.data.materials.new("vr_ground")
     gmat.use_nodes = True
     b = gmat.node_tree.nodes["Principled BSDF"]

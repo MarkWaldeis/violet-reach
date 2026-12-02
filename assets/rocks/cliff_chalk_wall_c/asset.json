@@ -1,0 +1,56 @@
+{
+  "id": "cliff_chalk_wall_c",
+  "category": "rocks",
+  "title": "Kalkstein-Klippenwand C (Trellis)",
+  "description": "Große geschichtete Trellis-2-Kalksteinwand (~34,00 × 33,06 × 30,00 m inklusive Einbettung) mit horizontalen Sedimentbänken, Überhängen und senkrechten Bruchzonen. XY-zentriert, Pivot auf der Bodenebene, die vorhandene negative Einbettung von -0,301 m bleibt erhalten; kein zusätzlicher burial_skirt und keine nachträgliche Abflachung oder Glättung der Schichtstruktur. BaseColor unverändert ohne Delighting/Grading, damit Strata und AO lesbar bleiben; Rauheit ≥ 0,68, Metall 0,0, keine Emission. meshy_class B wird bewusst nur als Kompatibilitätsschlüssel für den vorhandenen UV-/texturerhaltenden Exportpfad genutzt; die Herkunft ist Trellis, nicht Meshy. Roh-LOD1/2 mit duplizierten Textursets werden verworfen, die Spiel-LODs entstehen später aus LOD0 mit gemeinsamen Texturen.",
+  "target_size_m": [
+    34.0,
+    33.06,
+    30.0
+  ],
+  "lod_triangles": [
+    16000,
+    6000,
+    2000
+  ],
+  "texture_size": 2048,
+  "meshy_class": "B",
+  "material_class": "rock_chalk",
+  "texture_format": "ktx2",
+  "status": "exported",
+  "builder": "team-trellis-heroes-r1",
+  "review": {
+    "reviewer": "independent-hero-review-r1",
+    "scores": {
+      "silhouette": 8,
+      "form_detail": 9,
+      "material": 9,
+      "scale": 9,
+      "style": 9,
+      "defects": 8
+    },
+    "notes": "Approve for distant/mid use: massive 30 m chalk mass with strong horizontal strata, vertical joint columns and correct human scale. Silhouette is somewhat square/table-capped, and the shaded overhang closeup has dark slots/softness, but those read as natural shadowed erosion at intended range.",
+    "round": 1,
+    "source_sha256": "e3401e7b42e6950dc28b343a324759c60756e655fefd03ea175e97b9b3ad5e10",
+    "sheet_sha256": "db7c81d395d4825b63ab51fb31ae259fc46fa191247fbcf12a5b5769b33b0688"
+  },
+  "review_rounds": 1,
+  "size_m": [
+    33.992,
+    33.054,
+    30.0
+  ],
+  "export": {
+    "file": "export/cliff_chalk_wall_c.glb",
+    "bytes": 6307352,
+    "sha256": "cafa8a2131aabd9c23d7540ea0967e4681b8323a222cc52b19f1cfd8de5e4217",
+    "source_sha256": "e3401e7b42e6950dc28b343a324759c60756e655fefd03ea175e97b9b3ad5e10",
+    "sheet_sha256": "db7c81d395d4825b63ab51fb31ae259fc46fa191247fbcf12a5b5769b33b0688",
+    "lod_triangles": [
+      16000,
+      6000,
+      2000
+    ],
+    "texture_size": 2048
+  }
+}
