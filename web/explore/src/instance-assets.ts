@@ -20,7 +20,7 @@ const REFLECTED_HERO_ASSETS = new Set([
   "arch_sandstone_a", "ruin_wall_a", "lake_shore_a", "shore_rocks_wet_a",
   // Trellis T0 water-adjacent hardscape heroes. Large airborne assets such as
   // airship_white_violet_a deliberately stay out of this list.
-  "cliff_chalk_wall_c", "ruin_arch_a", "crystal_giant_a",
+  "cliff_chalk_wall_c", "ruin_arch_a", "crystal_giant_b",
 ]);
 const REFLECTED_CANOPY_ASSETS = new Set(["tree_oak_a", "tree_beech_a", "tree_ancient_a", "tree_willow_a"]);
 
@@ -47,8 +47,10 @@ export function contactBaseFade(assetId: string): number {
   if (/^rock_pillar_chalk_/.test(assetId)) return 2.6;
   if (/^monument_rib_crown_/.test(assetId)) return 2.2;
   if (/^island_shoal_/.test(assetId)) return 1.6;
-  if (/^(gate_white_|bridge_arch_|stair_terrace_|arch_sandstone_|column_white_|ruin_wall_|ruin_arch_|lake_shore_)/.test(assetId)) return 1.05;
+  if (/^(gate_white_|bridge_arch_|stair_terrace_|arch_sandstone_|column_white_|column_broken_|ruin_wall_|ruin_arch_|lake_shore_)/.test(assetId)) return 1.05;
   if (/^(crystal_cluster_|crystal_spire_|crystal_giant_)/.test(assetId)) return 0.75;
+  if (/^(capital_fallen_|lintel_fallen_)/.test(assetId)) return 0.65;
+  if (/^(paving_broken_|ruin_blocks_)/.test(assetId)) return 0.42;
   if (/^(shore_rocks_wet_|boulder_chalk_|rock_slab_|scree_pile_)/.test(assetId)) return 0.42;
   // Rooty stumps are vertical wood/ground interfaces and profit from a short soil line.
   // Fallen logs and tree trunks deliberately stay untreated: their contact is lengthwise or

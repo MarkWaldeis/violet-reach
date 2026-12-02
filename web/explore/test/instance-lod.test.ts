@@ -94,8 +94,13 @@ test("hardscape contact base uses the real median embedding and a bounded two-si
   assert.equal(contactBaseFade("boulder_chalk_b"), 0.42, "die Trellis-Chalk-Boulder-Familie bleibt beim kleinen Felsband");
   assert.equal(contactBaseFade("column_white_a"), 1.05, "Säulen bekommen einen architektonischen Sockel");
   assert.equal(contactBaseFade("ruin_arch_a"), 1.05, "Ruinenbögen werden wie tragende Architektur verankert");
-  assert.equal(contactBaseFade("crystal_giant_a"), 0.75, "Riesenkristalle bleiben bei der bestehenden Kristall-Kontaktlänge");
+  assert.equal(contactBaseFade("crystal_giant_b"), 0.75, "Riesenkristalle bleiben bei der bestehenden Kristall-Kontaktlänge");
   assert.equal(contactBaseFade("stump_roots_b"), 0.24, "vertikale Wurzelstümpfe erhalten nur eine sehr kurze Erdlinie");
+  assert.equal(contactBaseFade("column_broken_b"), 1.05, "gebrochene Säulen behalten den architektonischen Sockel");
+  assert.equal(contactBaseFade("capital_fallen_a"), 0.65, "gefallene Kapitelle bekommen eine kürzere Fragment-Erdlinie");
+  assert.equal(contactBaseFade("lintel_fallen_a"), 0.65, "gefallene Architrave bekommen eine kürzere Fragment-Erdlinie");
+  assert.equal(contactBaseFade("paving_broken_a"), 0.42, "Pflasterbruch bleibt beim kleinen Mineralband");
+  assert.equal(contactBaseFade("ruin_blocks_d"), 0.42, "Ruinenblöcke bleiben beim kleinen Mineralband");
   assert.equal(contactBaseFade("log_fallen_a"), 0, "liegende Stämme bekommen kein horizontales Mineralband");
   assert.equal(contactBaseFade("trunk_broadleaf_a"), 0, "Baumstamm-Scaffolds bleiben vorerst vegetationsspezifisch unbehandelt");
   assert.equal(contactBaseFade("tree_oak_a"), 0, "Vegetation bleibt von Hardscape-Kontaktband ausgenommen");
@@ -192,7 +197,7 @@ test("canopy reflection proxy uses the first simplified LOD and respects LOD0-on
 });
 
 test("Trellis hardscape reflection heroes are exact opt-ins and never size-only guesses", () => {
-  for (const id of ["cliff_chalk_wall_c", "ruin_arch_a", "crystal_giant_a"]) {
+  for (const id of ["cliff_chalk_wall_c", "ruin_arch_a", "crystal_giant_b"]) {
     assert.equal(isReflectedHeroAsset(id), true, `${id} may reflect when the mirror frustum makes it water-visible`);
   }
   for (const id of ["airship_white_violet_a", "boulder_chalk_b", "stump_roots_b", "trunk_broadleaf_a", "tree_oak_a"]) {

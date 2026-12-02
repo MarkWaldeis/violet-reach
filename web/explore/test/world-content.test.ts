@@ -14,7 +14,7 @@ const monuments = ["gate_white_a", "column_white_a", "stair_terrace_a", "monumen
 const pilot = ["boulder_chalk_a", "ruin_wall_a", "trunk_acacia_a", "trunk_acacia_b", "trunk_baobab_a"];
 const rocks = ["arch_sandstone_a", "scree_pile_a", "shore_rocks_wet_a", "boulder_chalk_c", "rock_slab_a", "cliff_chalk_wall_a", "cliff_chalk_wall_b", "cliff_chalk_corner_a", "rock_pillar_chalk_a"];
 const sky = ["skyship_pod_a", "skyship_pod_b"];
-const trellisT0 = ["boulder_chalk_b", "stump_roots_b", "ruin_arch_a", "crystal_giant_a", "cliff_chalk_wall_c", "airship_white_violet_a"];
+const trellisT0 = ["boulder_chalk_b", "stump_roots_b", "ruin_arch_a", "crystal_giant_b", "cliff_chalk_wall_c", "airship_white_violet_a"];
 const trellisT1 = [
   "scree_pile_b", "paving_broken_a", "ruin_blocks_d",
   "column_broken_b", "capital_fallen_a", "lintel_fallen_a",
@@ -361,7 +361,7 @@ test("no static ruin, rock or crystal singles sit on the new branch paths", () =
   const starts = [[445, 1440], [440, 1460], [552, 1448], [360, 1680]];
   const branches = (slice.paths ?? []).filter((p) => starts.some(([x, z]) => p.polyline[0][0] === x && p.polyline[0][1] === z));
   assert.equal(branches.length, 4);
-  const watched = ["ruin_wall_a", "rock_slab_a", "crystal_cluster_b", "crystal_spire_a", "boulder_chalk_a", "boulder_chalk_b", "boulder_chalk_c", "scree_pile_a", "stump_roots_b", "ruin_arch_a", "crystal_giant_a", "cliff_chalk_wall_c"];
+  const watched = ["ruin_wall_a", "rock_slab_a", "crystal_cluster_b", "crystal_spire_a", "boulder_chalk_a", "boulder_chalk_b", "boulder_chalk_c", "scree_pile_a", "stump_roots_b", "ruin_arch_a", "crystal_giant_b", "cliff_chalk_wall_c"];
   for (const p of placements) {
     if (!watched.includes(p.asset) || p.scatter) continue;
     // The pre-existing spire is the intentional endpoint landmark, not newly placed path debris.
@@ -422,7 +422,7 @@ test("Trellis T0 dressing uses restrained individual placements and conservative
   const count = (asset: string) => entries.filter((p: { asset: string }) => p.asset === asset).length;
   assert.ok(count("stump_roots_b") >= 2 && count("stump_roots_b") <= 3, `stump count ${count("stump_roots_b")} is outside the restrained forest-floor band`);
   assert.ok(count("boulder_chalk_b") >= 3 && count("boulder_chalk_b") <= 4, `boulder count ${count("boulder_chalk_b")} is outside the restrained rock band`);
-  for (const asset of ["ruin_arch_a", "crystal_giant_a", "cliff_chalk_wall_c", "airship_white_violet_a"]) assert.equal(count(asset), 1, `${asset} is a single hero placement`);
+  for (const asset of ["ruin_arch_a", "crystal_giant_b", "cliff_chalk_wall_c", "airship_white_violet_a"]) assert.equal(count(asset), 1, `${asset} is a single hero placement`);
   assert.ok(entries.length >= 9 && entries.length <= 12, `T0 dressing expands to ${entries.length} placements instead of staying restrained`);
   assert.equal(placements.some((p: { asset: string }) => p.asset === "trunk_broadleaf_a"), false, "the broadleaf trunk pilot must not interfere with the parallel realistic-tree work");
   for (const p of entries) {
@@ -435,7 +435,7 @@ test("Trellis T0 dressing uses restrained individual placements and conservative
   assert.equal(options.stump_roots_b?.maxDistance, 160);
   assert.equal(options.boulder_chalk_b?.maxDistance, 520);
   assert.equal(options.ruin_arch_a?.maxDistance, 700);
-  assert.equal(options.crystal_giant_a?.maxDistance, 850);
+  assert.equal(options.crystal_giant_b?.maxDistance, 850);
   assert.equal(options.cliff_chalk_wall_c?.maxDistance, 900);
   assert.equal(options.airship_white_violet_a?.maxDistance, 1600);
   assert.equal(options.airship_white_violet_a?.shadowLODs, 0);
@@ -474,7 +474,7 @@ test("Trellis T0 hero pieces are compositionally anchored, embedded and path-cle
   assert.ok(distanceToPolyline(arch.x, arch.z, ruinPath.polyline) > 6, "ruin arch crowds the ruin path");
   assert.ok(distanceToPolyline(arch.x, arch.z, pitPath.polyline) > 6, "ruin arch crowds the crystal-pit path");
 
-  const giant = single("crystal_giant_a");
+  const giant = single("crystal_giant_b");
   const pitSpire = placements.find((p: { asset: string; x: number; z: number }) => p.asset === "crystal_spire_a" && p.x === 590 && p.z === 1464)!;
   const spireDistance = Math.hypot(giant.x - pitSpire.x, giant.z - pitSpire.z);
   assert.ok(giant.x >= 604 && giant.x <= 613 && giant.z >= 1450 && giant.z <= 1461, `crystal giant at ${giant.x},${giant.z} is outside the eastern outer pit-rim accent zone`);
