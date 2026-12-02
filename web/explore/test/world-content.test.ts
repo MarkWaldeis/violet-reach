@@ -13,6 +13,8 @@ const monuments = ["gate_white_a", "column_white_a", "stair_terrace_a", "monumen
 const pilot = ["boulder_chalk_a", "ruin_wall_a", "trunk_acacia_a", "trunk_acacia_b", "trunk_baobab_a"];
 const rocks = ["arch_sandstone_a", "scree_pile_a", "shore_rocks_wet_a", "boulder_chalk_c", "rock_slab_a", "cliff_chalk_wall_a", "cliff_chalk_wall_b", "cliff_chalk_corner_a", "rock_pillar_chalk_a"];
 const sky = ["skyship_pod_a", "skyship_pod_b"];
+const trellisT0 = ["boulder_chalk_b", "stump_roots_b", "ruin_arch_a", "crystal_giant_a", "cliff_chalk_wall_c", "airship_white_violet_a"];
+const registeredPlacedAssets = [...vegetation, ...monuments, ...pilot, ...rocks, ...sky, ...trellisT0];
 
 // The real world file set is immutable for this test process. Resolving it once avoids
 // running the synchronous asset gate dozens of times (previously once per test/GLB);
@@ -330,7 +332,7 @@ test("no static ruin, rock or crystal singles sit on the new branch paths", () =
   const starts = [[445, 1440], [440, 1460], [552, 1448], [360, 1680]];
   const branches = (slice.paths ?? []).filter((p) => starts.some(([x, z]) => p.polyline[0][0] === x && p.polyline[0][1] === z));
   assert.equal(branches.length, 4);
-  const watched = ["ruin_wall_a", "rock_slab_a", "crystal_cluster_b", "crystal_spire_a", "boulder_chalk_a", "boulder_chalk_c", "scree_pile_a"];
+  const watched = ["ruin_wall_a", "rock_slab_a", "crystal_cluster_b", "crystal_spire_a", "boulder_chalk_a", "boulder_chalk_b", "boulder_chalk_c", "scree_pile_a", "stump_roots_b", "ruin_arch_a", "crystal_giant_a", "cliff_chalk_wall_c"];
   for (const p of placements) {
     if (!watched.includes(p.asset) || p.scatter) continue;
     // The pre-existing spire is the intentional endpoint landmark, not newly placed path debris.
@@ -366,30 +368,156 @@ test("targeted lush undergrowth rings reach the acacia grove at the G3 sight axi
 
 test("shore and cliff densification stays sparse and continues existing groups without overlap", () => {
   const { placements } = JSON.parse(readFileSync(sharedWorldFiles().get("placements.json")!, "utf8"));
-  const shore = placements.filter((p: { asset: string; scatter?: unknown }) => p.asset === "shore_rocks_wet_a" && !p.scatter);
+  const shore = placements.filter((p: { asset: string; z: number; scatter?: unknown }) =>
+    (p.asset === "shore_rocks_wet_a" || (p.asset === "boulder_chalk_b" && p.z >= 1400)) && !p.scatter);
   // The pre-package baseline is 7 shore rocks; the upper bound is the performance/composition guard.
-  assert.ok(shore.length > 7 && shore.length <= 16, `expected a sparse continuation of the shore-rock groups, got ${shore.length}`);
+  assert.ok(shore.length > 7 && shore.length <= 18, `expected a sparse continuation of the shore-rock groups, got ${shore.length}`);
   for (const p of shore) {
     const nearest = Math.min(...shore.filter((q: { x: number; z: number }) => q !== p).map((q: { x: number; z: number }) => Math.hypot(p.x - q.x, p.z - q.z)));
     assert.ok(nearest <= 12, `shore rock at ${p.x},${p.z} is isolated instead of continuing a group`);
   }
-  const cliffAssets = ["scree_pile_a", "boulder_chalk_a", "boulder_chalk_c"];
+  const cliffAssets = ["scree_pile_a", "boulder_chalk_a", "boulder_chalk_b", "boulder_chalk_c"];
   const cliff = placements.filter((p: { asset: string; x: number; z: number; scatter?: unknown }) =>
     cliffAssets.includes(p.asset) && !p.scatter && p.x >= 660 && p.x <= 735 && p.z >= 1175 && p.z <= 1300);
   // The pre-package baseline is 14 cliff-foot pieces; the upper bound prevents broad duplication.
-  assert.ok(cliff.length > 14 && cliff.length <= 20, `expected a sparse cliff-foot continuation, got ${cliff.length}`);
+  assert.ok(cliff.length > 14 && cliff.length <= 21, `expected a sparse cliff-foot continuation, got ${cliff.length}`);
   let nearestPair = Infinity;
   for (const [i, p] of cliff.entries()) for (const q of cliff.slice(i + 1)) nearestPair = Math.min(nearestPair, Math.hypot(p.x - q.x, p.z - q.z));
   assert.ok(nearestPair >= 4, `cliff-foot pieces overlap visually (nearest pair ${nearestPair.toFixed(2)} m)`);
 });
 
+test("Trellis T0 dressing uses restrained individual placements and conservative asset options", () => {
+  const slice: Slice = JSON.parse(readFileSync(sharedWorldFiles().get("slice.json")!, "utf8"));
+  const { placements } = JSON.parse(readFileSync(sharedWorldFiles().get("placements.json")!, "utf8"));
+  const entries = placements.filter((p: { asset: string }) => trellisT0.includes(p.asset));
+  const count = (asset: string) => entries.filter((p: { asset: string }) => p.asset === asset).length;
+  assert.ok(count("stump_roots_b") >= 2 && count("stump_roots_b") <= 3, `stump count ${count("stump_roots_b")} is outside the restrained forest-floor band`);
+  assert.ok(count("boulder_chalk_b") >= 3 && count("boulder_chalk_b") <= 4, `boulder count ${count("boulder_chalk_b")} is outside the restrained rock band`);
+  for (const asset of ["ruin_arch_a", "crystal_giant_a", "cliff_chalk_wall_c", "airship_white_violet_a"]) assert.equal(count(asset), 1, `${asset} is a single hero placement`);
+  assert.ok(entries.length >= 9 && entries.length <= 12, `T0 dressing expands to ${entries.length} placements instead of staying restrained`);
+  assert.equal(placements.some((p: { asset: string }) => p.asset === "trunk_broadleaf_a"), false, "the broadleaf trunk pilot must not interfere with the parallel realistic-tree work");
+  for (const p of entries) {
+    assert.equal(p.scatter, undefined, `${p.asset} must be an individually authored placement`);
+    if (p.asset === "airship_white_violet_a") assert.ok(p.y_offset > 0, "the hero skyship needs positive altitude");
+    else assert.ok(p.y_offset < 0, `${p.asset} at ${p.x},${p.z} is not deliberately embedded`);
+    assert.ok(Math.abs(p.pitch ?? 0) <= 0.12 && Math.abs(p.roll ?? 0) <= 0.12, `${p.asset} at ${p.x},${p.z} uses excessive tilt`);
+  }
+  const options = slice.asset_options ?? {};
+  assert.equal(options.stump_roots_b?.maxDistance, 160);
+  assert.equal(options.boulder_chalk_b?.maxDistance, 520);
+  assert.equal(options.ruin_arch_a?.maxDistance, 700);
+  assert.equal(options.crystal_giant_a?.maxDistance, 850);
+  assert.equal(options.cliff_chalk_wall_c?.maxDistance, 900);
+  assert.equal(options.airship_white_violet_a?.maxDistance, 1600);
+  assert.equal(options.airship_white_violet_a?.shadowLODs, 0);
+  for (const asset of trellisT0.filter((asset) => asset !== "airship_white_violet_a")) assert.equal(options[asset]?.shadowLODs, 1, `${asset} should only shadow its nearest LOD`);
+  assert.equal(slice.effects?.crystal_glows?.length, 5, "the satellite giant crystal does not justify another glow effect");
+
+  const bookmarksPath = resolve(dirname(sharedWorldFiles().get("slice.json")!), "bookmarks.json");
+  const { bookmarks } = JSON.parse(readFileSync(bookmarksPath, "utf8"));
+  const angleDelta = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
+  for (const p of entries) {
+    const maxDistance = options[p.asset]?.maxDistance ?? Infinity;
+    const visible = bookmarks.some((bookmark: { x: number; z: number; yaw: number; fov: number }) => {
+      const distance = Math.hypot(p.x - bookmark.x, p.z - bookmark.z);
+      const targetYaw = Math.atan2(-(p.x - bookmark.x), -(p.z - bookmark.z));
+      const halfHorizontal = Math.atan(Math.tan(bookmark.fov * Math.PI / 360) * 16 / 9);
+      return distance <= maxDistance && Math.abs(angleDelta(targetYaw, bookmark.yaw)) < halfHorizontal;
+    });
+    assert.ok(visible, `${p.asset} at ${p.x},${p.z} has no horizontal bookmark visibility inside its render distance`);
+  }
+});
+
+test("Trellis T0 hero pieces are compositionally anchored, embedded and path-clear", () => {
+  const slice: Slice = JSON.parse(readFileSync(sharedWorldFiles().get("slice.json")!, "utf8"));
+  const { placements } = JSON.parse(readFileSync(sharedWorldFiles().get("placements.json")!, "utf8"));
+  const single = (asset: string) => {
+    const found = placements.filter((p: { asset: string }) => p.asset === asset);
+    assert.equal(found.length, 1, `${asset} should have exactly one placement`);
+    return found[0];
+  };
+  const ruinPath = slice.paths?.find((p) => p.polyline[0][0] === 440 && p.polyline[0][1] === 1460)!;
+  const pitPath = slice.paths?.find((p) => p.polyline[0][0] === 552 && p.polyline[0][1] === 1448)!;
+  const arch = single("ruin_arch_a");
+  assert.ok(arch.x >= 540 && arch.x <= 556 && arch.z >= 1452 && arch.z <= 1468, `ruin arch at ${arch.x},${arch.z} left the colonnade-slope composition`);
+  assert.ok(arch.scale >= 0.7 && arch.scale <= 0.85, "ruin arch remains a secondary doorway rather than a new monument");
+  assert.ok(arch.y_offset <= -0.75 && arch.y_offset >= -1.2, "ruin arch must be settled into the slope without losing its opening");
+  assert.ok(distanceToPolyline(arch.x, arch.z, ruinPath.polyline) > 6, "ruin arch crowds the ruin path");
+  assert.ok(distanceToPolyline(arch.x, arch.z, pitPath.polyline) > 6, "ruin arch crowds the crystal-pit path");
+
+  const giant = single("crystal_giant_a");
+  const pitSpire = placements.find((p: { asset: string; x: number; z: number }) => p.asset === "crystal_spire_a" && p.x === 590 && p.z === 1464)!;
+  const spireDistance = Math.hypot(giant.x - pitSpire.x, giant.z - pitSpire.z);
+  assert.ok(giant.x >= 604 && giant.x <= 613 && giant.z >= 1450 && giant.z <= 1461, `crystal giant at ${giant.x},${giant.z} is outside the eastern outer pit-rim accent zone`);
+  assert.ok(spireDistance >= 15 && spireDistance <= 30, `crystal giant distance to the pit spire ${spireDistance.toFixed(2)} either duplicates or disconnects the composition`);
+  assert.ok(giant.scale < 0.75, "crystal giant must stay subordinate to the existing pit spire");
+  assert.ok(giant.y_offset <= -1.2 && giant.y_offset >= -1.8, "crystal giant needs convincing burial");
+  assert.ok(distanceToPolyline(giant.x, giant.z, pitPath.polyline) > 10, "crystal giant crowds the crystal-pit path");
+
+  const cliff = single("cliff_chalk_wall_c");
+  assert.ok(cliff.x >= 700 && cliff.x <= 712 && cliff.z >= 1224 && cliff.z <= 1245, `cliff wall c at ${cliff.x},${cliff.z} is not the eastern lower-buttress composition`);
+  assert.ok(cliff.scale >= 0.65 && cliff.scale <= 0.75, "cliff wall c should read as a lower secondary buttress");
+  assert.ok(cliff.y_offset <= -6 && cliff.y_offset >= -8, "cliff wall c needs deep terrain embedment");
+  for (const old of placements.filter((p: { asset: string }) => ["cliff_chalk_wall_a", "cliff_chalk_wall_b", "cliff_chalk_corner_a", "rock_pillar_chalk_a"].includes(p.asset))) {
+    const d = Math.hypot(cliff.x - old.x, cliff.z - old.z);
+    assert.ok(d > 28, `cliff wall c duplicates ${old.asset} at ${old.x},${old.z} (centre distance ${d.toFixed(2)})`);
+  }
+
+  const ship = single("airship_white_violet_a");
+  assert.ok(ship.y_offset >= 150 && ship.y_offset <= 190, `hero skyship altitude offset ${ship.y_offset} leaves the composed flight band`);
+  for (const pod of placements.filter((p: { asset: string }) => p.asset === "skyship_pod_a" || p.asset === "skyship_pod_b")) {
+    const d = Math.hypot(ship.x - pod.x, ship.z - pod.z);
+    assert.ok(d > 75, `hero skyship is visually too close to ${pod.asset} at ${pod.x},${pod.z} (${d.toFixed(1)} m)`);
+  }
+  const bookmarksPath = resolve(dirname(sharedWorldFiles().get("slice.json")!), "bookmarks.json");
+  const { bookmarks } = JSON.parse(readFileSync(bookmarksPath, "utf8"));
+  const angleDelta = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
+  const inHorizontalFrame = (bookmark: { x: number; z: number; yaw: number; fov: number }) => {
+    const targetYaw = Math.atan2(-(ship.x - bookmark.x), -(ship.z - bookmark.z));
+    const halfHorizontal = Math.atan(Math.tan(bookmark.fov * Math.PI / 360) * 16 / 9);
+    return Math.abs(angleDelta(targetYaw, bookmark.yaw)) < halfHorizontal;
+  };
+  assert.ok(["F2", "H2"].some((id) => inHorizontalFrame(bookmarks.find((b: { id: string }) => b.id === id)!)), "hero skyship must be visible from a flight/horizon bookmark");
+});
+
+test("Trellis T0 detail pieces continue established groups without overlap or path intrusion", () => {
+  const slice: Slice = JSON.parse(readFileSync(sharedWorldFiles().get("slice.json")!, "utf8"));
+  const { placements } = JSON.parse(readFileSync(sharedWorldFiles().get("placements.json")!, "utf8"));
+  const stumps = placements.filter((p: { asset: string }) => p.asset === "stump_roots_b");
+  const oldForestFloor = placements.filter((p: { asset: string }) => p.asset === "stump_roots_a" || p.asset === "log_fallen_a");
+  for (const p of stumps) {
+    assert.ok(p.x >= 200 && p.x <= 290 && p.z >= 1480 && p.z <= 1560, `stump_roots_b at ${p.x},${p.z} left the established forest-floor group`);
+    const nearest = Math.min(...oldForestFloor.map((q: { x: number; z: number }) => Math.hypot(p.x - q.x, p.z - q.z)));
+    assert.ok(nearest >= 10 && nearest <= 20, `stump_roots_b at ${p.x},${p.z} neither overlaps nor continues the deadwood group (nearest ${nearest.toFixed(2)} m)`);
+    assert.ok(p.scale >= 0.75 && p.scale <= 1.1, `stump_roots_b at ${p.x},${p.z} has an implausible scale`);
+  }
+
+  const boulders = placements.filter((p: { asset: string }) => p.asset === "boulder_chalk_b");
+  const cliffFoot = boulders.filter((p: { x: number; z: number }) => p.x >= 660 && p.x <= 725 && p.z >= 1175 && p.z <= 1265);
+  const shore = boulders.filter((p: { x: number; z: number }) => p.x >= 600 && p.x <= 660 && p.z >= 1525 && p.z <= 1575);
+  assert.equal(cliffFoot.length, 2, "exactly two restrained boulder_chalk_b accents continue the cliff-foot groups");
+  assert.equal(shore.length, 2, "exactly two restrained boulder_chalk_b accents continue the shore groups");
+  const oldRockAccents = placements.filter((p: { asset: string }) => ["shore_rocks_wet_a", "scree_pile_a", "boulder_chalk_a", "boulder_chalk_c", "rock_slab_a"].includes(p.asset));
+  for (const p of boulders) {
+    const nearest = Math.min(...oldRockAccents.map((q: { x: number; z: number }) => Math.hypot(p.x - q.x, p.z - q.z)));
+    assert.ok(nearest >= 4.5 && nearest <= 12, `boulder_chalk_b at ${p.x},${p.z} overlaps or isolates itself (nearest ${nearest.toFixed(2)} m)`);
+  }
+
+  for (const p of placements.filter((entry: { asset: string }) => trellisT0.includes(entry.asset) && entry.asset !== "airship_white_violet_a")) {
+    for (const path of slice.paths ?? []) {
+      const clearance = distanceToPolyline(p.x, p.z, path.polyline) - path.width / 2;
+      assert.ok(clearance > 1.2, `${p.asset} at ${p.x},${p.z} intrudes into a path (edge clearance ${clearance.toFixed(2)} m)`);
+    }
+  }
+});
+
 test("world content includes real terrain and only registered placed assets", () => {
   const files = sharedWorldFiles();
   assert.equal([...files.keys()].filter((p) => p.endsWith(".r16")).length, 256);
-  for (const key of ["terrain/manifest.json", "slice.json", "hydrology.json", "placements.json", "assets/crystal_cluster_b.glb", "assets/crystal_spire_a.glb", "assets/bridge_arch_a.glb", "assets/lake_shore_a.glb", ...[...vegetation, ...monuments, ...pilot, ...rocks, ...sky].map((asset) => `assets/${asset}.glb`)]) assert.ok(files.has(key));
-  assert.equal([...files.keys()].filter((p) => p.endsWith(".glb")).length, 5 + vegetation.length + monuments.length + pilot.length + rocks.length + sky.length);
+  for (const key of ["terrain/manifest.json", "slice.json", "hydrology.json", "placements.json", "assets/crystal_cluster_b.glb", "assets/crystal_spire_a.glb", "assets/bridge_arch_a.glb", "assets/lake_shore_a.glb", ...registeredPlacedAssets.map((asset) => `assets/${asset}.glb`)]) assert.ok(files.has(key));
+  assert.equal([...files.keys()].filter((p) => p.endsWith(".glb")).length, 5 + registeredPlacedAssets.length);
 });
-for (const asset of ["bridge_arch_a", "lake_shore_a", "island_shoal_a", "crystal_spire_a", ...vegetation, ...monuments, ...pilot, ...rocks, ...sky]) test(`${asset} export contains the LODs declared in asset.json`, () => {
+for (const asset of ["bridge_arch_a", "lake_shore_a", "island_shoal_a", "crystal_spire_a", ...registeredPlacedAssets]) test(`${asset} export contains the LODs declared in asset.json`, () => {
   const glbPath = sharedWorldFiles().get(`assets/${asset}.glb`)!;
   const glb = readFileSync(glbPath);
   assert.equal(glb.toString("ascii", 0, 4), "glTF");

@@ -90,7 +90,10 @@ test("instance LOD distance jitter is deterministic, bounded and position depend
 
 test("hardscape contact base uses the real median embedding and a bounded two-sided band", () => {
   assert.equal(contactBaseFade("cliff_chalk_wall_a"), 3.8, "Klippen bekommen einen breiten Sockelauslauf");
+  assert.equal(contactBaseFade("cliff_chalk_wall_c"), 3.8, "die Trellis-Kreidewand teilt sich den Klippensockel");
   assert.equal(contactBaseFade("column_white_a"), 1.05, "Säulen bekommen einen architektonischen Sockel");
+  assert.equal(contactBaseFade("ruin_arch_a"), 1.05, "der Trellis-Bogen teilt sich den Ruinensockel");
+  assert.equal(contactBaseFade("crystal_giant_a"), 0.75, "der Trellis-Riesenkristall teilt sich das Kristall-Kontaktband");
   assert.equal(contactBaseFade("tree_oak_a"), 0, "Vegetation bleibt von Hardscape-Kontaktband ausgenommen");
 
   const embed = medianLocalEmbed([

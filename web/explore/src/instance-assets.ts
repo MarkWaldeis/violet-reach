@@ -35,8 +35,8 @@ export function contactBaseFade(assetId: string): number {
   if (/^rock_pillar_chalk_/.test(assetId)) return 2.6;
   if (/^monument_rib_crown_/.test(assetId)) return 2.2;
   if (/^island_shoal_/.test(assetId)) return 1.6;
-  if (/^(gate_white_|bridge_arch_|stair_terrace_|arch_sandstone_|column_white_|ruin_wall_|lake_shore_)/.test(assetId)) return 1.05;
-  if (/^(crystal_cluster_|crystal_spire_)/.test(assetId)) return 0.75;
+  if (/^(gate_white_|bridge_arch_|stair_terrace_|arch_sandstone_|column_white_|ruin_wall_|ruin_arch_|lake_shore_)/.test(assetId)) return 1.05;
+  if (/^(crystal_cluster_|crystal_spire_|crystal_giant_)/.test(assetId)) return 0.75;
   if (/^(shore_rocks_wet_|boulder_chalk_|rock_slab_|scree_pile_)/.test(assetId)) return 0.42;
   return 0;
 }
