@@ -74961,6 +74961,136 @@
       "y_offset": -0.3,
       "pitch": 0.02,
       "roll": -0.03
+    },
+    {
+      "asset": "stump_roots_b",
+      "x": 205.0,
+      "z": 1488.0,
+      "yaw": 0.7,
+      "scale": 0.95,
+      "y_offset": -0.18,
+      "pitch": 0.02,
+      "roll": -0.02
+    },
+    {
+      "asset": "stump_roots_b",
+      "x": 258.0,
+      "z": 1482.0,
+      "yaw": 2.3,
+      "scale": 0.82,
+      "y_offset": -0.2,
+      "pitch": -0.03,
+      "roll": 0.02
+    },
+    {
+      "asset": "stump_roots_b",
+      "x": 286.0,
+      "z": 1552.0,
+      "yaw": -1.1,
+      "scale": 1.05,
+      "y_offset": -0.22,
+      "pitch": 0.02,
+      "roll": 0.03
+    },
+    {
+      "asset": "stump_roots_b",
+      "x": 318.0,
+      "z": 1618.0,
+      "yaw": 1.8,
+      "scale": 0.78,
+      "y_offset": -0.16,
+      "pitch": -0.02,
+      "roll": -0.02
+    },
+    {
+      "asset": "boulder_chalk_b",
+      "x": 681.0,
+      "z": 1188.0,
+      "yaw": 0.4,
+      "scale": 0.86,
+      "y_offset": -0.34,
+      "pitch": 0.04,
+      "roll": -0.03
+    },
+    {
+      "asset": "boulder_chalk_b",
+      "x": 719.0,
+      "z": 1218.0,
+      "yaw": 1.6,
+      "scale": 0.72,
+      "y_offset": -0.3,
+      "pitch": -0.03,
+      "roll": 0.04
+    },
+    {
+      "asset": "boulder_chalk_b",
+      "x": 707.0,
+      "z": 1288.0,
+      "yaw": -0.8,
+      "scale": 0.66,
+      "y_offset": -0.28,
+      "pitch": 0.03,
+      "roll": 0.02
+    },
+    {
+      "asset": "boulder_chalk_b",
+      "x": 610.0,
+      "z": 1562.0,
+      "yaw": 2.7,
+      "scale": 0.62,
+      "y_offset": -0.26,
+      "pitch": -0.02,
+      "roll": -0.04
+    },
+    {
+      "asset": "boulder_chalk_b",
+      "x": 648.0,
+      "z": 1545.0,
+      "yaw": -1.9,
+      "scale": 0.56,
+      "y_offset": -0.24,
+      "pitch": 0.02,
+      "roll": 0.03
+    },
+    {
+      "asset": "ruin_arch_a",
+      "x": 574.5,
+      "z": 1481.5,
+      "yaw": -0.72,
+      "scale": 0.84,
+      "y_offset": -0.85,
+      "pitch": 0.02,
+      "roll": -0.025
+    },
+    {
+      "asset": "crystal_giant_a",
+      "x": 604.0,
+      "z": 1470.0,
+      "yaw": -0.35,
+      "scale": 0.78,
+      "y_offset": -1.25,
+      "pitch": 0.02,
+      "roll": -0.02
+    },
+    {
+      "asset": "cliff_chalk_wall_c",
+      "x": 684.0,
+      "z": 1310.0,
+      "yaw": 0.04,
+      "scale": 0.86,
+      "y_offset": -1.6,
+      "pitch": 0.0,
+      "roll": 0.0
+    },
+    {
+      "asset": "airship_white_violet_a",
+      "x": 820.0,
+      "z": 1860.0,
+      "yaw": -0.55,
+      "scale": 1.0,
+      "y_offset": 170.0,
+      "pitch": 0.0,
+      "roll": 0.0
     }
   ]
 }
