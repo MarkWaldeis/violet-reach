@@ -1,0 +1,56 @@
+{
+  "id": "scree_pile_b",
+  "category": "rocks",
+  "title": "Kreide-Schutthalde B (Trellis)",
+  "description": "Breite, flache Trellis-2-Schutthalde aus Kreide (~4,42 × 5,00 × 1,72 m inklusive Einbettung) mit verzahnten Kreidebruchbrocken in matter Kreidefarbe Richtung canyon_chalk #BCB296 für Klippenfüße und Hangübergänge. XY-zentriert, Pivot auf der Bodenebene, die vorhandene negative Einbettung von -0,30 m bleibt erhalten. Rauheit ≥ 0,68, Metall 0,0, keine Emission, kein Delighting/Grading. meshy_class B wird bewusst nur als Kompatibilitätsschlüssel für den vorhandenen UV-/texturerhaltenden Exportpfad genutzt; die Herkunft ist Trellis, nicht Meshy. Roh-LOD1/2 mit duplizierten Textursets werden verworfen, die Spiel-LODs entstehen später aus LOD0 mit gemeinsamen Texturen.",
+  "target_size_m": [
+    4.42,
+    5.0,
+    1.72
+  ],
+  "lod_triangles": [
+    3000,
+    1000,
+    350
+  ],
+  "texture_size": 1024,
+  "meshy_class": "B",
+  "material_class": "rock_chalk",
+  "texture_format": "ktx2",
+  "status": "exported",
+  "builder": "team-trellis-t1-talus-crystals-r1",
+  "review": {
+    "reviewer": "independent-t1-review-r1",
+    "scores": {
+      "silhouette": 9,
+      "form_detail": 8,
+      "material": 8,
+      "scale": 9,
+      "style": 9,
+      "defects": 8
+    },
+    "notes": "Approved narrowly: broad grounded chalk scree mound with strong rock-size hierarchy, matte source-faithful material and correct human scale. The deep black areas read as natural interstices between interlocked stones rather than missing shell, and no floating pieces or clear exposed triangular mesh holes are visible. Non-blocking polish: the large planar foreground fracture is comparatively smooth and could use more surface breakup.",
+    "round": 1,
+    "source_sha256": "408affeb099ae25c04f20daf3cba06a585fed0cad83bfd19d4d9c89b2bb3b680",
+    "sheet_sha256": "c93fc060d025dfebad1a623e5a1b0900cfa7669cff52e305ed725285fcdc237c"
+  },
+  "review_rounds": 1,
+  "size_m": [
+    4.408,
+    4.987,
+    1.72
+  ],
+  "export": {
+    "file": "export/scree_pile_b.glb",
+    "bytes": 1752668,
+    "sha256": "9f9c4ff00c8be9cb082f563166a82358a02fc687f98d25a9b354d432c1acaacd",
+    "source_sha256": "408affeb099ae25c04f20daf3cba06a585fed0cad83bfd19d4d9c89b2bb3b680",
+    "sheet_sha256": "c93fc060d025dfebad1a623e5a1b0900cfa7669cff52e305ed725285fcdc237c",
+    "lod_triangles": [
+      3000,
+      1000,
+      350
+    ],
+    "texture_size": 1024
+  }
+}

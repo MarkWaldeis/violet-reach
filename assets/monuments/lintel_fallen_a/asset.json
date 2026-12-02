@@ -1,0 +1,56 @@
+{
+  "id": "lintel_fallen_a",
+  "category": "monuments",
+  "title": "Gefallenes Sturzfragment A (Trellis)",
+  "description": "Gefallenes Architrav-/Sturzfragment aus der Trellis-2-Rohbibliothek (~5,50 × 1,21 × 1,53 m inklusive Einbettung) mit langem profiliertem Gebälklauf, brüchiger Oberkante und erhaltenen geraden Architekturfluchten. XY-zentriert, Pivot auf der Bodenebene; die vorhandene negative Einbettung von -0,20 m bleibt erhalten. Bruchkanten und erodierte Silhouette werden nicht rekonstruiert oder geglättet. BaseColor nur konservativ Richtung monument_white #E8DABE gegradet (Stärke 0,20), kein Delighting, Rauheit ≥ 0,58, Metall 0,0, keine Emission, einseitige Flächen. meshy_class B wird bewusst nur als Kompatibilitätsschlüssel für den vorhandenen UV-/texturerhaltenden Exportpfad genutzt; die Herkunft ist Trellis, nicht Meshy. Roh-LOD1/2 mit duplizierten Textursets werden verworfen, die Spiel-LODs entstehen später aus LOD0 mit gemeinsamen 1024er-Texturen.",
+  "target_size_m": [
+    5.5,
+    1.21,
+    1.53
+  ],
+  "lod_triangles": [
+    2400,
+    850,
+    280
+  ],
+  "texture_size": 1024,
+  "meshy_class": "B",
+  "material_class": "stone_white",
+  "texture_format": "ktx2",
+  "status": "exported",
+  "builder": "team-trellis-t1-rubble-r1",
+  "review": {
+    "reviewer": "independent-t1-review-r1",
+    "scores": {
+      "silhouette": 9,
+      "form_detail": 8,
+      "material": 8,
+      "scale": 9,
+      "style": 9,
+      "defects": 8
+    },
+    "notes": "Approved narrowly: long broken architrave silhouette translates accurately, with clear molded lower courses, chipped top edge, eroded end mass and correct five-and-a-half-metre monumental scale. The large dark opening in closeup_base sits inside a modeled eroded crater with visible inner walls, and the lower dark gaps read as chipped joints rather than missing shell; no floating fragments or clear exposed triangular holes seen. Non-blocking polish: the broad flank surfaces are comparatively plain and soft, though consistent with the reference.",
+    "round": 1,
+    "source_sha256": "b18d445a8a99dac82b81fb906427547d6dcb7ce014be765540d057da69bdb109",
+    "sheet_sha256": "c187996ee2fb59c84b5a13be0dbdd5d5766da6b3c6e77c829d912b913de36073"
+  },
+  "review_rounds": 1,
+  "size_m": [
+    5.482,
+    1.21,
+    1.526
+  ],
+  "export": {
+    "file": "export/lintel_fallen_a.glb",
+    "bytes": 1446364,
+    "sha256": "bf2493d14d703baceb8660e51dbfdfb3255bd0769a7befa832e1669cbc58f19c",
+    "source_sha256": "b18d445a8a99dac82b81fb906427547d6dcb7ce014be765540d057da69bdb109",
+    "sheet_sha256": "c187996ee2fb59c84b5a13be0dbdd5d5766da6b3c6e77c829d912b913de36073",
+    "lod_triangles": [
+      2400,
+      850,
+      280
+    ],
+    "texture_size": 1024
+  }
+}
