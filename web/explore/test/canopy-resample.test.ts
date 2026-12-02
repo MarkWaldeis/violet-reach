@@ -329,9 +329,9 @@ test("species tuning is explicit, leaf-aware and conservative", () => {
   assert.equal(canopyResampleOptionsForAsset("bush_lush_a"), null);
 });
 
-test("runtime wiring derives LOD1/LOD2 density from LOD0 and keeps the matching leaf material", () => {
+test("runtime wiring keeps legacy canopy resampling opt-in and preserves LOD0-derived density when enabled", () => {
   const source = readFileSync(new URL("../src/instance-assets.ts", import.meta.url), "utf8");
-  assert.match(source, /CANOPY_RESAMPLE_ENABLED/);
+  assert.match(source, /CANOPY_RESAMPLE_ENABLED = CANOPY_RESAMPLE_PARAM !== null && qaFlag/);
   assert.match(source, /canopyresample=0/);
   assert.match(source, /index <= 2 \|\| CANOPY_RESAMPLE_ALL_LODS/);
   assert.match(source, /targetFoliageTriangles \/ lod0FoliageTriangles/);

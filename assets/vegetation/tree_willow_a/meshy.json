@@ -60,5 +60,20 @@
     ],
     "lod_planes": 2,
     "lod_vertical_planes": true
+  },
+  "foliage_atlas": {
+    "dir": "art/textures/foliage/willow",
+    "albedo": {
+      "file": "art/textures/foliage/willow/atlas_albedo.png",
+      "sha256": "66710e6a77703a465f36633c2a698cba7db3f39ddcff604cd63d7a7d10093893"
+    },
+    "normal": {
+      "file": "art/textures/foliage/willow/atlas_normal.png",
+      "sha256": "404fa77fa0930a550e9cbc1539daec8f714b2b522f9597d25d5aa2bd2d5770d4"
+    },
+    "meta": {
+      "file": "art/textures/foliage/willow/atlas.json",
+      "sha256": "d55bd8abb503c5793f38939082ec21aa2fc8903013de62989d74b93f7f1c5ae4"
+    }
   }
 }

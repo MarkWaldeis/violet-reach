@@ -1,13 +1,13 @@
 {
-  "triangles": 10741,
+  "triangles": 10665,
   "size_m": [
-    12.207,
-    11.005,
-    11.085
+    12.262,
+    10.754,
+    11.202
   ],
   "objects": 2,
   "samples": 32,
-  "render_seconds": 181.0,
+  "render_seconds": 772.4,
   "blender": "5.2.2 LTS",
   "tiles": [
     "turn_020",
@@ -23,6 +23,6 @@
     "wire",
     "clay"
   ],
-  "source_sha256": "672dc755c31247d4951599776312cfd5aaa053fe888d3607a461f72f49622311",
-  "sheet_sha256": "271b48f4c1be417bdb3f5f46b82ea08eebbf8b552757c8f89dff57ef1c4dcc58"
+  "source_sha256": "b80569cae40aa01e4ecc26d166c18d3404f17cbd33cbae62ad3ef546ba9de97b",
+  "sheet_sha256": "ecc639c3a9047e5c9ec13d3aff485120675a6ce72058c98a72c2b0d1cdfe91cc"
 }

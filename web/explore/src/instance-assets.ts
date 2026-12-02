@@ -7,6 +7,7 @@ import type { InstancePlacement } from "./placements.ts";
 import { placementRotation } from "./placement-rotation.ts";
 import { aerialLODDistances, assetRenderOptions, chunkVisible, instanceLOD, instanceLODDistanceFactor, instanceTint, lodDistances, vegetationInstanceShape, spatialChunks, type AssetRenderOptions, type Chunk } from "./instance-lod.ts";
 import { applyAssetDetailMap, prepareDetailMapsForAssets } from "./detail-maps.ts";
+import { applyTreeFoliageMaterial, configureFoliageTextureFiltering } from "./foliage-material.ts";
 import { canopyResampleOptionsForAsset, resampleCanopyFoliage } from "./canopy-resample.ts";
 import { REFLECTION_LAYER, SHADOW_PROXY_LAYER } from "./quality.ts";
 import { qaFlag } from "./qa-params.ts";
@@ -15,16 +16,14 @@ import type { HorizontalMirrorView } from "./planar-mirror.ts";
 const REFLECTED_HERO_ASSETS = new Set(["gate_white_a", "bridge_arch_a", "column_white_a", "stair_terrace_a", "trunk_acacia_a", "trunk_acacia_b", "trunk_baobab_a", "monument_split_disc_a", "monument_rib_crown_a", "island_shoal_a", "arch_sandstone_a", "ruin_wall_a", "lake_shore_a", "shore_rocks_wet_a"]);
 const REFLECTED_CANOPY_ASSETS = new Set(["tree_oak_a", "tree_beech_a", "tree_ancient_a", "tree_willow_a"]);
 
-// Anchored broadleaf canopy redistribution is enabled by default for LOD0-LOD2 after the
-// r6 structural rework: generated UV windows are leaf-dominant subregions of the authored
-// cards rather than repeated whole stem-bearing quadrants.  `?canopyresample=0` preserves
-// a capture/debug escape hatch; `?canopyresample=all` additionally evaluates the sparse
-// LOD3 chain.  LOD3/farveg remain conservative by default because their alpha-mip thinning
-// behaviour needs dedicated capture evidence.
+// Legacy R9 broadleaf canopy redistribution is OFF by default for R11+ 4x4-atlas botanical
+// trees: the old 2x2-quadrant / stride-8 resampler slices across 4x4 tile boundaries and
+// flattens curved leaf clusters. Keep `?canopyresample=1` / `?canopyresample=all` as an
+// explicit debug opt-in (and `?canopyresample=0` continues to mean disabled).
 const CANOPY_RESAMPLE_PARAM = typeof window !== "undefined"
   ? new URLSearchParams(window.location.search).get("canopyresample")
   : null;
-const CANOPY_RESAMPLE_ENABLED = CANOPY_RESAMPLE_PARAM === null || qaFlag(CANOPY_RESAMPLE_PARAM);
+const CANOPY_RESAMPLE_ENABLED = CANOPY_RESAMPLE_PARAM !== null && qaFlag(CANOPY_RESAMPLE_PARAM);
 const CANOPY_RESAMPLE_ALL_LODS = !!CANOPY_RESAMPLE_PARAM && ["all", "far", "2"].includes(CANOPY_RESAMPLE_PARAM.trim().toLowerCase());
 
 /** CPU-baked visible base-contact fade in asset-local metres. Placements deliberately sink
@@ -306,7 +305,16 @@ export class InstanceAssets {
               // Culling their backfaces nearly halves the fill cost of bridge/gate/cliff interiors;
               // alpha-tested leaf cards and translucent materials deliberately keep DoubleSide.
               if (baseMat?.side === DoubleSide && baseMat.alphaTest === 0 && !baseMat.transparent) baseMat.side = FrontSide;
-              const mat = detailMaps && baseMat ? applyAssetDetailMap(baseMat, id, baseFade > 0 ? contactBand(contactStart, baseFade).below : undefined) : baseMat;
+              let mat = detailMaps && baseMat ? applyAssetDetailMap(baseMat, id, baseFade > 0 ? contactBand(contactStart, baseFade).below : undefined) : baseMat;
+              if (mat && isFoliage(mat)) {
+                configureFoliageTextureFiltering(mat);
+                if (id.startsWith("tree_")) {
+                  mat = applyTreeFoliageMaterial(mat, id, {
+                    lodLevel: level,
+                    hasVertexColor: geometry.hasAttribute("color"),
+                  });
+                }
+              }
               const mesh = new InstancedMesh(geometry, mat, instances.length);
               mesh.name = `${id}_LOD${level}`;
               mesh.count = 0;

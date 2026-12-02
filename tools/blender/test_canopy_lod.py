@@ -302,3 +302,41 @@ assert abs(float(np.dot(line_axes[0][0], long_axis))) > .999, line_axes
 assert np.allclose(line_axes[0][0], line_axes[1][0])
 assert abs(float(np.dot(np.cross(*line_axes[0]), np.cross(*line_axes[1])))) < 1e-6
 print("PASS: planes=2 emits paired perpendicular PCA/support cards at the expected triangle order")
+
+# Mid-distance Meshy curved sprite-card LOD (binary_source + qem_wood, target >= 600) must
+# reuse the crisp LOD0 foliage material directly (no extra baked texture), stay within budget,
+# preserve COLOR_0 crown AO with A=1.0, and retain organic canopy coverage.
+curved_lod = original.copy()
+curved_lod.data = original.data.copy()
+bpy.context.scene.collection.objects.link(curved_lod)
+col_layer = curved_lod.data.color_attributes.new(name="Col", type="BYTE_COLOR", domain="CORNER")
+curved_lod.data.color_attributes.active_color = col_layer
+for d in col_layer.data:
+    d.color = (0.72, 0.72, 0.72, 1.0)
+mat_count_before = len(curved_lod.data.materials)
+img_count_before = len(bpy.data.images)
+assert simplify_canopy(curved_lod, 620, lambda *_: None, source_image, 512, 2, source_ao,
+                       qem_wood=True, binary_source=True)
+curved_tris = sum(len(face.vertices) - 2 for face in curved_lod.data.polygons)
+assert 0 < curved_tris <= 620, curved_tris
+assert len(curved_lod.data.materials) == mat_count_before, "curved mid-LOD must reuse LOD0 foliage material"
+assert len(bpy.data.images) == img_count_before, "curved mid-LOD must not bake an extra atlas texture"
+assert curved_lod.data.color_attributes.active_color is not None
+ao_vals = np.array([tuple(d.color) for d in curved_lod.data.color_attributes.active_color.data])
+assert np.all(ao_vals[:, 3] > 0.99), "COLOR_0 alpha must stay 1.0"
+for axes in [(0, 1), (0, 2), (1, 2)]:
+    bounds = positions[:, axes].min(axis=0), positions[:, axes].max(axis=0)
+    before, after = projection(original, axes, bounds), projection(curved_lod, axes, bounds)
+    retention = (before & after).sum() / max(1, before.sum())
+    assert retention > .85, ("curved_lod", axes, retention)
+print(f"PASS: curved mid-LOD reuses LOD0 atlas ({curved_tris}/620 tris, 0 extra textures, COLOR_0 A=1.0)")
+
+# Far LOD3 (binary_source + qem_wood, target < 600) uses organic k-means bough clustering.
+far_lod = original.copy()
+far_lod.data = original.data.copy()
+bpy.context.scene.collection.objects.link(far_lod)
+assert simplify_canopy(far_lod, 180, lambda *_: None, source_image, 256, 3, source_ao,
+                       qem_wood=True, binary_source=True)
+far_tris = sum(len(face.vertices) - 2 for face in far_lod.data.polygons)
+assert 0 < far_tris <= 180, far_tris
+print(f"PASS: organic k-means far LOD3 stays within budget ({far_tris}/180 tris)")

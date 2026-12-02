@@ -9,6 +9,7 @@ import {
 import { loadAssetGLB } from "./asset-gltf.ts";
 import { chunkVisible, instanceTint, spatialChunks, type Chunk } from "./instance-lod.ts";
 import { canopyResampleOptionsForAsset, resampleCanopyFoliage } from "./canopy-resample.ts";
+import { configureFoliageTextureFiltering } from "./foliage-material.ts";
 import { qaFlag } from "./qa-params.ts";
 
 // `?canopyresample=all` is an evaluation harness for the sparse far chain.  The default
@@ -137,6 +138,7 @@ export function farvegShapeScale(x: number, z: number): [number, number, number]
  * front-side-rasterize the already simplified distant canopy shells to avoid double alpha fill. */
 export function cloneFarCanopyMaterial(source: Material, emissionScale: number): Material {
   if (!Number.isFinite(emissionScale) || emissionScale < 0 || emissionScale > 1) throw new Error("Invalid far canopy emission scale");
+  configureFoliageTextureFiltering(source);
   const material = source.clone() as Material & { emissive?: Color; emissiveIntensity?: number };
   if (typeof material.emissiveIntensity === "number") material.emissiveIntensity *= emissionScale;
   else material.emissive?.multiplyScalar(emissionScale);

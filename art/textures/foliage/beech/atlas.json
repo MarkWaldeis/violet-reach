@@ -1,0 +1,101 @@
+{
+  "species": "beech",
+  "atlas_size": 2048,
+  "columns": 4,
+  "rows": 4,
+  "tile_px": 512,
+  "margin_px": 8,
+  "tone_rows": "bottom_to_top",
+  "tone_rows_note": "In Blender/glTF UV space: v=0..0.25 is tone 0 (deep interior) and v=0.75..1.0 is tone 3 (sunlit outer). In PNG image rows (top->bottom): row 0 = tone 3, row 3 = tone 0.",
+  "orientation": "upward",
+  "alpha_cutoff": 0.36,
+  "palette_target_hex": "#5E713D",
+  "sprig_aspects": [
+    0.9661,
+    0.9796,
+    0.9606,
+    1.0196
+  ],
+  "albedo_file": "atlas_albedo.png",
+  "albedo_sha256": "29667b1ddb43d2ca4921440d5500248596b44f07507693030d6c65c3ca15630d",
+  "normal_file": "atlas_normal.png",
+  "normal_sha256": "7361156e66930e476a5efeac067d2ff9eb5330808dcc65baeec49ed5b4a5c47f",
+  "sprigs": [
+    {
+      "bg_srgb": [
+        0.976,
+        0.008,
+        0.906
+      ],
+      "raw_coverage": 0.2058,
+      "magenta_leak": 0.0,
+      "edge_to_inner_lum_ratio": 1.016,
+      "aspect_w_over_h": 0.9661,
+      "tile_mip_coverage": [
+        0.3325,
+        0.3357,
+        0.3403,
+        0.3477
+      ],
+      "sprig_file": "sprig_01.png",
+      "source": "art/textures/src/foliage/beech_01.png"
+    },
+    {
+      "bg_srgb": [
+        0.973,
+        0.004,
+        0.635
+      ],
+      "raw_coverage": 0.2212,
+      "magenta_leak": 0.0,
+      "edge_to_inner_lum_ratio": 0.975,
+      "aspect_w_over_h": 0.9796,
+      "tile_mip_coverage": [
+        0.4122,
+        0.415,
+        0.4198,
+        0.4287
+      ],
+      "sprig_file": "sprig_02.png",
+      "source": "art/textures/src/foliage/beech_02.png"
+    },
+    {
+      "bg_srgb": [
+        0.91,
+        0.02,
+        0.525
+      ],
+      "raw_coverage": 0.2197,
+      "magenta_leak": 0.0,
+      "edge_to_inner_lum_ratio": 1.015,
+      "aspect_w_over_h": 0.9606,
+      "tile_mip_coverage": [
+        0.3659,
+        0.3687,
+        0.3731,
+        0.3757
+      ],
+      "sprig_file": "sprig_03.png",
+      "source": "art/textures/src/foliage/beech_03.png"
+    },
+    {
+      "bg_srgb": [
+        1.0,
+        0.0,
+        0.663
+      ],
+      "raw_coverage": 0.2898,
+      "magenta_leak": 0.0,
+      "edge_to_inner_lum_ratio": 1.018,
+      "aspect_w_over_h": 1.0196,
+      "tile_mip_coverage": [
+        0.3748,
+        0.3782,
+        0.3837,
+        0.3967
+      ],
+      "sprig_file": "sprig_04.png",
+      "source": "art/textures/src/foliage/beech_04.png"
+    }
+  ]
+}

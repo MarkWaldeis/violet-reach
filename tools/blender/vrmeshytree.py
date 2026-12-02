@@ -75,6 +75,77 @@ def _model_path(asset_dir):
     return path, meta
 
 
+def _repo_root():
+    return os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+def _sha256_file(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _sync_prepacked_atlas(asset_dir, cfg):
+    """Validate and pin a pre-packed botanical foliage atlas from art/textures/foliage/<species>/.
+
+    Returns ``(albedo_path, normal_path, atlas_meta)`` when ``foliage_atlas_dir`` is set,
+    otherwise ``None`` (falling back to the legacy four-sprite magenta keyer).
+    """
+    rel_dir = cfg.get("foliage_atlas_dir")
+    if not rel_dir:
+        return None
+    atlas_dir = os.path.join(_repo_root(), rel_dir.replace("/", os.sep))
+    albedo_path = os.path.join(atlas_dir, "atlas_albedo.png")
+    normal_path = os.path.join(atlas_dir, "atlas_normal.png")
+    meta_json_path = os.path.join(atlas_dir, "atlas.json")
+    for p in (albedo_path, normal_path, meta_json_path):
+        if not os.path.isfile(p):
+            raise SystemExit(f"Pre-packed foliage atlas file missing: {p}")
+    with open(meta_json_path, encoding="utf-8") as f:
+        atlas_meta = json.load(f)
+    rel_prefix = rel_dir.replace("\\", "/").rstrip("/")
+    pinned = {
+        "dir": rel_prefix,
+        "albedo": {"file": f"{rel_prefix}/atlas_albedo.png", "sha256": _sha256_file(albedo_path)},
+        "normal": {"file": f"{rel_prefix}/atlas_normal.png", "sha256": _sha256_file(normal_path)},
+        "meta": {"file": f"{rel_prefix}/atlas.json", "sha256": _sha256_file(meta_json_path)},
+    }
+    meshy_meta_path = os.path.join(asset_dir, "meshy.json")
+    with open(meshy_meta_path, encoding="utf-8") as f:
+        meta = json.load(f)
+    if meta.get("foliage_atlas") != pinned:
+        meta["foliage_atlas"] = pinned
+        with open(meshy_meta_path, "w", encoding="utf-8", newline="\n") as f:
+            json.dump(meta, f, indent=2)
+            f.write("\n")
+    return albedo_path, normal_path, atlas_meta
+
+
+def _load_prepacked_atlas(asset_id, albedo_path, normal_path, cfg):
+    """Load pre-keyed, RGB-dilated RGBA albedo + multi-scale normal atlas directly."""
+    albedo_arr = _read_image_array(albedo_path)
+    h, w = albedo_arr.shape[:2]
+    atlas = bpy.data.images.new(asset_id + "_foliage_atlas", w, h, alpha=True)
+    atlas.colorspace_settings.name = "sRGB"
+    _set_image_pixels(atlas, albedo_arr)
+    strength = float(cfg.get("foliage_strength", 0.0))
+    target_hex = cfg.get("foliage_target")
+    if target_hex and strength > 1e-4:
+        _grade_pixels(atlas, target_hex, strength)
+        graded = _image_pixels(atlas)
+        graded[..., 3] = albedo_arr[..., 3]
+        _set_image_pixels(atlas, graded)
+    normal_arr = _read_image_array(normal_path)
+    nh, nw = normal_arr.shape[:2]
+    normal = bpy.data.images.new(asset_id + "_foliage_normal", nw, nh, alpha=False)
+    normal.colorspace_settings.name = "Non-Color"
+    normal_arr[..., 3] = 1.0
+    _set_image_pixels(normal, normal_arr)
+    return atlas, normal
+
+
 def _sync_leaf_sprites(asset_dir, cfg):
     """Copy the configured Grok leaf sprites into the Meshy asset library and pin their hashes.
 
@@ -246,23 +317,29 @@ def _orthonormal(u, normal):
     return u, v
 
 
-def _prepare(asset_dir, cfg, started):
+def _prepare(asset_dir, cfg, started, atlas_meta=None):
     path, lineage = _model_path(asset_dir)
     model_hash = lineage["model"]["sha256"]
     cache_dir = os.path.join(os.path.dirname(path), "cache", "vrmeshytree_" + model_hash[:16])
     os.makedirs(cache_dir, exist_ok=True)
     prep_path = os.path.join(cache_dir, "prep.npz")
     meta_path = os.path.join(cache_dir, "prep.json")
+    orientation = cfg.get("orientation", "outward")
+    tris_per_site = 6.0 if orientation == "cascade" else 5.0
+    target_cards = max(32, int(int(cfg.get("card_triangles", 6400)) / tris_per_site))
+    sprig_aspects = None
+    if atlas_meta and atlas_meta.get("sprig_aspects"):
+        sprig_aspects = [round(float(x), 4) for x in atlas_meta["sprig_aspects"][:4]]
     cache_key = {
         "model": model_hash,
         "height": float(cfg["target_size_m"][2]),
         "zmin": float(cfg.get("expected_z_min", -.65)),
         "leaf_cell": float(cfg.get("leaf_bake_cell_m", .045)),
-        "cards": int(int(cfg.get("card_triangles", 6400)) / (2.8 if cfg.get("orientation", "outward") != "cascade" else 2.0)),
-        "orientation": cfg.get("orientation", "outward"),
-        "card_version": 9 if cfg.get("orientation") == "cascade" else 8,
+        "cards": int(target_cards),
+        "orientation": orientation,
+        "card_version": 13 if orientation == "cascade" else 12,
         "seed": int(cfg.get("seed", 9101)),
-        "version": 13,
+        "version": 14,
         "wood_low_sat_max": float(cfg.get("wood_low_sat_max", .08)),
         "trunk_root_flare": float(cfg.get("trunk_root_flare", 0.0)),
         "trunk_mid_clamp_r": float(cfg.get("trunk_mid_clamp_r", 0.0)),
@@ -270,6 +347,8 @@ def _prepare(asset_dir, cfg, started):
         "prune_radius": cfg.get("wood_prune_radius"),
         "crown_xy_scale": float(cfg.get("crown_xy_scale", 1.0)),
         "horizontal_scale_xy": [float(x) for x in cfg.get("horizontal_scale_xy", (1.0, 1.0))],
+        "leaf_component_min_tris": int(cfg.get("leaf_component_min_tris", 120)),
+        "sprig_aspects": sprig_aspects,
     }
     if abs(float(cfg.get("wood_low_sat_max", .08)) - .08) < 1e-9:
         cache_key.pop("wood_low_sat_max", None)
@@ -384,6 +463,14 @@ def _prepare(asset_dir, cfg, started):
         leaf_centre_z = blender_pos[tri0].mean(axis=1)[:, 2]
         leaf &= leaf_centre_z >= float(canopy_min_z)
 
+    # Drop tiny disconnected Meshy foliage wisps so no isolated pom-pom cards float in sky.
+    min_leaf_comp = int(cfg.get("leaf_component_min_tris", 120))
+    if len(leaf_counts) and min_leaf_comp > 0:
+        keep_leaf = np.zeros(len(leaf_counts), dtype=bool)
+        keep_leaf[np.argmax(leaf_counts)] = True
+        keep_leaf |= leaf_counts >= min_leaf_comp
+        leaf &= (leaf_comp >= 0) & keep_leaf[np.maximum(leaf_comp, 0)]
+
     leaf_faces0 = tri0[leaf]
     crown_pos = blender_pos
     crown_xy_scale = float(cfg.get("crown_xy_scale", 1.0))
@@ -392,16 +479,19 @@ def _prepare(asset_dir, cfg, started):
         crown_pos[:, :2] *= crown_xy_scale
     leaf_pos, leaf_uv, leaf_faces = _cluster_mesh(crown_pos, uv0, leaf_faces0,
                                                   float(cfg.get("leaf_bake_cell_m", .045)))
-    target_cards = int(int(cfg.get("card_triangles", 6400)) / (2.8 if cfg.get("orientation", "outward") != "cascade" else 2.0))
     cards, leaf_face_cluster, card_stats = _make_cards(
         leaf_pos, leaf_faces, leaf_uv, texture_paths[0], target_cards, int(cfg.get("seed", 9101)),
-        cfg.get("orientation", "outward"), float(cfg.get("expected_z_min", -.65)))
+        orientation, float(cfg.get("expected_z_min", -.65)),
+        wood_pos=wood_weld_pos, sprig_aspects=sprig_aspects)
     card_centre = np.array([c["centre"] for c in cards], dtype=np.float32)
     card_u = np.array([c["u"] for c in cards], dtype=np.float32)
     card_v = np.array([c["v"] for c in cards], dtype=np.float32)
     card_normal = np.array([c["normal"] for c in cards], dtype=np.float32)
     card_half = np.array([c["half"] for c in cards], dtype=np.float32)
     card_cluster = np.array([c["cluster"] for c in cards], dtype=np.int32)
+    card_outer = np.array([c.get("outer_score", 0.5) for c in cards], dtype=np.float32)
+    kind_map = {"outer": 0, "fill": 1, "cap": 2}
+    card_kind = np.array([kind_map.get(c.get("kind", "outer"), 0) for c in cards], dtype=np.int32)
 
     raw_dims = blender_pos.max(axis=0) - blender_pos.min(axis=0)
     stats = {
@@ -429,6 +519,8 @@ def _prepare(asset_dir, cfg, started):
         card_crop=np.array([c.get("crop", (0.0, 1.0, 0.0, 1.0)) for c in cards], dtype=np.float32),
         card_sprite=np.array([c["sprite"] for c in cards], dtype=np.int32),
         card_tone=np.array([c["tone"] for c in cards], dtype=np.int32),
+        card_outer=card_outer,
+        card_kind=card_kind,
     )
     with open(meta_path, "w", encoding="utf-8", newline="\n") as f:
         json.dump(stats, f, indent=2)
@@ -1051,6 +1143,7 @@ def _foliage_material(asset_id, atlas, normal, alpha_cutoff, translucency):
     mat = bpy.data.materials.new(asset_id + "_foliage")
     mat.use_nodes = True
     mat.use_backface_culling = False
+    mat["vrmat_name"] = "foliage_leaf"
     if hasattr(mat, "blend_method"):
         mat.blend_method = "HASHED"
     if hasattr(mat, "alpha_threshold"):
@@ -1058,14 +1151,25 @@ def _foliage_material(asset_id, atlas, normal, alpha_cutoff, translucency):
     nt = mat.node_tree
     bsdf = nt.nodes["Principled BSDF"]
     bsdf.inputs["Metallic"].default_value = 0.0
-    bsdf.inputs["Roughness"].default_value = .94
+    # Natural satin leaf cuticle rather than chalky 0.94 cardboard.
+    bsdf.inputs["Roughness"].default_value = .68
     if "Specular IOR Level" in bsdf.inputs:
-        bsdf.inputs["Specular IOR Level"].default_value = .02
+        bsdf.inputs["Specular IOR Level"].default_value = .22
     elif "Specular" in bsdf.inputs:
-        bsdf.inputs["Specular"].default_value = .02
+        bsdf.inputs["Specular"].default_value = .22
     tex = nt.nodes.new("ShaderNodeTexImage")
     tex.image = atlas
-    nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+    # Multiply base colour by vertex colour ("Col": RGB crown-depth AO, A=1.0) so Blender
+    # glTF exports COLOR_0 cleanly alongside baseColorTexture for runtime AO/SSS/wind.
+    vc = nt.nodes.new("ShaderNodeVertexColor")
+    vc.layer_name = "Col"
+    mix_ao = nt.nodes.new("ShaderNodeMix")
+    mix_ao.data_type = "RGBA"
+    mix_ao.blend_type = "MULTIPLY"
+    mix_ao.inputs["Factor"].default_value = 1.0
+    nt.links.new(tex.outputs["Color"], mix_ao.inputs["A"])
+    nt.links.new(vc.outputs["Color"], mix_ao.inputs["B"])
+    nt.links.new(mix_ao.outputs["Result"], bsdf.inputs["Base Color"])
     nt.links.new(tex.outputs["Color"], bsdf.inputs["Emission Color"])
     bsdf.inputs["Emission Strength"].default_value = float(translucency)
     clip = nt.nodes.new("ShaderNodeMath")
@@ -1076,6 +1180,7 @@ def _foliage_material(asset_id, atlas, normal, alpha_cutoff, translucency):
     ntex = nt.nodes.new("ShaderNodeTexImage")
     ntex.image = normal
     nmap = nt.nodes.new("ShaderNodeNormalMap")
+    nmap.inputs["Strength"].default_value = 0.85
     nt.links.new(ntex.outputs["Color"], nmap.inputs["Color"])
     nt.links.new(nmap.outputs["Normal"], bsdf.inputs["Normal"])
     return mat
@@ -1097,8 +1202,11 @@ def build_tree(cfg):
     vrlib.use_cycles_cpu(bpy.context.scene, 24)
     asset_dir = cfg.get("asset_dir") or os.path.dirname(os.path.abspath(__file__))
     asset_id = cfg["asset_id"]
-    _sync_leaf_sprites(asset_dir, cfg)
-    data, stats, cache_dir = _prepare(asset_dir, cfg, started)
+    prepacked = _sync_prepacked_atlas(asset_dir, cfg)
+    atlas_meta = prepacked[2] if prepacked is not None else None
+    if prepacked is None:
+        _sync_leaf_sprites(asset_dir, cfg)
+    data, stats, cache_dir = _prepare(asset_dir, cfg, started, atlas_meta=atlas_meta)
     meshy_meta_path = os.path.join(asset_dir, "meshy.json")
     with open(meshy_meta_path, encoding="utf-8") as f:
         lineage = json.load(f)
@@ -1123,7 +1231,10 @@ def build_tree(cfg):
     if bark_target in (None, "", "meshy", "raw"):
         bark_target = _linear_rgb_to_hex(stats.get("wood_albedo_mean", [.12, .09, .06]))
     # Wood baking only depends on the wood-affecting prep fields, not leaf card layout.
-    wood_prep_key = {k: v for k, v in stats["cache_key"].items() if k not in ("cards", "card_version", "leaf_cell")}
+    wood_prep_key = {k: v for k, v in stats["cache_key"].items()
+                     if k not in ("cards", "card_version", "leaf_cell", "leaf_component_min_tris", "sprig_aspects")}
+    # Keep wood cache compatible with v13 wood bakes since wood geometry is unchanged.
+    wood_prep_key["version"] = 13
     cache_wanted = {"wood_target": wood_target, "texture_size": int(cfg.get("texture_size", 2048)),
                     "bark_target": bark_target,
                     "bark_strength": float(cfg.get("bark_strength", .18)),
@@ -1223,12 +1334,19 @@ def build_tree(cfg):
     if not debug_atlas_path and os.environ.get("VR_MESHY_DEBUG_ATLAS_DIR"):
         debug_atlas_path = os.path.join(os.environ["VR_MESHY_DEBUG_ATLAS_DIR"], asset_id, "atlas.png")
     cards = _cards_from_arrays(data)
-    atlas, normal = _sprite_atlas(asset_id, lineage, stats.get("leaf_albedo_mean", [.2, .4, .1]), atlas_size,
-                                  debug_atlas_path, cfg.get("foliage_target", "#696F44"), float(cfg.get("foliage_strength", .16)),
-                                  float(cfg.get("sprite_ratio_max", 1.28)))
-    foliage = _foliage_material(asset_id, atlas, normal, float(cfg.get("alpha_cutoff", .34)),
-                                float(cfg.get("foliage_translucency", .22)))
-    card_obj = _final_card_mesh(asset_id, cards, None, foliage)
+    if prepacked is not None:
+        albedo_path, normal_path, atlas_meta = prepacked
+        atlas, normal = _load_prepacked_atlas(asset_id, albedo_path, normal_path, cfg)
+        alpha_cutoff = float(cfg.get("alpha_cutoff", atlas_meta.get("alpha_cutoff", .36)))
+    else:
+        atlas, normal = _sprite_atlas(asset_id, lineage, stats.get("leaf_albedo_mean", [.2, .4, .1]), atlas_size,
+                                      debug_atlas_path, cfg.get("foliage_target", "#696F44"), float(cfg.get("foliage_strength", .16)),
+                                      float(cfg.get("sprite_ratio_max", 1.28)))
+        alpha_cutoff = float(cfg.get("alpha_cutoff", .34))
+    foliage = _foliage_material(asset_id, atlas, normal, alpha_cutoff,
+                                float(cfg.get("foliage_translucency", .14)))
+    card_obj = _final_card_mesh(asset_id, cards, None, foliage, atlas_meta=atlas_meta,
+                                orientation=cfg.get("orientation", "outward"))
     _apply_wood_finish_overrides(wood_low, cfg)
 
     vrlib.link_to_source(wood_low)
@@ -1244,9 +1362,9 @@ def build_tree(cfg):
     return result
 
 
-# Round-2 crown: sprite-leaf cards. This definition intentionally replaces the
-# cluster-coverage prototype above; build_tree resolves it at call time.
-def _make_cards(leaf_pos, leaf_faces, leaf_uv, texture_path, target_cards, seed, orientation="outward", ground_z=-.65):
+# Round-2 crown: curved botanical sprig cards with bough dome normals and COLOR_0 crown AO.
+def _make_cards(leaf_pos, leaf_faces, leaf_uv, texture_path, target_cards, seed, orientation="outward", ground_z=-.65,
+                wood_pos=None, sprig_aspects=None):
     rng = np.random.default_rng(seed)
     centroids = leaf_pos[leaf_faces].mean(axis=1).astype(np.float64)
     pa = leaf_pos[leaf_faces[:, 0]].astype(np.float64)
@@ -1268,7 +1386,7 @@ def _make_cards(leaf_pos, leaf_faces, leaf_uv, texture_path, target_cards, seed,
     crown_centre = np.array([0.0, 0.0, float(np.median(centroids[:, 2]))])
     half_ext = np.maximum((centroids.max(axis=0) - centroids.min(axis=0)) * .5, 1e-3)
     radial = np.linalg.norm((centroids - crown_centre) / half_ext, axis=1)
-    outer = np.clip((radial - .48) / .52, 0.0, 1.0)
+    outer = np.clip((radial - .44) / .56, 0.0, 1.0)
     depth = 1.0 - outer
     cell = .55
     keys = np.floor(centroids / cell).astype(np.int32)
@@ -1276,7 +1394,32 @@ def _make_cards(leaf_pos, leaf_faces, leaf_uv, texture_path, target_cards, seed,
     density = np.zeros(int(inv.max()) + 1, dtype=np.float64)
     np.add.at(density, inv, areas)
     face_density = density[inv] / max(float(density.max()), 1e-8)
-    dense = face_density >= float(np.quantile(face_density, .35))
+    dense = face_density >= float(np.quantile(face_density, .32))
+
+    # Build a support occupancy set from dense interior foliage + wood branch scaffold so
+    # isolated floating outlier wisps can never spawn detached sky pom-poms.
+    support_cell = .58
+    support_cells = set()
+    dense_pts = centroids[face_density >= float(np.quantile(face_density, .28))]
+    if len(dense_pts):
+        for k in np.unique(np.floor(dense_pts / support_cell).astype(np.int32), axis=0):
+            support_cells.add((int(k[0]), int(k[1]), int(k[2])))
+    if wood_pos is not None and len(wood_pos):
+        wp = np.asarray(wood_pos, dtype=np.float64)
+        for k in np.unique(np.floor(wp / support_cell).astype(np.int32), axis=0):
+            support_cells.add((int(k[0]), int(k[1]), int(k[2])))
+
+    def has_support(pt):
+        if not support_cells:
+            return True
+        kx, ky, kz = (int(v) for v in np.floor(pt / support_cell).astype(np.int32))
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                for dz in (-1, 0, 1):
+                    if (kx + dx, ky + dy, kz + dz) in support_cells:
+                        return True
+        return False
+
     xy_cell = .72
     xy_keys = np.floor(centroids[:, :2] / xy_cell).astype(np.int32)
     _, xy_inv = np.unique(xy_keys, axis=0, return_inverse=True)
@@ -1289,22 +1432,35 @@ def _make_cards(leaf_pos, leaf_faces, leaf_uv, texture_path, target_cards, seed,
     face_dome_gap = np.maximum(xy_max_z[xy_inv] - centroids[:, 2], 0.0)
 
     def weighted_order(weights, count):
-        weights = weights.astype(np.float64); weights /= weights.sum()
+        weights = np.maximum(weights.astype(np.float64), 0.0)
+        total_w = float(weights.sum())
+        if total_w <= 1e-12:
+            weights = np.ones(len(weights), dtype=np.float64) / max(len(weights), 1)
+        else:
+            weights /= total_w
         return rng.choice(len(weights), size=count, replace=True, p=weights)
 
     total = int(target_cards)
-    filler_count = int(round(total * (.04 if orientation == "cascade" else .10))); outer_count = total - filler_count
-    candidates = []
-    outer_weights = areas * (.01 + outer ** (4.2 if orientation == "cascade" else 3.2)) * (.20 + face_density ** 1.15)
     if orientation == "cascade":
-        outer_weights *= .05 + face_density ** 2.0
-        # Willow curtains originate on the dome/branch-arch upper surface.  Lower
-        # continuation cards remain possible, but at reduced weight, producing a
-        # rounded crown top and a ragged layered hem instead of a flat-topped cylinder.
-        outer_weights *= .16 + np.exp(-face_dome_gap / 1.05)
+        cap_count = int(round(total * .15))
+        filler_count = int(round(total * .05))
+        outer_count = total - cap_count - filler_count
+    else:
+        cap_count = 0
+        filler_count = int(round(total * .14))
+        outer_count = total - filler_count
+
+    candidates = []
+    outer_weights = areas * (.01 + outer ** (3.8 if orientation == "cascade" else 2.9)) * (.22 + face_density ** 1.15)
+    if orientation == "cascade":
+        outer_weights *= .08 + face_density ** 1.8
+        outer_weights *= .18 + np.exp(-face_dome_gap / 1.15)
+        cap_z_cut = float(np.quantile(centroids[:, 2], .68))
+        cap_weights = areas * np.exp(-face_dome_gap / .45) * (centroids[:, 2] >= cap_z_cut).astype(np.float64) * (.20 + face_density)
+        candidates.extend(("cap", int(i)) for i in weighted_order(cap_weights, max(cap_count * 8, 64)))
     candidates.extend(("outer", int(i)) for i in weighted_order(outer_weights, outer_count * 8))
-    candidates.extend(("fill", int(i)) for i in weighted_order(areas * (.18 + depth) * dense, filler_count * 8))
-    grid = {}; chosen = []; cellsize = .38
+    candidates.extend(("fill", int(i)) for i in weighted_order(areas * (.20 + depth) * dense, max(filler_count * 8, 64)))
+    grid = {}; chosen = []; cellsize = .42
 
     def near(c, spacing):
         key = tuple(np.floor(c / cellsize).astype(int))
@@ -1316,9 +1472,6 @@ def _make_cards(leaf_pos, leaf_faces, leaf_uv, texture_path, target_cards, seed,
                             return True
         return False
 
-    # Coarse leaf-occupancy clearance along the local outward direction.  This is not
-    # a hull inflation: it only rejects candidate cards buried behind more Meshy leaf
-    # mass, so the shell stays thin and real gaps remain open.
     occ_cell = .28
     occ_origin = centroids.min(axis=0)
     occ_key = np.floor((centroids - occ_origin) / occ_cell).astype(np.int32)
@@ -1353,75 +1506,101 @@ def _make_cards(leaf_pos, leaf_faces, leaf_uv, texture_path, target_cards, seed,
         return clearance
 
     def put(kind, fi, enforce=True, require_shell=True):
-        # Cascade strips are anchored on the branch arches, not on leaf tips already
-        # touching the ground; low anchors cannot produce the required 0.5-1.5 m tip clearance.
-        if orientation == "cascade" and centroids[fi][2] < float(ground_z) + 1.45:
+        if orientation == "cascade" and kind != "cap" and centroids[fi][2] < float(ground_z) + 1.55:
             return False
-        if orientation == "cascade" and centroids[fi][2] < 4.5 and np.linalg.norm(centroids[fi][:2]) < .55:
+        if orientation == "cascade" and centroids[fi][2] < 4.3 and np.linalg.norm(centroids[fi][:2]) < .55:
             return False
-        if kind == "outer" and face_density[fi] < (.12 if orientation == "cascade" else .13):
+        if kind == "outer" and face_density[fi] < (.14 if orientation == "cascade" else .16):
             return False
         if orientation == "cascade" and kind == "outer" and face_xy_density[fi] < cascade_xy_min:
             return False
-        if kind == "outer" and require_shell and orientation != "cascade" and shell_clearance(fi) < .34:
+        if kind == "outer" and require_shell and orientation != "cascade" and shell_clearance(fi) < .30:
             return False
         c = centroids[fi].copy()
+        if enforce and kind == "outer" and not has_support(c):
+            return False
         if kind == "fill":
-            size = float(rng.uniform(.86, 1.08)); spacing = .46 if orientation == "cascade" else .42
+            size = float(rng.uniform(.95, 1.25))
+            spacing = .48 if orientation == "cascade" else .42
+        elif kind == "cap":
+            size = float(rng.uniform(.78, 1.12))
+            spacing = .44
         else:
-            size = float(rng.uniform(.40, .58) if orientation != "cascade" else rng.uniform(.44, .68))
-            spacing = (.52 + size * .24) if orientation == "cascade" else (.25 + size * .18)
+            if orientation == "cascade":
+                size = float(rng.uniform(.52, .76))
+                spacing = .46 + size * .20
+            else:
+                # Calibrated to airy botanical sprig coverage (~38%): 10-14 cm oak / 8-10 cm beech leaves.
+                tip_t = float(np.clip((outer[fi] - .78) / .22, 0.0, 1.0))
+                lo_s = .62 - tip_t * .10
+                hi_s = .92 - tip_t * .18
+                size = float(rng.uniform(lo_s, hi_s))
+                spacing = .24 + size * .16
         if enforce and near(c, spacing):
             return False
         key = tuple(np.floor(c / cellsize).astype(int))
         chosen.append((c, fi, size, kind)); grid.setdefault(key, []).append(len(chosen) - 1)
         return True
 
-    outer_left, fill_left = outer_count, filler_count
+    cap_left, outer_left, fill_left = cap_count, outer_count, filler_count
     for kind, fi in candidates:
-        if kind == "outer" and outer_left and put(kind, fi): outer_left -= 1
+        if kind == "cap" and cap_left and put(kind, fi): cap_left -= 1
+        elif kind == "outer" and outer_left and put(kind, fi): outer_left -= 1
         elif kind == "fill" and fill_left and put(kind, fi): fill_left -= 1
-        if not outer_left and not fill_left: break
+        if not cap_left and not outer_left and not fill_left: break
     for kind, fi in candidates:
-        if outer_left and kind == "outer":
-            if (orientation == "cascade" or shell_clearance(fi) >= .28) and put(kind, fi, False, False):
+        if cap_left and kind == "cap" and put(kind, fi, False, False):
+            cap_left -= 1
+        elif outer_left and kind == "outer":
+            if (orientation == "cascade" or shell_clearance(fi) >= .24) and put(kind, fi, False, False):
                 outer_left -= 1
         elif fill_left and kind == "fill" and put(kind, fi, False): fill_left -= 1
-        if not outer_left and not fill_left: break
+        if not cap_left and not outer_left and not fill_left: break
 
+    aspects_arr = [float(a) for a in sprig_aspects[:4]] if sprig_aspects and len(sprig_aspects) >= 4 else None
     cards = []
     for idx, (c, fi, size, kind) in enumerate(chosen):
         outward = c - crown_centre
         horizontal = np.array([outward[0], outward[1], 0.0])
-        if np.linalg.norm(horizontal) > 1e-6:
-            outward = .55 * outward / max(np.linalg.norm(outward), 1e-6) + .45 * horizontal / np.linalg.norm(horizontal)
-        if np.linalg.norm(outward) < 1e-6: outward = np.array([1.0, 0.0, 0.0])
+        h_len = float(np.linalg.norm(horizontal))
+        if h_len > 1e-6:
+            outward = .58 * outward / max(np.linalg.norm(outward), 1e-6) + .42 * horizontal / h_len
+        if np.linalg.norm(outward) < 1e-6:
+            outward = np.array([1.0, 0.0, 0.0])
         outward /= np.linalg.norm(outward)
+        sprite = int((idx * 1103515245 + seed + fi * 97) % 4)
         crop = (0.0, 1.0, 0.0, 1.0)
+
         if orientation == "cascade":
-            radial = horizontal / max(np.linalg.norm(horizontal), 1e-6)
+            radial = horizontal / max(h_len, 1e-6) if h_len > 1e-6 else np.array([1.0, 0.0, 0.0])
             tangent = np.cross(np.array([0.0, 0.0, 1.0]), radial)
             tangent /= max(np.linalg.norm(tangent), 1e-6)
-            twist = float(rng.normal(0.0, .18))
+            twist = float(rng.normal(0.0, .28))
             normal = radial * math.cos(twist) + tangent * math.sin(twist)
             normal /= max(np.linalg.norm(normal), 1e-8)
-            # The sprite's stem attachment is at the top of the tile and its leaf tips
-            # point down.  +V is therefore upward on the card; UVs are not vertically
-            # flipped.  The sampled Meshy cascade surface is treated as the attachment,
-            # and the strip length is chosen so tips end about 0.5-1.5 m above ground.
-            # Up-vector leans slightly inward, so the downward hanging end flares
-            # outward on outer curtains.
-            v = np.array([0.0, 0.0, 1.0]) + radial * float(rng.uniform(-.13, -.035)) + tangent * float(rng.uniform(-.07, .07))
-            v /= max(np.linalg.norm(v), 1e-8)
-            desired_tip_z = float(ground_z) + float(rng.uniform(.55, 1.35))
-            vertical = max(float(v[2]), .72)
-            max_length = float(rng.uniform(1.55, 2.0))
-            length = float(np.clip((c[2] - desired_tip_z) / vertical, 1.2, max_length))
-            if c[2] - length * vertical < float(ground_z) + .45:
-                length = max(.75, (c[2] - float(ground_z) - .5) / vertical)
-            if length < .9:
-                continue
-            width = float(np.clip(length * rng.uniform(.20, .24), .34, .42))
+
+            if kind == "cap":
+                # Arched upper-crown cap drape: curves smoothly over the rounded dome top.
+                lean = float(rng.uniform(.35, .62))
+                v = np.array([0.0, 0.0, 1.0]) * (1.0 - lean * .55) - radial * lean + tangent * float(rng.uniform(-.18, .18))
+                v /= max(np.linalg.norm(v), 1e-8)
+                length = float(rng.uniform(1.05, 1.55))
+                sp_asp = float(np.clip(aspects_arr[sprite], .34, .72)) if aspects_arr else float(rng.uniform(.42, .56))
+                width = float(np.clip(length * sp_asp * rng.uniform(.92, 1.08), .48, .88))
+            else:
+                v = np.array([0.0, 0.0, 1.0]) + radial * float(rng.uniform(-.16, -.04)) + tangent * float(rng.uniform(-.09, .09))
+                v /= max(np.linalg.norm(v), 1e-8)
+                desired_tip_z = float(ground_z) + float(rng.uniform(.45, 1.48))
+                vertical = max(float(v[2]), .68)
+                max_length = float(rng.uniform(1.75, 2.35))
+                length = float(np.clip((c[2] - desired_tip_z) / vertical, 1.25, max_length))
+                if c[2] - length * vertical < float(ground_z) + .42:
+                    length = max(.85, (c[2] - float(ground_z) - .46) / vertical)
+                if length < .88:
+                    continue
+                sp_asp = float(np.clip(aspects_arr[sprite], .26, .68)) if aspects_arr else float(rng.uniform(.40, .54))
+                width = float(np.clip(length * sp_asp * rng.uniform(.92, 1.08), .52, 1.05))
+
             u = np.cross(v, normal)
             if np.linalg.norm(u) < 1e-6:
                 u = tangent.copy()
@@ -1431,34 +1610,40 @@ def _make_cards(leaf_pos, leaf_faces, leaf_uv, texture_path, target_cards, seed,
             if np.dot(normal, radial) < 0:
                 u = -u
                 normal = -normal
-            roll = math.radians(float(rng.uniform(-8.0, 8.0)))
+            roll = math.radians(float(rng.uniform(-10.0, 10.0)))
             u, v = u * math.cos(roll) + v * math.sin(roll), -u * math.sin(roll) + v * math.cos(roll)
             half = np.array([width * .5, length * .5])
-            # New leaf2 sprites are cropped to their alpha bbox before being packed into
-            # the square tile; the narrow card aspect unsquashes the strand in render.
-            crop = (0.0, 1.0, 0.0, 1.0)
-            centre = c - v * (length * .5) + normal * .025
+            centre = c - v * (length * .46) + normal * .02
         else:
-            # Spread broadleaf card normals across a wider organic cone (18°-58°) around the
-            # local outward direction so silhouette edges keep broadside leaf clusters instead
-            # of turning 100% edge-on, and seat centres slightly inward into the crown mass.
+            # Spread curved broadleaf sprig normals across a wide organic cone (22°-62°) around
+            # local outward direction; orient +V along outward branch growth + gentle upward lift.
             seed_axis = np.array([1.0, 0.0, 0.0]) if abs(outward[0]) < .8 else np.array([0.0, 1.0, 0.0])
             tangent, bitangent = _orthonormal(seed_axis, outward)
-            cone_angle = math.radians(float(rng.uniform(18.0, 58.0)))
+            cone_angle = math.radians(float(rng.uniform(22.0, 62.0)))
             cone_phase = float(rng.uniform(0.0, 2 * math.pi))
             normal = outward * math.cos(cone_angle) + (tangent * math.cos(cone_phase) + bitangent * math.sin(cone_phase)) * math.sin(cone_angle)
             normal /= max(np.linalg.norm(normal), 1e-8)
-            # Upright sprite orientation plus only ±28° roll; mirroring is applied in UVs.
-            u, v = _orthonormal(np.array([0.0, 0.0, 1.0]), normal)
-            roll = math.radians(float(rng.uniform(-28.0, 28.0)))
+
+            # +V = twig base -> leafy tip: grows outward along bough with natural upward lift.
+            grow_hint = outward * .62 + np.array([0.0, 0.0, .38])
+            grow_hint -= normal * float(np.dot(grow_hint, normal))
+            if np.linalg.norm(grow_hint) < 1e-5:
+                grow_hint = tangent
+            v = grow_hint / max(np.linalg.norm(grow_hint), 1e-8)
+            u = np.cross(v, normal)
+            u /= max(np.linalg.norm(u), 1e-8)
+            roll = math.radians(float(rng.uniform(-36.0, 36.0)))
             u, v = u * math.cos(roll) + v * math.sin(roll), -u * math.sin(roll) + v * math.cos(roll)
-            aspect = float(rng.uniform(.90, 1.12))
-            half = np.array([size * aspect * .5, size / max(aspect, .80) * .5])
-            centre = c - outward * .045
+
+            sp_asp = float(np.clip(aspects_arr[sprite], .72, 1.38)) if aspects_arr else 1.0
+            aspect = sp_asp * float(rng.uniform(.92, 1.08))
+            half = np.array([size * math.sqrt(aspect) * .5, size / max(math.sqrt(aspect), .70) * .5])
+            centre = c - outward * .06
         cards.append({"cluster": int(fi), "centre": centre, "u": u, "v": v,
                       "normal": normal, "half": half, "crop": crop,
-                      "sprite": int((idx * 1103515245 + seed + fi * 97) % 4),
-                      "tone_score": float(luminance[fi] - depth[fi] * .12 + outer[fi] * .22), "outer_score": float(outer[fi]), "size": size, "kind": kind})
+                      "sprite": sprite,
+                      "tone_score": float(luminance[fi] - depth[fi] * .12 + outer[fi] * .24),
+                      "outer_score": float(outer[fi]), "size": size, "kind": kind})
     cards.sort(key=lambda c: (float(c["centre"][2]), float(c["centre"][0]), float(c["centre"][1]), int(c["cluster"])))
     scores = np.array([c["tone_score"] for c in cards])
     qs = np.quantile(scores, [.22, .5, .78]) if len(scores) else np.array([])
@@ -1475,6 +1660,7 @@ def _make_cards(leaf_pos, leaf_faces, leaf_uv, texture_path, target_cards, seed,
         "p90_card": float(np.quantile(np.maximum(widths, heights), .9)),
         "outer_cards": int(sum(c["kind"] == "outer" for c in cards)),
         "filler_cards": int(sum(c["kind"] == "fill" for c in cards)),
+        "cap_cards": int(sum(c["kind"] == "cap" for c in cards)),
     }
 
 
@@ -1673,119 +1859,293 @@ def _sprite_atlas(asset_id, lineage, leaf_mean, atlas_size, debug_path=None, tar
 def _cards_from_arrays(data):
     cards = []
     centres_raw = np.asarray(data["card_centre"], dtype=np.float32)
+    kind_names = {0: "outer", 1: "fill", 2: "cap"}
     if len(centres_raw):
         centre_z = np.array([0.0, 0.0, float(np.median(centres_raw[:, 2]))], dtype=np.float32)
         half_ext = np.maximum((centres_raw.max(axis=0) - centres_raw.min(axis=0)) * .5, 1e-3)
         shell_score = np.linalg.norm((centres_raw - centre_z) / half_ext, axis=1)
-        fold_threshold = float(np.quantile(shell_score, .60))
+        # Outer ~25% silhouette sites get a curved companion oblique sprig (8 tris total vs 4).
+        fold_threshold = float(np.quantile(shell_score, .75))
     else:
         shell_score = np.array([])
         fold_threshold = 1.0
+    has_outer = "card_outer" in data
+    has_kind = "card_kind" in data
     for i in range(len(data["card_centre"])):
+        kind = kind_names.get(int(data["card_kind"][i]), "outer") if has_kind else "outer"
+        outer_val = float(data["card_outer"][i]) if has_outer else float(np.clip((shell_score[i] - .42) / .58, 0.0, 1.0))
         cards.append({
             "cluster": int(data["card_cluster"][i]), "centre": data["card_centre"][i].astype(float),
             "u": data["card_u"][i].astype(float), "v": data["card_v"][i].astype(float),
             "normal": data["card_normal"][i].astype(float), "half": data["card_half"][i].astype(float),
             "crop": data["card_crop"][i].astype(float) if "card_crop" in data else np.array([0.0, 1.0, 0.0, 1.0]),
             "sprite": int(data["card_sprite"][i]), "tone": int(data["card_tone"][i]),
-            "fold": bool(len(shell_score) and shell_score[i] >= fold_threshold),
+            "outer_score": outer_val, "kind": kind,
+            "fold": bool(kind == "outer" and len(shell_score) and shell_score[i] >= fold_threshold),
         })
     return cards
 
 
-def _leaf_tile_uv(sprite, tone, atlas_size, flip=False, crop=(0.0, 1.0, 0.0, 1.0), flip_v=False):
-    tile = atlas_size // 4
-    margin = max(2.0, tile * .012)
-    x0 = sprite * tile + margin; x1 = (sprite + 1) * tile - margin
-    y0 = tone * tile + margin; y1 = (tone + 1) * tile - margin
+def _leaf_tile_bounds(sprite, tone, atlas_meta=None, flip=False, crop=(0.0, 1.0, 0.0, 1.0)):
+    """Return (u0, u1, v_bot, v_top) in Blender UV space (v=0 bottom, v=1 top)."""
+    atlas_size = int((atlas_meta or {}).get("atlas_size", 2048))
+    tile = int((atlas_meta or {}).get("tile_px", atlas_size // 4))
+    margin = float((atlas_meta or {}).get("margin_px", max(2.0, tile * .012)))
+    tone_rows = (atlas_meta or {}).get("tone_rows", "bottom_to_top")
+    row_blender = (3 - int(tone)) if tone_rows == "top_to_bottom" else int(tone)
+    x0 = int(sprite) * tile + margin
+    x1 = (int(sprite) + 1) * tile - margin
+    y0 = row_blender * tile + margin
+    y1 = (row_blender + 1) * tile - margin
     cx0, cx1, cy0, cy1 = [float(v) for v in crop]
     x0, x1 = x0 + (x1 - x0) * cx0, x0 + (x1 - x0) * cx1
     y0, y1 = y0 + (y1 - y0) * cy0, y0 + (y1 - y0) * cy1
-    if flip: x0, x1 = x1, x0
-    if flip_v: y0, y1 = y1, y0
-    return [(x0 / atlas_size, y0 / atlas_size), (x1 / atlas_size, y0 / atlas_size),
-            (x1 / atlas_size, y1 / atlas_size), (x0 / atlas_size, y1 / atlas_size)]
+    if flip:
+        x0, x1 = x1, x0
+    return x0 / atlas_size, x1 / atlas_size, y0 / atlas_size, y1 / atlas_size
 
 
-def _final_card_mesh(asset_id, cards, assignments, material):
-    # assignments is ignored in round 2; sprite/tone per card select the atlas tile.
+def _leaf_tile_uv(sprite, tone, atlas_size, flip=False, crop=(0.0, 1.0, 0.0, 1.0), flip_v=False, atlas_meta=None):
+    meta = dict(atlas_meta) if atlas_meta else {"atlas_size": atlas_size, "tile_px": atlas_size // 4}
+    u0, u1, v0, v1 = _leaf_tile_bounds(sprite, tone, meta, flip=flip, crop=crop)
+    if flip_v:
+        v0, v1 = v1, v0
+    return [(u0, v0), (u1, v0), (u1, v1), (u0, v1)]
+
+
+def _compute_bough_centres(points, k):
+    """Deterministic farthest-point + Lloyd k-means for smooth per-bough dome normals."""
+    pts = np.asarray(points, dtype=np.float64)
+    n = len(pts)
+    if n == 0:
+        return np.zeros((1, 3), dtype=np.float64), np.zeros(0, dtype=np.int32)
+    k = max(1, min(int(k), n))
+    mean_pt = pts.mean(axis=0)
+    first = int(np.argmax(np.sum((pts - mean_pt) ** 2, axis=1)))
+    chosen = [first]
+    min_d2 = np.sum((pts - pts[first]) ** 2, axis=1)
+    for _ in range(1, k):
+        nxt = int(np.argmax(min_d2))
+        chosen.append(nxt)
+        d2 = np.sum((pts - pts[nxt]) ** 2, axis=1)
+        min_d2 = np.minimum(min_d2, d2)
+    centres = pts[chosen].copy()
+    labels = np.zeros(n, dtype=np.int32)
+    for _ in range(10):
+        # Compute (n, k) squared distances cleanly.
+        d2 = np.sum((pts[:, None, :] - centres[None, :, :]) ** 2, axis=2)
+        new_labels = np.argmin(d2, axis=1).astype(np.int32)
+        if np.array_equal(new_labels, labels):
+            break
+        labels = new_labels
+        for j in range(k):
+            mask = labels == j
+            if mask.any():
+                centres[j] = pts[mask].mean(axis=0)
+    return centres, labels
+
+
+def _final_card_mesh(asset_id, cards, assignments, material, atlas_meta=None, orientation="outward"):
+    # Builds naturally curved, cupped/arched 3D sprig meshes (never flat rigid quads!),
+    # smooth sub-cluster bough dome normals, and COLOR_0 RGB crown-depth AO (A=1.0).
     vertices, faces, uvcoords = [], [], []
     loop_normals = []
-    centres = np.array([c["centre"] for c in cards])
-    crown_centre = np.array([0.0, 0.0, float(np.median(centres[:, 2]))])
-    atlas_size = 2048
+    loop_colors = []
+    centres = np.array([c["centre"] for c in cards], dtype=np.float64)
+    crown_centre = np.array([0.0, 0.0, float(np.median(centres[:, 2]))], dtype=np.float64) if len(centres) else np.zeros(3)
+    crown_min = centres.min(axis=0) if len(centres) else np.zeros(3)
+    crown_max = centres.max(axis=0) if len(centres) else np.ones(3)
+    crown_half = np.maximum((crown_max - crown_min) * .5, 1e-3)
+    crown_z_span = max(float(crown_max[2] - crown_min[2]), 1e-3)
 
-    def volume_normal(point, card):
-        outward = point - crown_centre
-        outward /= max(np.linalg.norm(outward), 1e-8)
-        n = card["normal"] * .35 + outward * .65
-        # Keep underside canopy normals softly upward-biased so looking up from beneath
-        # the tree does not catch harsh inverted sky/sun flashes on grazing cards.
-        n[2] = max(float(n[2]), .12)
-        n /= max(np.linalg.norm(n), 1e-8)
+    bough_k = max(4, min(14, len(cards) // 85)) if len(cards) else 1
+    bough_centres, card_boughs = _compute_bough_centres(centres, bough_k)
+
+    def vertex_ao(point, tip_boost=0.0):
+        shell = float(np.linalg.norm((point - crown_centre) / crown_half))
+        shell_t = float(np.clip((shell - .28) / .78, 0.0, 1.0))
+        height_t = float(np.clip((point[2] - crown_min[2]) / crown_z_span, 0.0, 1.0))
+        # Continuous crown-depth AO [0.58..1.00] in RGB, A=1.0 always (renderer contract #7).
+        ao = float(np.clip(.58 + .30 * (shell_t ** .85) + .12 * height_t + tip_boost, .58, 1.0))
+        return (ao, ao, ao, 1.0)
+
+    def sculptural_normal(point, bough_centre, geom_normal):
+        n_crown = point - crown_centre
+        n_crown /= max(float(np.linalg.norm(n_crown)), 1e-8)
+        n_bough = point - bough_centre
+        lb = float(np.linalg.norm(n_bough))
+        n_bough = (n_bough / lb) if lb > 1e-5 else n_crown
+        n_g = np.asarray(geom_normal, dtype=np.float64)
+        lg = float(np.linalg.norm(n_g))
+        n_g = (n_g / lg) if lg > 1e-6 else n_crown
+        if float(np.dot(n_g, n_crown)) < 0.0:
+            n_g = -n_g
+        n = n_crown * .48 + n_bough * .34 + n_g * .18 + np.array([0.0, 0.0, .18])
+        n[2] = max(float(n[2]), -.06)
+        n /= max(float(np.linalg.norm(n)), 1e-8)
         return tuple(map(float, n))
 
-    for card in cards:
+    def emit_cupped_sprig(c, u, v, normal, half, sprite, tone, crop, flip, bough_centre, seed_key):
+        """Emit a 5-vertex (4-tri) organically cupped, saddle-twisted, gravity-drooped sprig."""
+        h1 = ((seed_key * 1103515245 + 12345) & 1023) / 1023.0
+        h2 = ((seed_key * 2246822519 + 3266489917) & 1023) / 1023.0
+        h3 = ((seed_key * 668265263 + 374761393) & 1023) / 1023.0
+        size = max(float(half[0]), float(half[1])) * 2.0
+        dome = size * (.13 + h1 * .09)
+        corner_pull = dome * (.45 + h2 * .20)
+        twist = size * ((h3 - .5) * .08)
+        droop = size * (.06 + h2 * .10)
+        base_tuck = size * (.03 + h1 * .03)
+        down = np.array([0.0, 0.0, -1.0], dtype=np.float64)
+
+        p0 = c - u * half[0] - v * half[1] - normal * (corner_pull - twist) - normal * base_tuck
+        p1 = c + u * half[0] - v * half[1] - normal * (corner_pull + twist) - normal * base_tuck
+        p2 = c + u * half[0] + v * half[1] - normal * (corner_pull - twist) + down * droop
+        p3 = c - u * half[0] + v * half[1] - normal * (corner_pull + twist) + down * droop
+        p4 = c + normal * dome + down * (droop * .22)
+        pts = [p0, p1, p2, p3, p4]
+
+        u0, u1, v_bot, v_top = _leaf_tile_bounds(sprite, tone, atlas_meta, flip=flip, crop=crop)
+        uc, vc = (u0 + u1) * .5, (v_bot + v_top) * .5
+        uvs = [(u0, v_bot), (u1, v_bot), (u1, v_top), (u0, v_top), (uc, vc)]
+
         base = len(vertices)
-        corners = _card_corners(card)
-        long_strip = float(card["half"][1]) / max(float(card["half"][0]), 1e-6) > 2.2
+        vertices.extend([tuple(map(float, p)) for p in pts])
+        tris = ((0, 1, 4), (1, 2, 4), (2, 3, 4), (3, 0, 4))
+        # Per-vertex curved geometric normals from the 4 dome triangles.
+        v_gn = [np.zeros(3, dtype=np.float64) for _ in range(5)]
+        for ia, ib, ic in tris:
+            fn = np.cross(pts[ib] - pts[ia], pts[ic] - pts[ia])
+            v_gn[ia] += fn; v_gn[ib] += fn; v_gn[ic] += fn
+        v_norms = [sculptural_normal(pts[k], bough_centre, v_gn[k]) for k in range(5)]
+        # Slight AO brightening on sunlit tips (v2, v3) and dome center (v4) vs tucked twig base (v0, v1).
+        tip_boosts = (-0.03, -0.03, +0.03, +0.03, +0.015)
+        v_cols = [vertex_ao(pts[k], tip_boosts[k]) for k in range(5)]
+
+        for ia, ib, ic in tris:
+            faces.append((base + ia, base + ib, base + ic))
+            uvcoords.append((uvs[ia], uvs[ib], uvs[ic]))
+            loop_normals.extend((v_norms[ia], v_norms[ib], v_norms[ic]))
+            loop_colors.extend((v_cols[ia], v_cols[ib], v_cols[ic]))
+
+    def emit_willow_curtain(card, bough_centre, seed_key):
+        """Emit an 8-vertex (6-tri) 3-segment arched, S-waved, helically twisted willow curtain."""
+        c, u0_ax, v_ax, n0_ax, half = card["centre"], card["u"], card["v"], card["normal"], card["half"]
+        length = float(half[1]) * 2.0
+        h1 = ((seed_key * 1103515245 + 12345) & 1023) / 1023.0
+        h2 = ((seed_key * 2246822519 + 3266489917) & 1023) / 1023.0
+        h3 = ((seed_key * 668265263 + 374761393) & 1023) / 1023.0
+        is_cap = card.get("kind") == "cap"
+
+        # 4 vertical rows from t=0.0 (top branch attachment) to t=1.0 (bottom hanging tips).
+        arch = length * (.18 + h1 * .10 if is_cap else .14 + h1 * .10)
+        arch_profile = (-0.28, +0.20, +0.10, +0.04) if is_cap else (-0.22, +0.16, +0.08, +0.14)
+        width_profile = (0.78, 1.08, 1.00, 0.82) if is_cap else (0.76, 1.06, 1.00, 0.84)
+        sway_amp = length * (.04 + h2 * .05)
+        sway_phase = h3 * math.tau
+        helix_total = math.radians((h2 - .5) * 44.0)  # ±22° gentle helical twist eliminates flat edge slivers
+
+        flip = bool((seed_key * 2654435761) & 1)
+        u_l, u_r, v_bot, v_top = _leaf_tile_bounds(card["sprite"], card["tone"], atlas_meta,
+                                                   flip=flip, crop=card.get("crop", (0.0, 1.0, 0.0, 1.0)))
+
+        pts = []
+        uvs = []
+        t_vals = []
+        for row in range(4):
+            t = row / 3.0
+            # Spine position from top (+v * half[1]) down to bottom (-v * half[1]).
+            spine = c + v_ax * ((0.5 - t) * length)
+            spine = spine + n0_ax * (arch * arch_profile[row])
+            spine = spine + u0_ax * (math.sin(t * math.pi * 1.15 + sway_phase) * sway_amp * t)
+            # Helically rotate u around v so curtain always presents rich 3D leaf depth.
+            ang = helix_total * (t - 0.35)
+            ca, sa = math.cos(ang), math.sin(ang)
+            u_row = u0_ax * ca + n0_ax * sa
+            n_row = -u0_ax * sa + n0_ax * ca
+            hw = float(half[0]) * width_profile[row]
+            # Slight concave cupping along row width too.
+            cup = hw * .14
+            pl = spine - u_row * hw - n_row * cup
+            pr = spine + u_row * hw - n_row * cup
+            v_coord = v_top * (1.0 - t) + v_bot * t
+            pts.extend((pl, pr))
+            uvs.extend(((u_l, v_coord), (u_r, v_coord)))
+            t_vals.extend((t, t))
+
+        base = len(vertices)
+        vertices.extend([tuple(map(float, p)) for p in pts])
+        tris = []
+        for row in range(3):
+            r0 = row * 2
+            r1 = (row + 1) * 2
+            # Winding oriented outward along +n0_ax (r0=top, r1=below -> edge_down = -v, edge_right = +u, cross(right, up) = +n).
+            if row & 1:
+                tris.append((r1, r1 + 1, r0 + 1))
+                tris.append((r1, r0 + 1, r0))
+            else:
+                tris.append((r1, r1 + 1, r0))
+                tris.append((r1 + 1, r0 + 1, r0))
+
+        v_gn = [np.zeros(3, dtype=np.float64) for _ in range(8)]
+        for ia, ib, ic in tris:
+            fn = np.cross(pts[ib] - pts[ia], pts[ic] - pts[ia])
+            v_gn[ia] += fn; v_gn[ib] += fn; v_gn[ic] += fn
+        v_norms = [sculptural_normal(pts[k], bough_centre, v_gn[k]) for k in range(8)]
+        # Top branch-tucked row slightly shaded (-0.05), lower outer drape bright (+0.03).
+        v_cols = [vertex_ao(pts[k], -0.05 + 0.08 * t_vals[k]) for k in range(8)]
+
+        for ia, ib, ic in tris:
+            faces.append((base + ia, base + ib, base + ic))
+            uvcoords.append((uvs[ia], uvs[ib], uvs[ic]))
+            loop_normals.extend((v_norms[ia], v_norms[ib], v_norms[ic]))
+            loop_colors.extend((v_cols[ia], v_cols[ib], v_cols[ic]))
+
+    for idx, card in enumerate(cards):
+        bough_centre = bough_centres[card_boughs[idx]] if len(card_boughs) else crown_centre
+        seed_key = int(card["cluster"]) * 7919 + idx * 131 + 17
+        long_strip = (orientation == "cascade") or (card.get("kind") == "cap")
         if long_strip:
-            bend = .045 + ((int(card["cluster"]) * 1103515245 + 12345) & 31) / 31 * .055
-            sign = -1.0 if int(card["cluster"]) & 1 else 1.0
-            corners[0] = corners[0] + card["normal"] * (bend * sign)
-            corners[1] = corners[1] + card["normal"] * (bend * sign)
-        flip = bool((int(card["cluster"]) * 2654435761) & 1)
-        tile_uv = _leaf_tile_uv(card["sprite"], card["tone"], atlas_size, flip,
-                                 card.get("crop", (0.0, 1.0, 0.0, 1.0)), False)
-        if card.get("fold") and not long_strip:
-            # Centered crossed X-cluster (2 intersecting quads at ~68°-80° through centre c)
-            # replaces the old outward-protruding 90° V-tent fold. Every outer cluster stays
-            # embedded in the crown silhouette and presents broadside foliage from every angle
-            # without sharp origami creases sticking into the sky.
-            c, u, v, half, normal = card["centre"], card["u"], card["v"], card["half"], card["normal"]
-            hash01 = ((int(card["cluster"]) * 1103515245 + 679) & 255) / 255.0
-            hash02 = ((int(card["cluster"]) * 2246822519 + 3266489917) & 255) / 255.0
-            cross_angle = math.radians(66.0 + hash01 * 16.0) * (1.0 if hash02 >= .5 else -1.0)
-            # Rotate companion card around an oblique ~50° diagonal axis so the crossed pair
-            # presents broadside leaf clusters from eye-level, under-canopy (looking straight up),
-            # AND aerial views — eliminating razor-thin vertical needles when looking up in G2.
-            tilt = math.radians(42.0 + hash02 * 22.0) * (1.0 if (int(card["cluster"]) & 2) else -1.0)
-            axis_u = u * math.cos(tilt) + v * math.sin(tilt)
-            axis_v = v * math.cos(tilt) - u * math.sin(tilt)
-            u2 = axis_u
-            v2 = axis_v * math.cos(cross_angle) + normal * math.sin(cross_angle)
-            half2 = half * .92
-            q1 = corners
-            q2 = [c - u2 * half2[0] - v2 * half2[1], c + u2 * half2[0] - v2 * half2[1],
-                  c + u2 * half2[0] + v2 * half2[1], c - u2 * half2[0] + v2 * half2[1]]
-            sprite2 = (card["sprite"] + 1 + (int(card["cluster"]) & 1)) % 4
-            tile_uv2 = _leaf_tile_uv(sprite2, card["tone"], atlas_size, not flip,
-                                     card.get("crop", (0.0, 1.0, 0.0, 1.0)), False)
-            vertices.extend([tuple(map(float, pnt)) for pnt in q1])
-            vertices.extend([tuple(map(float, pnt)) for pnt in q2])
-            faces.append((base, base + 1, base + 2, base + 3))
-            faces.append((base + 4, base + 5, base + 6, base + 7))
-            uvcoords.append(tile_uv)
-            uvcoords.append(tile_uv2)
-            for point in q1:
-                loop_normals.append(volume_normal(point, card))
-            for point in q2:
-                loop_normals.append(volume_normal(point, card))
+            emit_willow_curtain(card, bough_centre, seed_key)
         else:
-            vertices.extend([tuple(map(float, pnt)) for pnt in corners])
-            faces.append((base, base + 1, base + 2, base + 3))
-            uvcoords.append(tile_uv)
-            for point in corners:
-                loop_normals.append(volume_normal(point, card))
+            flip = bool((seed_key * 2654435761) & 1)
+            crop = card.get("crop", (0.0, 1.0, 0.0, 1.0))
+            emit_cupped_sprig(card["centre"], card["u"], card["v"], card["normal"], card["half"],
+                              card["sprite"], card["tone"], crop, flip, bough_centre, seed_key)
+            if card.get("fold"):
+                # Curved oblique companion sprig for volumetric outer silhouette clusters
+                # with zero flat X-crease artifacts.
+                c, u, v, half, normal = card["centre"], card["u"], card["v"], card["half"], card["normal"]
+                h1 = ((seed_key * 1103515245 + 679) & 255) / 255.0
+                h2 = ((seed_key * 2246822519 + 3266489917) & 255) / 255.0
+                cross_angle = math.radians(56.0 + h1 * 18.0) * (1.0 if h2 >= .5 else -1.0)
+                tilt = math.radians(38.0 + h2 * 24.0) * (1.0 if (seed_key & 2) else -1.0)
+                axis_u = u * math.cos(tilt) + v * math.sin(tilt)
+                axis_v = v * math.cos(tilt) - u * math.sin(tilt)
+                u2 = axis_u
+                v2 = axis_v * math.cos(cross_angle) + normal * math.sin(cross_angle)
+                n2 = np.cross(u2, v2)
+                n2 /= max(float(np.linalg.norm(n2)), 1e-8)
+                half2 = half * .88
+                c2 = c + normal * ((h1 - .5) * float(half[0]) * .18)
+                sprite2 = (card["sprite"] + 1 + (seed_key & 1)) % 4
+                emit_cupped_sprig(c2, u2, v2, n2, half2, sprite2, card["tone"], crop,
+                                  not flip, bough_centre, seed_key + 4099)
+
     mesh = bpy.data.meshes.new(asset_id + "_leaf_cards")
     mesh.from_pydata(vertices, [], faces)
     mesh.update()
     mesh.materials.append(material)
     uv = mesh.uv_layers.new(name="UVMap")
+    col_attr = mesh.color_attributes.new(name="Col", type="BYTE_COLOR", domain="CORNER")
+    mesh.color_attributes.active_color = col_attr
+    lp_idx = 0
     for face, coords in zip(mesh.polygons, uvcoords):
         face.use_smooth = True
         for loop, coord in zip(face.loop_indices, coords):
             uv.data[loop].uv = coord
+            col_attr.data[loop].color = loop_colors[lp_idx]
+            lp_idx += 1
     mesh.normals_split_custom_set(loop_normals)
     obj = bpy.data.objects.new(asset_id + "_leaf_cards", mesh)
     bpy.context.scene.collection.objects.link(obj)

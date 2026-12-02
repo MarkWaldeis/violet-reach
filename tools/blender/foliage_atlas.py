@@ -49,27 +49,43 @@ class FoliageAtlas:
 
     @staticmethod
     def _dilate_padding(tile, ao_tile, margin):
-        """Fill RGB/AO padding from covered neighbours without wrapping at tile borders."""
+        """Fill RGB/AO padding isotropically from covered neighbours without wrapping at tile borders.
+
+        Dilates far enough to keep hardware mipmaps (up to mip 3/4) free of black-edge bleeding
+        while staying strictly bounded inside the tile and never wrapping across edges.
+        """
         covered = tile[..., 3] > 0
-        for _ in range(margin):
-            if not covered.any():
+        if not covered.any():
+            return
+        height, width = covered.shape
+        passes = max(int(margin), min(14, min(height, width) // 4))
+        weights = (
+            (-1, 0, 1.0), (1, 0, 1.0), (0, -1, 1.0), (0, 1, 1.0),
+            (-1, -1, 0.7071), (-1, 1, 0.7071), (1, -1, 0.7071), (1, 1, 0.7071),
+        )
+        for _ in range(passes):
+            if covered.all():
                 break
-            known = np.pad(covered, 1, constant_values=False)
-            colour = np.pad(tile[..., :3], ((1, 1), (1, 1), (0, 0)), constant_values=0)
-            occlusion = np.pad(ao_tile, ((1, 1), (1, 1), (0, 0)), constant_values=0)
-            height, width = covered.shape
-            for dy in (-1, 0, 1):
-                for dx in (-1, 0, 1):
-                    if not dy and not dx:
-                        continue
-                    yslice = slice(1 + dy, 1 + dy + height)
-                    xslice = slice(1 + dx, 1 + dx + width)
-                    fill = known[yslice, xslice] & ~covered
-                    if not fill.any():
-                        continue
-                    tile[..., :3][fill] = colour[yslice, xslice][fill]
-                    ao_tile[fill] = occlusion[yslice, xslice][fill]
-                    covered |= known[yslice, xslice]
+            known = np.pad(covered.astype(np.float32), 1, constant_values=0.0)
+            colour = np.pad(tile[..., :3], ((1, 1), (1, 1), (0, 0)), constant_values=0.0)
+            occlusion = np.pad(ao_tile, ((1, 1), (1, 1), (0, 0)), constant_values=0.0)
+            c_acc = np.zeros((height, width, 3), dtype=np.float32)
+            ao_acc = np.zeros((height, width, 4), dtype=np.float32)
+            w_acc = np.zeros((height, width), dtype=np.float32)
+            for dy, dx, wt in weights:
+                yslice = slice(1 + dy, 1 + dy + height)
+                xslice = slice(1 + dx, 1 + dx + width)
+                w = known[yslice, xslice] * wt
+                c_acc += colour[yslice, xslice] * w[..., None]
+                ao_acc += occlusion[yslice, xslice] * w[..., None]
+                w_acc += w
+            fill = (~covered) & (w_acc > 1e-6)
+            if not fill.any():
+                break
+            inv_w = 1.0 / w_acc[fill]
+            tile[..., :3][fill] = c_acc[fill] * inv_w[:, None]
+            ao_tile[fill] = ao_acc[fill] * inv_w[:, None]
+            covered |= fill
 
     def add(self, group, basis, centre, low, high):
         x0, y0 = (self.index % self.columns) * self.tile, (self.index // self.columns) * self.tile
@@ -99,7 +115,15 @@ class FoliageAtlas:
                 depth = float(np.dot(positions.mean(axis=0) - centre, normal))
                 triangles.append((depth, positions, texture))
         triangles.sort(key=lambda item: item[0], reverse=True)
-        for _, positions, texture in triangles:
+        # Subtle front-to-back self-shadowing across multi-layer canopy patches so distant
+        # LOD3 impostors retain inner crown depth instead of flattening into uniform slabs.
+        depth_ao_active = len(triangles) >= 8
+        if depth_ao_active:
+            d_max = triangles[0][0]
+            d_min = triangles[-1][0]
+            d_span = max(d_max - d_min, 1e-4)
+        for depth, positions, texture in triangles:
+            depth_shade = (0.78 + 0.22 * max(0.0, min(1.0, (depth - d_min) / d_span))) if depth_ao_active else 1.0
             points = ((((positions - centre) @ basis.T - low) / span) * extent + margin).astype(np.float32)
             points *= factor
             a, b, c = points
@@ -163,7 +187,7 @@ class FoliageAtlas:
             absolute_y = minimum[1] + local_y
             absolute_x = minimum[0] + local_x
             contribution = coverage * transmittance[absolute_y, absolute_x]
-            colour_sum[absolute_y, absolute_x] += colour[:, :3] * contribution[:, None]
+            colour_sum[absolute_y, absolute_x] += colour[:, :3] * (contribution * depth_shade)[:, None]
             transmittance[absolute_y, absolute_x] *= 1 - coverage
             if ao_sum is not None:
                 if self.occlusion_constant is not None:
@@ -202,11 +226,11 @@ class FoliageAtlas:
         nodes, links = material.node_tree.nodes, material.node_tree.links
         shader = nodes["Principled BSDF"]
         shader.inputs["Metallic"].default_value = 0
-        shader.inputs["Roughness"].default_value = .92
+        shader.inputs["Roughness"].default_value = .74
         if "Specular IOR Level" in shader.inputs:
-            shader.inputs["Specular IOR Level"].default_value = .02
+            shader.inputs["Specular IOR Level"].default_value = .18
         elif "Specular" in shader.inputs:
-            shader.inputs["Specular"].default_value = .02
+            shader.inputs["Specular"].default_value = .18
         texture = nodes.new("ShaderNodeTexImage")
         texture.image = self.image
         links.new(texture.outputs["Color"], shader.inputs["Base Color"])

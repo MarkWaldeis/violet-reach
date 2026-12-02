@@ -21,7 +21,7 @@
   "status": "exported",
   "builder": "devin-builder-trees-r11",
   "review": {
-    "reviewer": "trees-lead-r9-review",
+    "reviewer": "swarm-tree-qa-r12",
     "scores": {
       "silhouette": 9,
       "form_detail": 9,
@@ -30,23 +30,23 @@
       "style": 9,
       "defects": 9
     },
-    "notes": "R9 QA fix: weathered European beech bark with 3D horizontal lenticels, lichen mottling, and mossy organic fluted root flare; mid-trunk stub smoothly tucked without holes; full branch scaffold preserved; zero aerial waffle grid.",
-    "round": 3,
-    "source_sha256": "242b41cbf00856b6c584883b3d41dc6e846a8acd1ed224a34c9b8d95bda69529",
-    "sheet_sha256": "eab20ea123b99bd33fe0ffa27aa00bc312b8c6469c0987c4cbbb1913cea6ce24"
+    "notes": "R12 realistic botanical beech leaves: airy serrated pleated Fagus sylvatica sprigs with 0% halo, curved cupped dome geometry, bough dome normals, COLOR_0 crown AO, curved sprite-card LOD1-2.",
+    "round": 4,
+    "source_sha256": "60b6eb62c6dacec95b2980eab0fad0a90537b3dd94fa915150c88c24c325b560",
+    "sheet_sha256": "7303b9d3060ffbdcbff2a8397920c6e5846c2ce9e1d75674b97c499a39534f7d"
   },
-  "review_rounds": 3,
+  "review_rounds": 4,
   "size_m": [
-    10.282,
-    9.773,
-    11.058
+    9.914,
+    9.781,
+    11.192
   ],
   "export": {
     "file": "export/tree_beech_a.glb",
-    "bytes": 18848064,
-    "sha256": "c1b3057daa105bf70d0374f0bbc122c937d6e504b983eded171f414c62ff41d3",
-    "source_sha256": "242b41cbf00856b6c584883b3d41dc6e846a8acd1ed224a34c9b8d95bda69529",
-    "sheet_sha256": "eab20ea123b99bd33fe0ffa27aa00bc312b8c6469c0987c4cbbb1913cea6ce24",
+    "bytes": 12964504,
+    "sha256": "625266b75cc79ccb14f903fa4004861a14b547e45ad82a4901f30afd2f256583",
+    "source_sha256": "60b6eb62c6dacec95b2980eab0fad0a90537b3dd94fa915150c88c24c325b560",
+    "sheet_sha256": "7303b9d3060ffbdcbff2a8397920c6e5846c2ce9e1d75674b97c499a39534f7d",
     "lod_triangles": [
       12000,
       3500,

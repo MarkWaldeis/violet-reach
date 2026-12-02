@@ -21,7 +21,7 @@
   "status": "exported",
   "builder": "devin-builder-trees-r11",
   "review": {
-    "reviewer": "trees-lead-r9-review",
+    "reviewer": "swarm-tree-qa-r12",
     "scores": {
       "silhouette": 9,
       "form_detail": 9,
@@ -30,23 +30,23 @@
       "style": 9,
       "defects": 9
     },
-    "notes": "R9 QA fix: upper-only twig cleanup keeps lower gnarled buttress trunk watertight; oblique foliage clusters + per-patch rotated spherical-normal LODs eliminate aerial waffle grid.",
-    "round": 3,
-    "source_sha256": "672dc755c31247d4951599776312cfd5aaa053fe888d3607a461f72f49622311",
-    "sheet_sha256": "271b48f4c1be417bdb3f5f46b82ea08eebbf8b552757c8f89dff57ef1c4dcc58"
+    "notes": "R12 realistic ancient oak leaves: gnarled mossy branching sprigs with 0% halo, curved cupped dome geometry, bough dome normals, COLOR_0 crown AO, curved sprite-card LOD1-2.",
+    "round": 4,
+    "source_sha256": "b80569cae40aa01e4ecc26d166c18d3404f17cbd33cbae62ad3ef546ba9de97b",
+    "sheet_sha256": "ecc639c3a9047e5c9ec13d3aff485120675a6ce72058c98a72c2b0d1cdfe91cc"
   },
-  "review_rounds": 3,
+  "review_rounds": 4,
   "size_m": [
-    12.207,
-    11.005,
-    11.085
+    12.262,
+    10.754,
+    11.202
   ],
   "export": {
     "file": "export/tree_ancient_a.glb",
-    "bytes": 21669088,
-    "sha256": "23840a0cd5bcb91141695acfa694861fe2d94867b7f01ed7479838c4819de4e1",
-    "source_sha256": "672dc755c31247d4951599776312cfd5aaa053fe888d3607a461f72f49622311",
-    "sheet_sha256": "271b48f4c1be417bdb3f5f46b82ea08eebbf8b552757c8f89dff57ef1c4dcc58",
+    "bytes": 16140844,
+    "sha256": "db9e347ffdc978d606a7c59a6e2ec1cd6c6ea8d61cdd9f01a1034aa7d62bab8b",
+    "source_sha256": "b80569cae40aa01e4ecc26d166c18d3404f17cbd33cbae62ad3ef546ba9de97b",
+    "sheet_sha256": "ecc639c3a9047e5c9ec13d3aff485120675a6ce72058c98a72c2b0d1cdfe91cc",
     "lod_triangles": [
       12000,
       4000,

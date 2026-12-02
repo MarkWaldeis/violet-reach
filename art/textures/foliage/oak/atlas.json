@@ -1,0 +1,101 @@
+{
+  "species": "oak",
+  "atlas_size": 2048,
+  "columns": 4,
+  "rows": 4,
+  "tile_px": 512,
+  "margin_px": 8,
+  "tone_rows": "bottom_to_top",
+  "tone_rows_note": "In Blender/glTF UV space: v=0..0.25 is tone 0 (deep interior) and v=0.75..1.0 is tone 3 (sunlit outer). In PNG image rows (top->bottom): row 0 = tone 3, row 3 = tone 0.",
+  "orientation": "upward",
+  "alpha_cutoff": 0.36,
+  "palette_target_hex": "#566134",
+  "sprig_aspects": [
+    0.9729,
+    0.9524,
+    1.0038,
+    1.0013
+  ],
+  "albedo_file": "atlas_albedo.png",
+  "albedo_sha256": "a069b9521df2aa25b132dabad7eea1f37eb0fd1e09e65c3f60ce1bd5b4a686ec",
+  "normal_file": "atlas_normal.png",
+  "normal_sha256": "0cee7a1b7408885c89b83ea47255233761fb4d17caefb8ce6f110b5fab414c62",
+  "sprigs": [
+    {
+      "bg_srgb": [
+        0.98,
+        0.02,
+        0.675
+      ],
+      "raw_coverage": 0.2204,
+      "magenta_leak": 0.0,
+      "edge_to_inner_lum_ratio": 0.975,
+      "aspect_w_over_h": 0.9729,
+      "tile_mip_coverage": [
+        0.3749,
+        0.3795,
+        0.3882,
+        0.4065
+      ],
+      "sprig_file": "sprig_01.png",
+      "source": "art/textures/src/foliage/oak_01.png"
+    },
+    {
+      "bg_srgb": [
+        0.949,
+        0.016,
+        0.729
+      ],
+      "raw_coverage": 0.2003,
+      "magenta_leak": 0.0,
+      "edge_to_inner_lum_ratio": 1.009,
+      "aspect_w_over_h": 0.9524,
+      "tile_mip_coverage": [
+        0.3454,
+        0.3496,
+        0.359,
+        0.3762
+      ],
+      "sprig_file": "sprig_02.png",
+      "source": "art/textures/src/foliage/oak_02.png"
+    },
+    {
+      "bg_srgb": [
+        0.969,
+        0.02,
+        0.808
+      ],
+      "raw_coverage": 0.2552,
+      "magenta_leak": 0.0,
+      "edge_to_inner_lum_ratio": 1.048,
+      "aspect_w_over_h": 1.0038,
+      "tile_mip_coverage": [
+        0.3967,
+        0.4011,
+        0.4122,
+        0.4319
+      ],
+      "sprig_file": "sprig_03.png",
+      "source": "art/textures/src/foliage/oak_03.png"
+    },
+    {
+      "bg_srgb": [
+        0.961,
+        0.024,
+        0.62
+      ],
+      "raw_coverage": 0.2321,
+      "magenta_leak": 0.0,
+      "edge_to_inner_lum_ratio": 1.012,
+      "aspect_w_over_h": 1.0013,
+      "tile_mip_coverage": [
+        0.4036,
+        0.4075,
+        0.4156,
+        0.4324
+      ],
+      "sprig_file": "sprig_04.png",
+      "source": "art/textures/src/foliage/oak_04.png"
+    }
+  ]
+}

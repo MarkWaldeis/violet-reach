@@ -1,0 +1,101 @@
+{
+  "species": "willow",
+  "atlas_size": 2048,
+  "columns": 4,
+  "rows": 4,
+  "tile_px": 512,
+  "margin_px": 8,
+  "tone_rows": "bottom_to_top",
+  "tone_rows_note": "In Blender/glTF UV space: v=0..0.25 is tone 0 (deep interior) and v=0.75..1.0 is tone 3 (sunlit outer). In PNG image rows (top->bottom): row 0 = tone 3, row 3 = tone 0.",
+  "orientation": "cascade",
+  "alpha_cutoff": 0.34,
+  "palette_target_hex": "#758258",
+  "sprig_aspects": [
+    0.6028,
+    0.4451,
+    0.5011,
+    0.4983
+  ],
+  "albedo_file": "atlas_albedo.png",
+  "albedo_sha256": "66710e6a77703a465f36633c2a698cba7db3f39ddcff604cd63d7a7d10093893",
+  "normal_file": "atlas_normal.png",
+  "normal_sha256": "404fa77fa0930a550e9cbc1539daec8f714b2b522f9597d25d5aa2bd2d5770d4",
+  "sprigs": [
+    {
+      "bg_srgb": [
+        0.984,
+        0.0,
+        0.608
+      ],
+      "raw_coverage": 0.1842,
+      "magenta_leak": 0.0,
+      "edge_to_inner_lum_ratio": 1.112,
+      "aspect_w_over_h": 0.6028,
+      "tile_mip_coverage": [
+        0.4138,
+        0.4224,
+        0.4384,
+        0.4602
+      ],
+      "sprig_file": "sprig_01.png",
+      "source": "art/textures/src/foliage/willow_01.png"
+    },
+    {
+      "bg_srgb": [
+        0.839,
+        0.004,
+        0.757
+      ],
+      "raw_coverage": 0.1429,
+      "magenta_leak": 0.0,
+      "edge_to_inner_lum_ratio": 1.216,
+      "aspect_w_over_h": 0.4451,
+      "tile_mip_coverage": [
+        0.4017,
+        0.4082,
+        0.4205,
+        0.4382
+      ],
+      "sprig_file": "sprig_02.png",
+      "source": "art/textures/src/foliage/willow_02.png"
+    },
+    {
+      "bg_srgb": [
+        0.992,
+        0.0,
+        0.984
+      ],
+      "raw_coverage": 0.1045,
+      "magenta_leak": 0.0,
+      "edge_to_inner_lum_ratio": 1.192,
+      "aspect_w_over_h": 0.5011,
+      "tile_mip_coverage": [
+        0.271,
+        0.2767,
+        0.2847,
+        0.2935
+      ],
+      "sprig_file": "sprig_03.png",
+      "source": "art/textures/src/foliage/willow_03.png"
+    },
+    {
+      "bg_srgb": [
+        0.957,
+        0.0,
+        0.631
+      ],
+      "raw_coverage": 0.1515,
+      "magenta_leak": 0.0,
+      "edge_to_inner_lum_ratio": 1.198,
+      "aspect_w_over_h": 0.4983,
+      "tile_mip_coverage": [
+        0.4063,
+        0.4124,
+        0.4265,
+        0.4336
+      ],
+      "sprig_file": "sprig_04.png",
+      "source": "art/textures/src/foliage/willow_04.png"
+    }
+  ]
+}
