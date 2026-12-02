@@ -525,7 +525,7 @@
       "shadowLODs": 1
     },
     "stump_roots_b": {
-      "maxDistance": 420,
+      "maxDistance": 160,
       "shadowLODs": 1
     },
     "boulder_chalk_b": {
@@ -545,7 +545,7 @@
       "shadowLODs": 1
     },
     "airship_white_violet_a": {
-      "maxDistance": 1700,
+      "maxDistance": 1600,
       "shadowLODs": 0
     }
   },
