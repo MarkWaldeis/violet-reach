@@ -17,7 +17,22 @@
   "meshy_class": "B",
   "material_class": "crystal",
   "texture_format": "ktx2",
-  "status": "blender_review",
+  "status": "modeling",
   "builder": "team-trellis-heroes-r1",
-  "review": null
+  "review": {
+    "reviewer": "independent-hero-review-r1",
+    "scores": {
+      "silhouette": 9,
+      "form_detail": 8,
+      "material": 8,
+      "scale": 9,
+      "style": 8,
+      "defects": 5
+    },
+    "notes": "Reject: strong 10 m violet cluster silhouette and scale, but the pale stone base has multiple pitch-black angular through-holes that read as missing mesh, not natural porous rock; closeups also show black inter-crystal voids and a crumpled white artifact. Too visible for a pit hero.",
+    "round": 1,
+    "source_sha256": "efad32b1bc8333d21431a10d32c64fe46083873d5bcf625cd23f645176b6ef9b",
+    "sheet_sha256": "38099020ff92bba8657403e55aeafb40a93a4d0413ce14eef2233ccf78af1cbd"
+  },
+  "review_rounds": 1
 }

@@ -17,7 +17,22 @@
   "texture_size": 1024,
   "meshy_class": "B",
   "texture_format": "ktx2",
-  "status": "blender_review",
+  "status": "approved",
   "builder": "team-trellis-heroes-r1",
-  "review": null
+  "review": {
+    "reviewer": "independent-hero-review-r1",
+    "scores": {
+      "silhouette": 9,
+      "form_detail": 8,
+      "material": 8,
+      "scale": 9,
+      "style": 9,
+      "defects": 8
+    },
+    "notes": "Narrow approval for airborne-distance use: strong streamlined silhouette, coherent ivory/violet/ochre finish and plausible centered floating pivot. Circular stern reads as an intentional recessed nozzle; small black fin-root/hull gaps are visible close-up but remain shadow-like at distance, not structurally broken.",
+    "round": 1,
+    "source_sha256": "1c684050b47b232f4229ea026e4cd7d7aa22eaa5c8c245dfdacba947b4e16328",
+    "sheet_sha256": "f5d37cf7297b98d8bbb550b2eb3a51c8a25b7e6a70796e676665f92d8a830abc"
+  },
+  "review_rounds": 1
 }
