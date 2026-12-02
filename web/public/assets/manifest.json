@@ -40,6 +40,32 @@
       "material_class": "crystal"
     },
     {
+      "id": "capital_fallen_a",
+      "category": "monuments",
+      "title": "Gefallenes Kapitellfragment A (Trellis)",
+      "file": "capital_fallen_a.glb",
+      "size_m": [
+        2.21,
+        2.396,
+        2.189
+      ],
+      "bytes": 1558632,
+      "material_class": "stone_white"
+    },
+    {
+      "id": "column_broken_b",
+      "category": "monuments",
+      "title": "Gefallene gebrochene Säule B (Trellis)",
+      "file": "column_broken_b.glb",
+      "size_m": [
+        4.875,
+        5.5,
+        1.739
+      ],
+      "bytes": 1728368,
+      "material_class": "stone_white"
+    },
+    {
       "id": "column_white_a",
       "category": "monuments",
       "title": "Survey Column",
@@ -63,6 +89,19 @@
         33.092
       ],
       "bytes": 5881392,
+      "material_class": "stone_white"
+    },
+    {
+      "id": "lintel_fallen_a",
+      "category": "monuments",
+      "title": "Gefallenes Sturzfragment A (Trellis)",
+      "file": "lintel_fallen_a.glb",
+      "size_m": [
+        5.482,
+        1.21,
+        1.526
+      ],
+      "bytes": 1446364,
       "material_class": "stone_white"
     },
     {
@@ -92,6 +131,19 @@
       "material_class": "stone_white"
     },
     {
+      "id": "paving_broken_a",
+      "category": "monuments",
+      "title": "Zerbrochene Sediment-Pflasterung A (Trellis)",
+      "file": "paving_broken_a.glb",
+      "size_m": [
+        4.965,
+        4.96,
+        0.72
+      ],
+      "bytes": 1444108,
+      "material_class": "stone_white"
+    },
+    {
       "id": "ruin_arch_a",
       "category": "monuments",
       "title": "Ruinenbogen A (Trellis)",
@@ -102,6 +154,19 @@
         6.935
       ],
       "bytes": 1937412,
+      "material_class": "stone_white"
+    },
+    {
+      "id": "ruin_blocks_d",
+      "category": "monuments",
+      "title": "Kleine Mauertrümmer-Gruppe D (Trellis)",
+      "file": "ruin_blocks_d.glb",
+      "size_m": [
+        3.089,
+        3.2,
+        1.497
+      ],
+      "bytes": 1667716,
       "material_class": "stone_white"
     },
     {
@@ -271,6 +336,19 @@
         1.55
       ],
       "bytes": 1588900,
+      "material_class": "rock_chalk"
+    },
+    {
+      "id": "scree_pile_b",
+      "category": "rocks",
+      "title": "Kreide-Schutthalde B (Trellis)",
+      "file": "scree_pile_b.glb",
+      "size_m": [
+        4.408,
+        4.987,
+        1.72
+      ],
+      "bytes": 1752668,
       "material_class": "rock_chalk"
     },
     {

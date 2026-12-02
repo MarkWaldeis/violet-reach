@@ -75071,6 +75071,126 @@
       "y_offset": 170.0,
       "pitch": 0.0,
       "roll": 0.0
+    },
+    {
+      "asset": "scree_pile_b",
+      "x": 728.0,
+      "z": 1210.0,
+      "yaw": 2.1,
+      "scale": 0.82,
+      "y_offset": -0.14,
+      "pitch": 0.04,
+      "roll": -0.03
+    },
+    {
+      "asset": "scree_pile_b",
+      "x": 692.0,
+      "z": 1254.0,
+      "yaw": -0.35,
+      "scale": 0.88,
+      "y_offset": -0.16,
+      "pitch": -0.05,
+      "roll": 0.04
+    },
+    {
+      "asset": "scree_pile_b",
+      "x": 700.0,
+      "z": 1262.0,
+      "yaw": 1.15,
+      "scale": 0.74,
+      "y_offset": -0.12,
+      "pitch": 0.03,
+      "roll": 0.05
+    },
+    {
+      "asset": "paving_broken_a",
+      "x": 524.0,
+      "z": 1456.0,
+      "yaw": 0.35,
+      "scale": 0.62,
+      "y_offset": -0.24,
+      "pitch": 0.09,
+      "roll": -0.07
+    },
+    {
+      "asset": "paving_broken_a",
+      "x": 506.0,
+      "z": 1479.0,
+      "yaw": -0.75,
+      "scale": 0.56,
+      "y_offset": -0.22,
+      "pitch": -0.08,
+      "roll": 0.06
+    },
+    {
+      "asset": "paving_broken_a",
+      "x": 560.0,
+      "z": 1438.0,
+      "yaw": 1.2,
+      "scale": 0.58,
+      "y_offset": -0.26,
+      "pitch": 0.1,
+      "roll": -0.06
+    },
+    {
+      "asset": "ruin_blocks_d",
+      "x": 515.0,
+      "z": 1458.0,
+      "yaw": 2.0,
+      "scale": 0.78,
+      "y_offset": -0.26,
+      "pitch": -0.07,
+      "roll": 0.08
+    },
+    {
+      "asset": "ruin_blocks_d",
+      "x": 535.0,
+      "z": 1462.0,
+      "yaw": -1.05,
+      "scale": 0.72,
+      "y_offset": -0.24,
+      "pitch": 0.06,
+      "roll": -0.05
+    },
+    {
+      "asset": "ruin_blocks_d",
+      "x": 612.0,
+      "z": 1477.0,
+      "yaw": 0.85,
+      "scale": 0.68,
+      "y_offset": -0.22,
+      "pitch": -0.04,
+      "roll": 0.06
+    },
+    {
+      "asset": "column_broken_b",
+      "x": 541.0,
+      "z": 1471.0,
+      "yaw": 2.45,
+      "scale": 0.76,
+      "y_offset": -0.32,
+      "pitch": 0.07,
+      "roll": -0.06
+    },
+    {
+      "asset": "capital_fallen_a",
+      "x": 536.5,
+      "z": 1477.5,
+      "yaw": -0.25,
+      "scale": 0.82,
+      "y_offset": -0.24,
+      "pitch": -0.06,
+      "roll": 0.07
+    },
+    {
+      "asset": "lintel_fallen_a",
+      "x": 568.0,
+      "z": 1440.0,
+      "yaw": 0.95,
+      "scale": 0.72,
+      "y_offset": -0.28,
+      "pitch": 0.08,
+      "roll": -0.05
     }
   ]
 }

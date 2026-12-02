@@ -1,0 +1,56 @@
+{
+  "id": "capital_fallen_a",
+  "category": "monuments",
+  "title": "Gefallenes Kapitellfragment A (Trellis)",
+  "description": "Kleines geschnitztes Kapitellfragment aus der Trellis-2-Rohbibliothek (~2,21 × 2,40 × 2,19 m inklusive Einbettung) mit reich geschnitztem Blattwerk, Voluten und einer abgebrochenen zylindrischen Anschlussfläche. XY-zentriert, Pivot auf der Bodenebene; die vorhandene negative Einbettung von -0,20 m bleibt erhalten. Bruchkanten und erodierte Silhouette werden nicht rekonstruiert oder geglättet. BaseColor nur konservativ Richtung monument_white #E8DABE gegradet (Stärke 0,20), kein Delighting, Rauheit ≥ 0,58, Metall 0,0, keine Emission, einseitige Flächen. meshy_class B wird bewusst nur als Kompatibilitätsschlüssel für den vorhandenen UV-/texturerhaltenden Exportpfad genutzt; die Herkunft ist Trellis, nicht Meshy. Roh-LOD1/2 mit duplizierten Textursets werden verworfen, die Spiel-LODs entstehen später aus LOD0 mit gemeinsamen 1024er-Texturen.",
+  "target_size_m": [
+    2.21,
+    2.4,
+    2.19
+  ],
+  "lod_triangles": [
+    2200,
+    800,
+    250
+  ],
+  "texture_size": 1024,
+  "meshy_class": "B",
+  "material_class": "stone_white",
+  "texture_format": "ktx2",
+  "status": "exported",
+  "builder": "team-trellis-t1-rubble-r1",
+  "review": {
+    "reviewer": "independent-t1-review-r1",
+    "scores": {
+      "silhouette": 9,
+      "form_detail": 9,
+      "material": 8,
+      "scale": 9,
+      "style": 9,
+      "defects": 8
+    },
+    "notes": "Approved narrowly: excellent fallen-capital silhouette with a convincing broken cylindrical core, rounded volutes and layered acanthus carving; monumental scale and matte monument-white grading match the external reference closely. The dark pits in closeup_upper and closeup_base are localized within the eroded carving and recesses and read as natural pores, dark joints or deep carved cavities rather than clear exposed triangular shell holes. No floating fragments or broken silhouette seen. Non-blocking polish: a few broad fracture planes are comparatively smooth and the stone surface remains very uniform.",
+    "round": 1,
+    "source_sha256": "def3cf277d792317db442107012855ce4cf3372047af875c55853a2f274d2f60",
+    "sheet_sha256": "06e8cc7a01ef2c91de7ef6a24577d95deab0373244ce2073e47c0502870e54f6"
+  },
+  "review_rounds": 1,
+  "size_m": [
+    2.21,
+    2.396,
+    2.189
+  ],
+  "export": {
+    "file": "export/capital_fallen_a.glb",
+    "bytes": 1558632,
+    "sha256": "b8e97f3dd7fdd90995d36c23087ec5ccc020d8cc2d1161db9e98714410589cae",
+    "source_sha256": "def3cf277d792317db442107012855ce4cf3372047af875c55853a2f274d2f60",
+    "sheet_sha256": "06e8cc7a01ef2c91de7ef6a24577d95deab0373244ce2073e47c0502870e54f6",
+    "lod_triangles": [
+      2200,
+      800,
+      250
+    ],
+    "texture_size": 1024
+  }
+}

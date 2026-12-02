@@ -500,6 +500,26 @@
       "maxDistance": 700,
       "shadowLODs": 1
     },
+    "paving_broken_a": {
+      "maxDistance": 320,
+      "shadowLODs": 1
+    },
+    "ruin_blocks_d": {
+      "maxDistance": 320,
+      "shadowLODs": 1
+    },
+    "column_broken_b": {
+      "maxDistance": 520,
+      "shadowLODs": 1
+    },
+    "capital_fallen_a": {
+      "maxDistance": 260,
+      "shadowLODs": 1
+    },
+    "lintel_fallen_a": {
+      "maxDistance": 420,
+      "shadowLODs": 1
+    },
     "crystal_cluster_b": {
       "maxDistance": 650,
       "shadowLODs": 1
@@ -517,6 +537,10 @@
       "shadowLODs": 1
     },
     "scree_pile_a": {
+      "maxDistance": 520,
+      "shadowLODs": 1
+    },
+    "scree_pile_b": {
       "maxDistance": 520,
       "shadowLODs": 1
     },
