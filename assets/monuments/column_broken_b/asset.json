@@ -1,0 +1,56 @@
+{
+  "id": "column_broken_b",
+  "category": "monuments",
+  "title": "Gefallene gebrochene Säule B (Trellis)",
+  "description": "Gefallenes, gebrochenes Säulen-Storytelling-Stück aus der Trellis-2-Rohbibliothek (~4,88 × 5,50 × 1,74 m inklusive Einbettung) mit liegenden geriffelten Säulensegmenten, separatem Basisstück und sichtbar erodierter Bruchstruktur. XY-zentriert, Pivot auf der Bodenebene; die vorhandene negative Einbettung von -0,20 m bleibt erhalten. Bruchkanten und erodierte Silhouette werden nicht rekonstruiert oder geglättet. BaseColor nur konservativ Richtung monument_white #E8DABE gegradet (Stärke 0,20), kein Delighting, Rauheit ≥ 0,58, Metall 0,0, keine Emission, einseitige Flächen. meshy_class B wird bewusst nur als Kompatibilitätsschlüssel für den vorhandenen UV-/texturerhaltenden Exportpfad genutzt; die Herkunft ist Trellis, nicht Meshy. Roh-LOD1/2 mit duplizierten Textursets werden verworfen, die Spiel-LODs entstehen später aus LOD0 mit gemeinsamen 1024er-Texturen.",
+  "target_size_m": [
+    4.88,
+    5.5,
+    1.74
+  ],
+  "lod_triangles": [
+    3800,
+    1400,
+    450
+  ],
+  "texture_size": 1024,
+  "meshy_class": "B",
+  "material_class": "stone_white",
+  "texture_format": "ktx2",
+  "status": "exported",
+  "builder": "team-trellis-t1-rubble-r1",
+  "review": {
+    "reviewer": "independent-t1-review-r1",
+    "scores": {
+      "silhouette": 9,
+      "form_detail": 9,
+      "material": 8,
+      "scale": 9,
+      "style": 9,
+      "defects": 8
+    },
+    "notes": "Approved narrowly after fresh non-draft sheet and external Trellis reference inspection. Fallen fluted column segments, fractured ends and carved round base read clearly with correct monumental scale and matte monument-white grading. Dark break lines and pits are deep backed erosion/fracture cavities rather than exposed missing shell; no floating fragments or obvious see-through holes. Non-blocking: a few broad fracture/flute surfaces are smooth and the darkest cracks remain severe.",
+    "round": 2,
+    "source_sha256": "4b57f0c8421603653c27d01dde0f11c0a610ef10207f5aa037375cf80c5c6bf8",
+    "sheet_sha256": "ae192abe427e3b59e27c878125c49b0fe5a0638d6b57c4b57ab7378214737dad"
+  },
+  "review_rounds": 2,
+  "size_m": [
+    4.875,
+    5.5,
+    1.739
+  ],
+  "export": {
+    "file": "export/column_broken_b.glb",
+    "bytes": 1728368,
+    "sha256": "3defde2400221b8d67af92308e548fbfec054bc7bc9f5532aa543e68e86ac84a",
+    "source_sha256": "4b57f0c8421603653c27d01dde0f11c0a610ef10207f5aa037375cf80c5c6bf8",
+    "sheet_sha256": "ae192abe427e3b59e27c878125c49b0fe5a0638d6b57c4b57ab7378214737dad",
+    "lod_triangles": [
+      3800,
+      1400,
+      450
+    ],
+    "texture_size": 1024
+  }
+}

@@ -1,0 +1,56 @@
+{
+  "id": "paving_broken_a",
+  "category": "monuments",
+  "title": "Zerbrochene Sediment-Pflasterung A (Trellis)",
+  "description": "Zerbrochene sedimentierte Pflaster-/Bodenfragmente aus der Trellis-2-Rohbibliothek (~5,00 × 4,99 × 0,72 m inklusive Einbettung) mit erodierten Plattenfugen und unregelmäßigen Außenbrüchen. XY-zentriert, Pivot auf der Bodenebene; die vorhandene negative Einbettung von -0,20 m bleibt erhalten. Bruchkanten und erodierte Silhouette werden nicht rekonstruiert oder geglättet. BaseColor nur konservativ Richtung monument_white #E8DABE gegradet (Stärke 0,20), kein Delighting, Rauheit ≥ 0,58, Metall 0,0, keine Emission, einseitige Flächen. meshy_class B wird bewusst nur als Kompatibilitätsschlüssel für den vorhandenen UV-/texturerhaltenden Exportpfad genutzt; die Herkunft ist Trellis, nicht Meshy. Roh-LOD1/2 mit duplizierten Textursets werden verworfen, die Spiel-LODs entstehen später aus LOD0 mit gemeinsamen 1024er-Texturen.",
+  "target_size_m": [
+    5.0,
+    4.99,
+    0.72
+  ],
+  "lod_triangles": [
+    2200,
+    800,
+    250
+  ],
+  "texture_size": 1024,
+  "meshy_class": "B",
+  "material_class": "stone_white",
+  "texture_format": "ktx2",
+  "status": "exported",
+  "builder": "team-trellis-t1-rubble-r1",
+  "review": {
+    "reviewer": "independent-t1-review-r1",
+    "scores": {
+      "silhouette": 9,
+      "form_detail": 8,
+      "material": 8,
+      "scale": 9,
+      "style": 9,
+      "defects": 8
+    },
+    "notes": "Approved narrowly after fresh non-draft sheet and external Trellis reference inspection. Broken pavement silhouette, eroded slab joints, thickness and scale match the reference. Small black pores and dark joint lines are localized, deep backed erosion cavities rather than visible missing shell; no floating fragments or obvious see-through holes. Non-blocking: broad slab faces remain fairly plain and a few pores read very dark.",
+    "round": 2,
+    "source_sha256": "56b208be4777db6a97306dbbeed401950edbb79b6174d4b3239b6ec12043f3eb",
+    "sheet_sha256": "8e654e27ef87f47209b331ecdd783c98e7f6b3d4f40a31c13d0345a15c97179f"
+  },
+  "review_rounds": 2,
+  "size_m": [
+    4.965,
+    4.96,
+    0.72
+  ],
+  "export": {
+    "file": "export/paving_broken_a.glb",
+    "bytes": 1444108,
+    "sha256": "d3252b82360088be64acc704d574585776f46edff4d375e04a1c363a1bf87519",
+    "source_sha256": "56b208be4777db6a97306dbbeed401950edbb79b6174d4b3239b6ec12043f3eb",
+    "sheet_sha256": "8e654e27ef87f47209b331ecdd783c98e7f6b3d4f40a31c13d0345a15c97179f",
+    "lod_triangles": [
+      2200,
+      800,
+      250
+    ],
+    "texture_size": 1024
+  }
+}

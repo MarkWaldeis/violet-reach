@@ -1,0 +1,56 @@
+{
+  "id": "ruin_blocks_d",
+  "category": "monuments",
+  "title": "Kleine Mauertrümmer-Gruppe D (Trellis)",
+  "description": "Kleine Gruppe aus Mauertrümmern aus der Trellis-2-Rohbibliothek (~3,09 × 3,20 × 1,50 m inklusive Einbettung) mit gestaffelten Blöcken, erodierter Oberfläche und unregelmäßiger Trümmer-Silhouette. XY-zentriert, Pivot auf der Bodenebene; die vorhandene negative Einbettung von -0,20 m bleibt erhalten. Bruchkanten und erodierte Silhouette werden nicht rekonstruiert oder geglättet. BaseColor nur konservativ Richtung monument_white #E8DABE gegradet (Stärke 0,20), kein Delighting, Rauheit ≥ 0,58, Metall 0,0, keine Emission, einseitige Flächen. meshy_class B wird bewusst nur als Kompatibilitätsschlüssel für den vorhandenen UV-/texturerhaltenden Exportpfad genutzt; die Herkunft ist Trellis, nicht Meshy. Roh-LOD1/2 mit duplizierten Textursets werden verworfen, die Spiel-LODs entstehen später aus LOD0 mit gemeinsamen 1024er-Texturen.",
+  "target_size_m": [
+    3.09,
+    3.2,
+    1.5
+  ],
+  "lod_triangles": [
+    2500,
+    900,
+    300
+  ],
+  "texture_size": 1024,
+  "meshy_class": "B",
+  "material_class": "stone_white",
+  "texture_format": "ktx2",
+  "status": "exported",
+  "builder": "team-trellis-t1-rubble-r1",
+  "review": {
+    "reviewer": "independent-t1-review-r1",
+    "scores": {
+      "silhouette": 9,
+      "form_detail": 9,
+      "material": 8,
+      "scale": 9,
+      "style": 9,
+      "defects": 8
+    },
+    "notes": "Approved narrowly after fresh non-draft sheet and external Trellis reference inspection. Stacked rubble silhouette and individually eroded block forms translate well at correct small-ruin scale. The pronounced black seams are deep backed joints/contact cavities between separate stones, not obvious missing mesh; no background-colored see-through holes or floating fragments seen. Non-blocking: some joints and pores are very harshly black in closeup.",
+    "round": 2,
+    "source_sha256": "99a41b5eda5af72da23f1ef22213565416477b812bf7a007e751a80512e28ed1",
+    "sheet_sha256": "8bc84710997dee9349f8685bf0d8021de3707556c6da8f622eac4209c1acb286"
+  },
+  "review_rounds": 2,
+  "size_m": [
+    3.089,
+    3.2,
+    1.497
+  ],
+  "export": {
+    "file": "export/ruin_blocks_d.glb",
+    "bytes": 1667716,
+    "sha256": "fc6ded675f548d92bbafa9759c1f2e9fd9d45c2fbd0796396d6af9d9d9f1ae5e",
+    "source_sha256": "99a41b5eda5af72da23f1ef22213565416477b812bf7a007e751a80512e28ed1",
+    "sheet_sha256": "8bc84710997dee9349f8685bf0d8021de3707556c6da8f622eac4209c1acb286",
+    "lod_triangles": [
+      2500,
+      900,
+      300
+    ],
+    "texture_size": 1024
+  }
+}

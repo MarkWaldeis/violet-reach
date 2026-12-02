@@ -1,0 +1,68 @@
+{
+  "asset": "column_broken_b",
+  "source_type": "trellis2",
+  "source_glb_sha256": "554d394a7ea22c35b31e7237d4b849dc130d85c74febb94afc4294a64cdb3c43",
+  "source_png_sha256": "09e92b5b601ea2665493203d7bba6f5f9921282804ae847b81cad3f63baafc1d",
+  "catalog_version": "2026-12-02",
+  "catalog_file": "trellis_asset_catalog.csv",
+  "raw_glb_path": "Violet Reach 3D Assets/column_broken_b.glb",
+  "reference_png_path": "Violet Reach 3D Assets/column_broken_b.png",
+  "trellis_priority": "A",
+  "trellis_batch": "T1",
+  "meshy_credits_avoided": 24,
+  "meshy_exception": false,
+  "meshy_class_compatibility": "asset.json uses meshy_class B only because export_asset.py treats that key as the existing UV/texture-preserving no-rebake path; no Meshy generation or Meshy credit use is involved.",
+  "source_catalog": {
+    "size_m": [
+      4.88,
+      5.5,
+      1.74
+    ],
+    "min_height_m": -0.2,
+    "lod_triangles": [
+      28665,
+      7772,
+      1919
+    ],
+    "texture_max_width": 2048,
+    "per_lod_materials": true
+  },
+  "conversion": {
+    "tool": "node web/node_modules/@gltf-transform/cli/bin/cli.js",
+    "steps": [
+      {
+        "command": "ktxdecompress",
+        "input": "raw_glb",
+        "output": "temp_png.glb"
+      },
+      {
+        "command": "dequantize",
+        "input": "temp_png.glb",
+        "output": "temp_blender.glb"
+      }
+    ],
+    "temporary_files": "Converted GLBs exist only in an automatically deleted temp directory; they are never copied into the repository or the immutable raw library.",
+    "imported_lods": [
+      "LOD0"
+    ],
+    "discarded_lods": [
+      "LOD1",
+      "LOD2"
+    ],
+    "discard_reason": "The raw delivery duplicates materials and texture sets per LOD. This first pipeline version keeps only LOD0 as SOURCE; export_asset.py later recreates the game LOD chain from LOD0 with shared textures."
+  },
+  "lod_rebudget": {
+    "source_lod_triangles": [
+      28665,
+      7772,
+      1919
+    ],
+    "target_lod_triangles": [
+      3800,
+      1400,
+      450
+    ],
+    "family_budget": "Kleine Ruinentrümmer/Architekturfragmente: LOD0 2k-4k, LOD1 0.8k-1.5k, LOD2 250-450",
+    "method": "UV-preserving decimation in the existing meshy_class B compatibility export path, with one shared 1024 texture set."
+  }
+}

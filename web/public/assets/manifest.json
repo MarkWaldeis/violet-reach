@@ -53,6 +53,19 @@
       "material_class": "stone_white"
     },
     {
+      "id": "column_broken_b",
+      "category": "monuments",
+      "title": "Gefallene gebrochene Säule B (Trellis)",
+      "file": "column_broken_b.glb",
+      "size_m": [
+        4.875,
+        5.5,
+        1.739
+      ],
+      "bytes": 1728368,
+      "material_class": "stone_white"
+    },
+    {
       "id": "column_white_a",
       "category": "monuments",
       "title": "Survey Column",
@@ -115,6 +128,32 @@
         42.072
       ],
       "bytes": 3552968,
+      "material_class": "stone_white"
+    },
+    {
+      "id": "paving_broken_a",
+      "category": "monuments",
+      "title": "Zerbrochene Sediment-Pflasterung A (Trellis)",
+      "file": "paving_broken_a.glb",
+      "size_m": [
+        4.965,
+        4.96,
+        0.72
+      ],
+      "bytes": 1444108,
+      "material_class": "stone_white"
+    },
+    {
+      "id": "ruin_blocks_d",
+      "category": "monuments",
+      "title": "Kleine Mauertrümmer-Gruppe D (Trellis)",
+      "file": "ruin_blocks_d.glb",
+      "size_m": [
+        3.089,
+        3.2,
+        1.497
+      ],
+      "bytes": 1667716,
       "material_class": "stone_white"
     },
     {
