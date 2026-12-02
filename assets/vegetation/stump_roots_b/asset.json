@@ -17,7 +17,7 @@
   "meshy_class": "B",
   "material_class": "bark",
   "texture_format": "ktx2",
-  "status": "modeling",
+  "status": "approved",
   "builder": "team-trellis-assets-r1",
   "review": {
     "reviewer": "independent-t0-review-r1",
@@ -27,12 +27,12 @@
       "material": 8,
       "scale": 9,
       "style": 8,
-      "defects": 6
+      "defects": 8
     },
-    "notes": "Strong flared-root silhouette, broken crown and correct compact scale; dark rough bark still fits the Violet Reach bark palette. However repeated black triangular perforations on trunk and roots remain visible in color and clay and read as mesh holes rather than organic pits, so repair is needed.",
-    "round": 1,
-    "source_sha256": "ff5cee3ba0708aadfe7b5129f6fd86aa95bcb512d85330ed536ed72bc433764f",
-    "sheet_sha256": "e283164dc859d45b6a67cc589e7c2a2b1e8697cc674ef4f3faad70ada32fd7a0"
+    "notes": "Fresh non-draft sheet checked against the external Trellis reference. Strong flared-root silhouette, broken crown, correct compact scale and rough bark material. The repaired mesh is boundary-free/manifold; the few remaining dark pits read as narrow organic bark crevices rather than missing triangular mesh. Visible scan faceting and small crevice shadows keep this at the pass threshold.",
+    "round": 2,
+    "source_sha256": "e524fe6fbba2bf9532a67aa5c29cbb8ca613e42c2dbcac3c6d710ea380ba5886",
+    "sheet_sha256": "64ebb0447c507fe31856afa1a8668a8fc42418c4cb416980317bdac6a79f3baf"
   },
-  "review_rounds": 1
+  "review_rounds": 2
 }
