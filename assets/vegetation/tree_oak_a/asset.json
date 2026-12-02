@@ -21,7 +21,7 @@
   "status": "exported",
   "builder": "devin-builder-trees-r11",
   "review": {
-    "reviewer": "trees-lead-r9-review",
+    "reviewer": "swarm-tree-qa-r12",
     "scores": {
       "silhouette": 9,
       "form_detail": 9,
@@ -30,23 +30,23 @@
       "style": 9,
       "defects": 9
     },
-    "notes": "R9 QA fix: oblique X-clusters + matte foliage eliminate G2 grazing needle shards; upper-branch cleanup prunes pinched twig darts while keeping solid roots; per-patch rotated spherical-normal LODs eliminate aerial mid-LOD waffle grid; per-face UV LOD3 trunk removes vertical seam.",
-    "round": 3,
-    "source_sha256": "87155fd49e552aee3f8875f738e3f71db8ed0b7aeabdc9f2be5897aa217d8d43",
-    "sheet_sha256": "4f7101ffb32f4053bbf72330c82c40c72f9f293f257635b7eaf9514f5a1c37d9"
+    "notes": "R12 realistic botanical oak leaves: airy branching oak sprigs with 0% halo, curved 5-vert cupped/drooped dome geometry, bough dome normals, COLOR_0 crown AO, curved sprite-card LOD1-2.",
+    "round": 4,
+    "source_sha256": "3c12e5fc292f09937a72d520fccc4a3332109133740e51c7f8adc55d5373478d",
+    "sheet_sha256": "c43c81f34f331db49627dfef14af5a2431ef6bca1c9d5a27c6318d9f67ab4eb2"
   },
-  "review_rounds": 3,
+  "review_rounds": 4,
   "size_m": [
-    10.468,
-    9.964,
-    11.145
+    10.507,
+    10.035,
+    11.109
   ],
   "export": {
     "file": "export/tree_oak_a.glb",
-    "bytes": 21065404,
-    "sha256": "95ae81ecae25deb7050061f35cc97a48fbf82fdcd4ea79e512afe54a27b3f0ed",
-    "source_sha256": "87155fd49e552aee3f8875f738e3f71db8ed0b7aeabdc9f2be5897aa217d8d43",
-    "sheet_sha256": "4f7101ffb32f4053bbf72330c82c40c72f9f293f257635b7eaf9514f5a1c37d9",
+    "bytes": 15118552,
+    "sha256": "4d6ce5eb3466e38dc271d729f82157e775bc300154dae02df1ac82fb65ce8c6b",
+    "source_sha256": "3c12e5fc292f09937a72d520fccc4a3332109133740e51c7f8adc55d5373478d",
+    "sheet_sha256": "c43c81f34f331db49627dfef14af5a2431ef6bca1c9d5a27c6318d9f67ab4eb2",
     "lod_triangles": [
       12000,
       3500,

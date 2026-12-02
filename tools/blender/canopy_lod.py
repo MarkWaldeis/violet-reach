@@ -431,6 +431,91 @@ def _pad_degenerate_span(low, high, points):
     return low, high
 
 
+def _kmeans_groups(leaves, limit):
+    """Organic deterministic farthest-point + k-means clustering for far-LOD canopy boughs."""
+    n = len(leaves)
+    if n <= limit:
+        return [[leaf] for leaf in leaves]
+    pts = np.array([leaf[0] for leaf in leaves], dtype=np.float64)
+    k = max(1, int(limit))
+    mean_pt = pts.mean(axis=0)
+    first = int(np.argmax(np.sum((pts - mean_pt) ** 2, axis=1)))
+    chosen = [first]
+    min_d2 = np.sum((pts - pts[first]) ** 2, axis=1)
+    for _ in range(1, k):
+        nxt = int(np.argmax(min_d2))
+        chosen.append(nxt)
+        d2 = np.sum((pts - pts[nxt]) ** 2, axis=1)
+        min_d2 = np.minimum(min_d2, d2)
+    centres = pts[chosen].copy()
+    labels = np.zeros(n, dtype=np.int32)
+    for _ in range(10):
+        d2 = np.sum((pts[:, None, :] - centres[None, :, :]) ** 2, axis=2)
+        new_labels = np.argmin(d2, axis=1).astype(np.int32)
+        if np.array_equal(new_labels, labels):
+            break
+        labels = new_labels
+        for j in range(k):
+            mask = labels == j
+            if mask.any():
+                centres[j] = pts[mask].mean(axis=0)
+    buckets = {}
+    for leaf, lab in zip(leaves, labels):
+        buckets.setdefault(int(lab), []).append(leaf)
+    return list(buckets.values())
+
+
+def _select_curved_sprigs(leaves, tri_budget):
+    """Silhouette-weighted farthest-point spatial subsetting of curved LOD0 sprigs."""
+    if not leaves or tri_budget <= 0:
+        return []
+    centres = np.array([leaf[0] for leaf in leaves], dtype=np.float64)
+    crown_centre = np.array([float(np.median(centres[:, 0])),
+                             float(np.median(centres[:, 1])),
+                             float(np.median(centres[:, 2]))], dtype=np.float64)
+    half_ext = np.maximum((centres.max(axis=0) - centres.min(axis=0)) * .5, 1e-3)
+    shell = np.linalg.norm((centres - crown_centre) / half_ext, axis=1)
+    # Weight each sprig by outer silhouette prominence + area so outer crown stays lush.
+    weights = np.array([max(leaf[3], 1e-5) * (0.45 + 1.15 * float(np.clip(s, 0.0, 1.5)))
+                        for leaf, s in zip(leaves, shell)], dtype=np.float64)
+    tri_counts = [len(leaf[4]) for leaf in leaves]
+    total_tris = sum(tri_counts)
+    if total_tris <= tri_budget:
+        return list(range(len(leaves)))
+
+    selected = []
+    used = np.zeros(len(leaves), dtype=bool)
+    used_tris = 0
+    # Seed with the highest-weight outermost sprig.
+    first = int(np.argmax(weights))
+    if tri_counts[first] <= tri_budget:
+        selected.append(first)
+        used[first] = True
+        used_tris += tri_counts[first]
+        min_d2 = np.sum((centres - centres[first]) ** 2, axis=1)
+    else:
+        min_d2 = np.ones(len(leaves), dtype=np.float64)
+
+    while True:
+        # Score = distance-to-nearest-selected * sqrt(silhouette weight) for blue-noise coverage.
+        scores = np.where(used, -1.0, min_d2 * np.sqrt(weights))
+        cand = int(np.argmax(scores))
+        if scores[cand] < 0.0:
+            break
+        tc = tri_counts[cand]
+        if used_tris + tc <= tri_budget:
+            selected.append(cand)
+            used[cand] = True
+            used_tris += tc
+            d2 = np.sum((centres - centres[cand]) ** 2, axis=1)
+            min_d2 = np.minimum(min_d2, d2)
+            if used_tris + 2 > tri_budget:
+                break
+        else:
+            used[cand] = True
+    return selected
+
+
 def simplify_canopy(obj, target, simplify_wood, source_image, texture_size, planes=3, occlusion=None,
                     alpha_cutoff=.35, supersample=4, emission_strength=0.0, simple_wood=False, qem_wood=False, colour_shade=None, binary_source=False, vertical_only=False):
     if target < 32:
@@ -445,6 +530,8 @@ def simplify_canopy(obj, target, simplify_wood, source_image, texture_size, plan
     if mesh.uv_layers.active is None:
         raise ValueError("Canopy LOD needs a baked UV atlas")
     foliage = [face for face in mesh.polygons if attribute.data[face.index].value]
+    foliage_mat_index = foliage[0].material_index if foliage else 0
+    col_layer = mesh.color_attributes.active_color if mesh.color_attributes else None
     parent = {}
 
     def root(index):
@@ -462,21 +549,40 @@ def simplify_canopy(obj, target, simplify_wood, source_image, texture_size, plan
     for face in foliage:
         components.setdefault(root(face.vertices[0]), []).append(face)
     leaves = []
+    leaf_colors = []
+    leaf_normals = []
     uv = mesh.uv_layers.active.data
+    mesh.update()
+    corner_normals = mesh.corner_normals if hasattr(mesh, "corner_normals") else None
     for faces in components.values():
         indices = sorted({index for face in faces for index in face.vertices})
         coordinates = np.array([mesh.vertices[index].co[:] for index in indices])
         representative = max(faces, key=lambda face: face.area)
         texture = np.array([uv[index].uv[:] for index in list(representative.loop_indices)[:3]])
         triangles = []
+        tri_cols = []
+        tri_norms = []
         for face in faces:
             for i in range(1, len(face.vertices) - 1):
                 corners = [0, i, i + 1]
                 triangles.append((np.array([mesh.vertices[face.vertices[j]].co[:] for j in corners]),
                                   np.array([uv[face.loop_indices[j]].uv[:] for j in corners])))
+                if col_layer is not None:
+                    tri_cols.append([tuple(float(x) for x in col_layer.data[face.loop_indices[j]].color) for j in corners])
+                else:
+                    tri_cols.append([(1.0, 1.0, 1.0, 1.0)] * 3)
+                if corner_normals is not None:
+                    tri_norms.append([tuple(float(x) for x in corner_normals[face.loop_indices[j]].vector) for j in corners])
+                else:
+                    tri_norms.append([tuple(float(x) for x in face.normal) for _ in corners])
         leaves.append((coordinates.mean(axis=0), coordinates, texture,
                        sum(face.area for face in faces), triangles))
-    leaves.sort(key=lambda leaf: tuple(leaf[0]))
+        leaf_colors.append(tri_cols)
+        leaf_normals.append(tri_norms)
+    order = sorted(range(len(leaves)), key=lambda idx: tuple(leaves[idx][0]))
+    leaves = [leaves[idx] for idx in order]
+    leaf_colors = [leaf_colors[idx] for idx in order]
+    leaf_normals = [leaf_normals[idx] for idx in order]
     centres = np.array([leaf[0] for leaf in leaves])
     origin = centres.min(axis=0)
     wood_target = max(18, int(target * (.24 if qem_wood else .2)))
@@ -549,21 +655,123 @@ def simplify_canopy(obj, target, simplify_wood, source_image, texture_size, plan
         restore_vertical_extent(mesh, wood_low, wood_high)
     wood_triangles = sum(len(face.vertices) - 2 for face in mesh.polygons)
     remaining = target - wood_triangles
+    crown_centre = np.array([
+        float(np.median(centres[:, 0])),
+        float(np.median(centres[:, 1])),
+        float(np.median(centres[:, 2])),
+    ], dtype=float)
+
+    # For mid-distance Meshy tree LODs (LOD1/LOD2, target >= 600), keep the crisp 2048px
+    # LOD0 botanical atlas directly on importance-sampled, gently scaled-up curved sprigs!
+    # This eliminates blocky ~51px baked impostor clumps, removes LOD0->LOD1 pop, preserves
+    # COLOR_0 crown AO + curved silhouettes, and cuts GPU VRAM / GLB size nearly in half.
+    if binary_source and qem_wood and target >= 600 and remaining >= 12 and foliage_mat_index < len(mesh.materials):
+        selected_indices = _select_curved_sprigs(leaves, remaining)
+        if selected_indices:
+            total_area = sum(leaf[3] for leaf in leaves)
+            kept_area = sum(leaves[idx][3] for idx in selected_indices)
+            scale_boost = float(np.clip((total_area / max(kept_area, 1e-6)) ** .36, 1.06, 1.52))
+            vertices = [vertex.co[:] for vertex in mesh.vertices]
+            faces = [tuple(face.vertices) for face in mesh.polygons]
+            wood_mat_index = next((i for i in range(len(mesh.materials)) if i != foliage_mat_index), 0)
+            face_mats = [wood_mat_index if face.material_index == foliage_mat_index else face.material_index
+                         for face in mesh.polygons]
+            texture = [[mesh.uv_layers.active.data[index].uv[:] for index in face.loop_indices]
+                       for face in mesh.polygons]
+            smooth = [face.use_smooth for face in mesh.polygons]
+            wood_faces = len(faces)
+            loop_colors = []
+            for face in mesh.polygons:
+                for _ in face.loop_indices:
+                    loop_colors.append((1.0, 1.0, 1.0, 1.0))
+            canopy_loop_normals = []
+
+            for idx in selected_indices:
+                leaf = leaves[idx]
+                c = leaf[0]
+                t_cols = leaf_colors[idx]
+                t_norms = leaf_normals[idx]
+                for (tri_pos, tri_uv), cols, norms in zip(leaf[4], t_cols, t_norms):
+                    base = len(vertices)
+                    for k in range(3):
+                        p = c + (tri_pos[k] - c) * scale_boost
+                        vertices.append(tuple(map(float, p)))
+                    faces.append((base, base + 1, base + 2))
+                    face_mats.append(foliage_mat_index)
+                    texture.append([tuple(map(float, tri_uv[k])) for k in range(3)])
+                    smooth.append(True)
+                    for k in range(3):
+                        col = cols[k]
+                        loop_colors.append((col[0], col[1], col[2], 1.0))
+                        n = np.asarray(norms[k], dtype=float)
+                        ln = float(np.linalg.norm(n))
+                        if ln < 1e-6:
+                            p = c + (tri_pos[k] - c) * scale_boost
+                            n = p - crown_centre
+                            ln = max(float(np.linalg.norm(n)), 1e-8)
+                        canopy_loop_normals.append(tuple(map(float, n / ln)))
+
+            result = bpy.data.meshes.new(mesh.name + "_canopy")
+            result.from_pydata(vertices, [], faces)
+            result.update()
+            for material in mesh.materials:
+                result.materials.append(material)
+            uv = result.uv_layers.new(name="UVMap")
+            attribute = result.attributes.new(CANOPY_ATTRIBUTE, "INT", "FACE")
+            col_attr = result.color_attributes.new(name="Col", type="BYTE_COLOR", domain="CORNER")
+            result.color_attributes.active_color = col_attr
+            lp_cursor = 0
+            for face, fmat, coordinates, shading in zip(result.polygons, face_mats, texture, smooth):
+                face.use_smooth = shading
+                face.material_index = fmat
+                attribute.data[face.index].value = int(face.index >= wood_faces)
+                for index, coordinate in zip(face.loop_indices, coordinates):
+                    uv.data[index].uv = coordinate
+                    col_attr.data[index].color = loop_colors[lp_cursor]
+                    lp_cursor += 1
+            result.update()
+            loop_normals = []
+            vert_normals = [Vector(v.normal) for v in result.vertices]
+            cn_cursor = 0
+            for face in result.polygons:
+                is_canopy = face.index >= wood_faces
+                for lp in face.loop_indices:
+                    if is_canopy:
+                        loop_normals.append(canopy_loop_normals[cn_cursor])
+                        cn_cursor += 1
+                    else:
+                        vi = result.loops[lp].vertex_index
+                        vn = vert_normals[vi] if face.use_smooth else Vector(face.normal)
+                        vn = vn.normalized() if vn.length >= 1e-6 else Vector((0.0, 0.0, 1.0))
+                        loop_normals.append((float(vn.x), float(vn.y), float(vn.z)))
+            result.normals_split_custom_set(loop_normals)
+            obj.data = result
+            obj["canopy_albedo"] = source_image.name if source_image else ""
+            obj["canopy_occlusion"] = occlusion.name if occlusion else ""
+            bpy.data.meshes.remove(mesh)
+            print(f"CANOPY_LOD {obj.name}: curved sprite-card LOD {len(leaves)} → {len(selected_indices)} sprigs "
+                  f"(scale {scale_boost:.2f}x, crisp LOD0 atlas reused)", flush=True)
+            return True
+
     while cards > 1 and remaining // (2 * cards) < 1 and remaining >= 2:
         cards -= 1
     limit = remaining // (2 * cards)
     if limit < 1:
         limit = 1
-    groups = partition(0)
-    if len(groups) > limit:
-        low, high = 0.0, max(float(np.ptp(centres, axis=0).max()) * 2, .001)
-        for _ in range(24):
-            middle = (low + high) / 2
-            if len(partition(middle)) > limit:
-                low = middle
-            else:
-                high = middle
-        groups = partition(high)
+    if binary_source and qem_wood:
+        # Organic k-means bough clustering avoids rigid cubic voxel box boundaries at far LOD3.
+        groups = _kmeans_groups(leaves, limit)
+    else:
+        groups = partition(0)
+        if len(groups) > limit:
+            low, high = 0.0, max(float(np.ptp(centres, axis=0).max()) * 2, .001)
+            for _ in range(24):
+                middle = (low + high) / 2
+                if len(partition(middle)) > limit:
+                    low = middle
+                else:
+                    high = middle
+            groups = partition(high)
     vertices = [vertex.co[:] for vertex in mesh.vertices]
     faces = [tuple(face.vertices) for face in mesh.polygons]
     texture = [[mesh.uv_layers.active.data[index].uv[:] for index in face.loop_indices]
@@ -572,11 +780,6 @@ def simplify_canopy(obj, target, simplify_wood, source_image, texture_size, plan
     wood_faces = len(faces)
     atlas = FoliageAtlas(obj.name + "_foliage", source_image, texture_size, len(groups) * cards, occlusion,
                          supersample=supersample, alpha_cutoff=alpha_cutoff, emission_strength=emission_strength, colour_shade=colour_shade, binary_source=binary_source)
-    crown_centre = np.array([
-        float(np.median(centres[:, 0])),
-        float(np.median(centres[:, 1])),
-        float(np.median(centres[:, 2])),
-    ], dtype=float)
     for group_idx, group in enumerate(groups):
         points = np.concatenate([leaf[1] for leaf in group])
         centre = (points.min(axis=0) + points.max(axis=0)) / 2

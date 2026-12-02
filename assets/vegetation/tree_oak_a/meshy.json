@@ -51,5 +51,20 @@
       "resource": "grok-image",
       "ai_model": "grok image_gen"
     }
-  ]
+  ],
+  "foliage_atlas": {
+    "dir": "art/textures/foliage/oak",
+    "albedo": {
+      "file": "art/textures/foliage/oak/atlas_albedo.png",
+      "sha256": "a069b9521df2aa25b132dabad7eea1f37eb0fd1e09e65c3f60ce1bd5b4a686ec"
+    },
+    "normal": {
+      "file": "art/textures/foliage/oak/atlas_normal.png",
+      "sha256": "0cee7a1b7408885c89b83ea47255233761fb4d17caefb8ce6f110b5fab414c62"
+    },
+    "meta": {
+      "file": "art/textures/foliage/oak/atlas.json",
+      "sha256": "517e1b59379b9cebb1a40ae7ce67995643d31c9d99c69190bf796776a94ff632"
+    }
+  }
 }

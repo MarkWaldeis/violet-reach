@@ -382,11 +382,11 @@
       "title": "Knorriger Altbaum A",
       "file": "tree_ancient_a.glb",
       "size_m": [
-        12.207,
-        11.005,
-        11.085
+        12.262,
+        10.754,
+        11.202
       ],
-      "bytes": 21669088,
+      "bytes": 16140844,
       "material_class": "foliage"
     },
     {
@@ -395,11 +395,11 @@
       "title": "Wiesen-Buche A",
       "file": "tree_beech_a.glb",
       "size_m": [
-        10.282,
-        9.773,
-        11.058
+        9.914,
+        9.781,
+        11.192
       ],
-      "bytes": 18848064,
+      "bytes": 12964504,
       "material_class": "foliage"
     },
     {
@@ -408,11 +408,11 @@
       "title": "Wiesen-Eiche A",
       "file": "tree_oak_a.glb",
       "size_m": [
-        10.468,
-        9.964,
-        11.145
+        10.507,
+        10.035,
+        11.109
       ],
-      "bytes": 21065404,
+      "bytes": 15118552,
       "material_class": "foliage"
     },
     {
@@ -421,11 +421,11 @@
       "title": "Ufer-Weide A",
       "file": "tree_willow_a.glb",
       "size_m": [
-        9.879,
-        9.426,
-        7.841
+        9.826,
+        9.632,
+        7.953
       ],
-      "bytes": 21630012,
+      "bytes": 14742508,
       "material_class": "foliage"
     },
     {

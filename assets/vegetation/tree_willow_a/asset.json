@@ -26,7 +26,7 @@
   "status": "exported",
   "builder": "devin-builder-trees-r11",
   "review": {
-    "reviewer": "trees-lead-r9-review",
+    "reviewer": "swarm-tree-qa-r12",
     "scores": {
       "silhouette": 9,
       "form_detail": 9,
@@ -35,23 +35,23 @@
       "style": 9,
       "defects": 9
     },
-    "notes": "R9 QA fix: strictly vertical lod_vertical_planes=True eliminates diagonal strips in LOD3; spherical normals and canopy height mask keep clean cascading curtains across LOD0-3.",
-    "round": 3,
-    "source_sha256": "6b891cb90ed46380970ebb58963cd47befce647ac68526f2d09a6afa6bfc3c49",
-    "sheet_sha256": "7b279b51ac184e74499a5a22c98f4583c1def0d877727b145ddcba39a64ca1ad"
+    "notes": "R12 realistic weeping willow: feathery multi-strand cascading curtains with 0% magenta leak, 3-segment arched helically-twisted ribbons + rounded dome cap drapes, bough dome normals, COLOR_0 crown AO, curved sprite-card LOD1-2.",
+    "round": 4,
+    "source_sha256": "6f6170352f457bee9f044597970b378b30735fc2ef93b43370bfce371472e1ed",
+    "sheet_sha256": "60c2688c105bca9197bc40861b17eb21564beb9ed25bd1928a7f11599a4987ea"
   },
-  "review_rounds": 3,
+  "review_rounds": 4,
   "size_m": [
-    9.879,
-    9.426,
-    7.841
+    9.826,
+    9.632,
+    7.953
   ],
   "export": {
     "file": "export/tree_willow_a.glb",
-    "bytes": 21630012,
-    "sha256": "37f1a3fbe825164c0d003ef416ab862156d2f4ad2b89f6cf9c45d46e64be8eeb",
-    "source_sha256": "6b891cb90ed46380970ebb58963cd47befce647ac68526f2d09a6afa6bfc3c49",
-    "sheet_sha256": "7b279b51ac184e74499a5a22c98f4583c1def0d877727b145ddcba39a64ca1ad",
+    "bytes": 14742508,
+    "sha256": "26745b23028ed8638604c7521fcc7cdcecc5ac2f77126ec58ab1ffb530cfc39a",
+    "source_sha256": "6f6170352f457bee9f044597970b378b30735fc2ef93b43370bfce371472e1ed",
+    "sheet_sha256": "60c2688c105bca9197bc40861b17eb21564beb9ed25bd1928a7f11599a4987ea",
     "lod_triangles": [
       10000,
       3500,
