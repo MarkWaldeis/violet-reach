@@ -1,8 +1,25 @@
 # Meshy-Pipeline — Kalibrierung und Produktionsregeln (Phase 3)
 
-Dieses Dokument hält die Ergebnisse der Phase-3-Kalibrierung (`GRAFIK_PLAN.md`, Abschnitt 7, 8 und Phase 3) anhand der drei Pilot-Assets `boulder_chalk_a`, `trunk_acacia_a` und `ruin_wall_a` fest und definiert die verbindlichen Regeln für die Serienproduktion in Phase 4 und 5.
+Dieses Dokument hält die Ergebnisse der Phase-3-Kalibrierung (`GRAFIK_PLAN.md`, Abschnitt 7, 8 und Phase 3) anhand der drei Pilot-Assets `boulder_chalk_a`, `trunk_acacia_a` und `ruin_wall_a` fest. Seit dem Trellis-first-Update vom 02.12.2026 definiert es **nicht mehr den Standardweg der Serienproduktion**, sondern nur noch den verbindlichen Prozess für begründete Meshy-Ausnahmen.
 
 Alle Rohdaten, Prüfblätter und Kostenbelege liegen außerhalb des Repositories in `C:\Users\Mark Waldeis\Desktop\Violet Reach Meshy\` (`VR_MESHY_DIR`).
+
+
+---
+
+## 0. Vorrang-Update 02.12.2026: Trellis-first, Meshy nur als Ausnahme
+
+Die neue Trellis-2-Bibliothek (`docs/grafik/TRELLIS.md`) enthält 96 neue Rohformen und deckt fast alle noch geplanten Meshy-Assets ab. **Vor jedem neuen Meshy-Aufruf muss diese Bibliothek geprüft werden.** Keine neuen Meshy-Credits für kleinere Varianten von Felsen, Ruinen, Baumstämmen, Logs, Snags, Kristallen, Floating Rocks oder Skyship-Bauteilen.
+
+Meshy ist nur erlaubt, wenn mindestens eine Bedingung erfüllt und im Asset-Protokoll dokumentiert ist:
+
+1. kein passender Trellis-Kandidat und kein ausreichender Blender-Kitbash existiert;
+2. ein Nahkontakt-Hero braucht nachweislich mehr geometrische Präzision als die Trellis-Smart-Topology (typisch 19k–32k LOD0-Dreiecke) liefern kann;
+3. ein mechanisch/proportional exaktes Design ist nicht aus den Trellis-Skyship-Teilen kitbaschbar;
+4. der Trellis-Kandidat ist trotz Blender-Reparatur und Materialarbeit zweimal am unabhängigen Qualitätsgate gescheitert;
+5. Sonderfall `energy_core_a`: `energy_core_b` bleibt auch nach Material-Rebuild zu dunkel/rauschig und der Core ist wirklich ein Nah-Hero.
+
+Die restlichen Regeln dieses Dokuments (Referenzbild-Checkliste, Klassenwahl, Rohmodell-QA, `vrmeshy.py`, Ledger) gelten erst **nach** dieser Ausnahmeentscheidung. Aktueller Buchungsstand laut `tools/meshy/budget.py summary`: **1023/2000 Credits**; Trellis vermeidet bei den noch geplanten Queue-Einträgen konservativ etwa 387 und maximal etwa 426 weitere Credits.
 
 ---
 
@@ -21,9 +38,9 @@ Beide Bildmodelle wurden mit exakt demselben Prompt je Pilot-Asset sowie `--aspe
 **Technisches Fazit zu den Meshy-Bildmodellen:**
 `nano-banana-2-lite` hat im Piloten nur 1 von 3 Assets bestanden (und selbst dort im 3D-Schritt zu `aspect_mismatch` und schwächerer Texturschärfe geführt). Negative Formvorgaben (`no thin twigs`) und subtile Oberflächenzustände (historische Verwitterung statt Neubau) setzt `gpt-image-2-5-flare` (3 von 3 bestanden) zuverlässig um.
 
-### 1.2 Verbindliche Regel für zukünftige Referenzbilder (**Marks Entscheidung 24.11.: Meshy, nicht Grok**)
+### 1.2 Referenzbilder innerhalb einer genehmigten Meshy-Ausnahme (**Marks Entscheidung 24.11.: Meshy, nicht Grok**)
 
-1. **Referenzbilder kommen aus Meshy (`gpt-image-2-5-flare`, 9 Credits, `--remove-background true`):**
+1. **Wenn Meshy überhaupt verwendet wird, kommen Referenzbilder aus Meshy (`gpt-image-2-5-flare`, 9 Credits, `--remove-background true`):**
    Mark hat am 24.11. entschieden, dass die Bildgenerierung wieder über Meshy läuft und **nicht** mehr lokal über Grok/Antigravity. Begründung: Die AAA-Bäume, das Gras- und das Wasser-System kommen ohne Meshy-Credits aus der Wiederverwendung von *Fantasy open world* (`docs/grafik/FANTASY_OPEN_WORLD_REUSE.md`), dadurch steht das Meshy-Budget für die übrigen wichtigen Assets frei — und `gpt-image-2-5-flare` hat die Bild-Checkliste im Piloten 3:0 gegen `nano-banana-2-lite` und die lokale Grok-Generierung gewonnen. Die frühere Credit-Sparregel (Grok zuerst) ist damit **aufgehoben**.
 2. **Pflichtprüfung vor 3D:**
    Jedes `chosen.png` durchläuft vor dem 3D-Aufruf zwingend die 7-Punkte-Checkliste aus `GRAFIK_PLAN.md` 7.2 (1 Objekt, >= 10 % Rand, sauberer Alphakanal ohne Saum/Löcher, flaches bedecktes Licht ohne Schlagschatten/Boden, 3D-taugliche Tiefe ohne dünne Zweig-/Laubnester, Palettenfarbe, Brief-Proportionen) und wird mit seinem SHA-256 in `image_qa.json` sowie `meshy.json` festgehalten.

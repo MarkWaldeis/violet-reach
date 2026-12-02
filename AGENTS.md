@@ -7,6 +7,12 @@
 - Asset gate: `python tools/vr.py check`
 - World checks: `python tools/world/test_world.py` and relevant `tools/world/test_*.py`
 
+## 3D asset sourcing
+
+- Trellis-first: before any new Meshy generation, check `docs/grafik/TRELLIS.md` and the external library `C:\Users\Mark Waldeis\Desktop\Violet Reach Trellis\`.
+- Trellis GLBs are raw inputs only: convert with `gltf-transform ktxdecompress` + `dequantize` before Blender import, then normalize, deduplicate materials/textures, rebudget LODs, review, export, and performance-test.
+- Do not spend Meshy credits on variants already covered by Trellis (rocks, ruins, trunks/logs/snags, crystals, floating rocks, skyship parts); Meshy is only for documented gaps or failed Trellis candidates.
+
 ## Generative media
 
 - Always use Grok for image generation when images are needed for this project.

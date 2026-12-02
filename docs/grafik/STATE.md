@@ -27,12 +27,21 @@ Start bis sichtbare Welt war ~87 s (`__vr.ready` ~110 s). Jetzt: **kalt ~53 s / 
   - `web` Build, `web/explore` `tsc --noEmit`, `web/explore` Vite-Build & `web/explore` Test-Suite (`142 / 142` Tests grün, `0` failed, `0` skipped) bestanden.
   - Live-WebGPU-Bench `phase5-full` (`high`, 0 Budgetverletzungen): `ground` **59.86 FPS Mittel** (`1 % Low 52.95`, max `33.4 ms`, CPU `5.79 ms`, max `3.123.990` Dreiecke, max `294` Draws, `1227 MiB` Textur), `flight` **59.94 FPS Mittel** (`1 % Low 59.49`, max `16.9 ms`, CPU `4.45 ms`, max `1.709.834` Dreiecke, max `226` Draws).
   - Live-Captures `G1..G7`, `F1..F4`, `H1..H2` in `C:\Users\Mark Waldeis\devin-screenshots\violet-reach\phase5-full` gesichtet (Luftschiffe, Rippenkrone, See-Spaltscheibe, Kreideklippen, Bäume sauber verankert).
-- Meshy-Kostenbuch & Queue: **873 / 2000 Credits** verbraucht (`rework 285 / 320`, Kontostand `2287`, keine neuen Meshy-Credits verbraucht); `Violet Reach Meshy/queue.json` auf `in_game` synchronisiert.
+- Meshy-Kostenbuch & Queue: `tools/meshy/budget.py summary` zählt **1023 / 2000 Credits** aus `ledger.csv` (Stand 02.12.2026). Die `balance_after`-Felder der späten Batch-Zeilen sind nicht zeilenweise kumulierbar; vor dem nächsten bezahlten Meshy-Aufruf Ledger/Balance auditieren. Die noch geplanten Queue-Einträge sind durch die Trellis-first-Regel faktisch pausiert.
+
+### Trellis-2-Bibliothek — Audit abgeschlossen, Produktion noch nicht begonnen (02.12.2026)
+
+- Rohablage außerhalb des Repos: `C:\Users\Mark Waldeis\Desktop\Violet Reach Trellis\` mit unveränderten GLB/PNG-Paaren, `README.md` und `trellis_asset_catalog.csv`.
+- Ergebnis: **111 GLB/PNG-Paare, 96 neue Trellis-Assets, 15 byteidentische Duplikate bereits exportierter Spiel-Assets**. Die neuen Assets haben LOD0–2, Meshopt und KTX2, aber alle 96 duplizieren Material-/Textursets pro LOD; LOD0 liegt fast immer bei 19k–32k Dreiecken. Sie sind deshalb **nicht game-ready**.
+- Verbindlicher Plan: `docs/grafik/TRELLIS.md` (vollständige 96-Asset-Tabelle, Prioritäten A/B/C/X, Batches T0–T3, Blender-Ingestion, LOD-/Textur-Budgets, Meshy-Ausnahmen). `GRAFIK_PLAN.md` und `MESHY.md` wurden auf Trellis-first umgestellt.
+- Blender-Import validiert: Original-GLBs scheitern wegen `KHR_texture_basisu`; der Weg `gltf-transform ktxdecompress` → `gltf-transform dequantize` → Blender-Import funktioniert (`stump_roots_b` mit korrekten LODs/Dimensionen getestet).
+- Nächster Produktionsschritt: **T0-Pilot** `trunk_broadleaf_a`, `stump_roots_b`, `boulder_chalk_b`, `ruin_arch_a`, `crystal_giant_a`, `cliff_chalk_wall_c`, `airship_white_violet_a` komplett durch Blender, Gate, Export und Performance-Test. Noch keine Trellis-Assets exportiert oder platziert.
 
 ### Offene Arbeiten (Phase 6 / M1–M2 Backlog)
 
-1. **Code-Deduplizierung der Baum-Skripte:** Wiederkehrende Post-Build-Helper (`_match_oak_bark_albedo`, `_plug_root_gap`, `_fix_foliage_and_bark_normals`, `_remove_disconnected_bark_stubs`) mittelfristig aus den einzelnen `tree_*_a/build.py` in ein gemeinsames Helper-Modul unter `tools/blender/` konsolidieren.
-2. **Phase 6 & M1/M2 Welt-Ausbau:** Weitere Ruinenfelder, Pfad-/Küstendetails und atmosphärisches Polishing gemäß Zielbild `M1`/`M2` sowie abschließende blinde Gesamt-Qualitätsabnahme der Landmark-Kameraansichten (`G1–G7`, `F1–F4`, `H1–H2`).
+1. **Trellis-T0-Pilot produzieren:** die sieben oben genannten Pilot-Assets ingestieren, nachbearbeiten, exportieren, platzieren/testen und die LOD-/Textur-Budgets einmalig kalibrieren. Keine neuen Meshy-Credits für Trellis-abgedeckte Varianten.
+2. **Code-Deduplizierung der Baum-Skripte:** Wiederkehrende Post-Build-Helper (`_match_oak_bark_albedo`, `_plug_root_gap`, `_fix_foliage_and_bark_normals`, `_remove_disconnected_bark_stubs`) mittelfristig aus den einzelnen `tree_*_a/build.py` in ein gemeinsames Helper-Modul unter `tools/blender/` konsolidieren.
+3. **Phase 6 & M1/M2 Welt-Ausbau:** Weitere Ruinenfelder, Pfad-/Küstendetails und atmosphärisches Polishing gemäß Zielbild `M1`/`M2` sowie abschließende blinde Gesamt-Qualitätsabnahme der Landmark-Kameraansichten (`G1–G7`, `F1–F4`, `H1–H2`).
 
 ### GRAS-DURCHBRUCH 2025 — three.js Instancing-Semantik (WICHTIGSTES Wissen dieser Phase)
 

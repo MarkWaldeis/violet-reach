@@ -24,6 +24,8 @@ Inhalt des Staging-Ordners:
 1. **Keine Rohdateien ins Git-Repo einchecken** (`GRAFIK_PLAN.md` Regel 6). Referenzierung in `build.py` erfolgt deterministisch über `VR_MESHY_DIR` (`fantasy_open_world_import\...`) mit SHA-256-Abgleich gegen `manifest.json`.
 2. **Kein Vorbeischmuggeln am Qualitäts-Tor:** Jedes übernommene/abgeleitete 3D-Asset durchläuft weiterhin `build.py` → `tools/vr.py` Prüfblatt & unabhängige Bewertung (`>= 8/10`) → KTX2-Kompression & Meshopt-Export.
 
+**Update 02.12.2026:** Die unten stehenden Meshy-Empfehlungen sind historisch und gelten nicht mehr als automatische Generierungsliste. Für künftige Stamm-, Log-, Snag- und Stumpfvarianten gilt Trellis-first nach `docs/grafik/TRELLIS.md`. Dieses Dokument bleibt vor allem für die bereits bezahlten/übernommenen Fantasy-Bäume, die Canopy-/Laubpipeline, Shader-Blueprints und Texturwiederverwendung relevant.
+
 ---
 
 ## 2. Bäume, Büsche & Farne (Phase 3 & Phase 4 — Direkter Asset- & Pipeline-Gewinn)
@@ -48,7 +50,7 @@ In `blender_reference/tripo_trees.blend` (Kollektion `V3_TRIPO_TEMPLATES`, exakt
 ### 2.2 Meshy-Budget-Ersparnis (Phase 3)
 
 - **Einsparbar:** `trunk_broadleaf_d` aus `queue.json` (und zusätzliche Laubbaum-/Strauch-Variationen) muss nicht über Meshy `image-to-3d` bezahlt werden — `tree_meadow_ancient` / `oak` / `beech` liefern bereits fertige knorrige Stämme. (Hinweis: In `Violet Reach Meshy\trunk_broadleaf_d\` liegt bisher nur das Referenzbild, noch kein bezahltes 3D-Modell.)
-- **Weiterhin über Meshy bauen:** `trunk_acacia_b` und `trunk_baobab_a` (ergänzend zum bereits fertigen Pilot-Stamm `trunk_acacia_a`). Grund: Schirmakazien mit flachem Kronendach und Flaschenstämme prägen laut `GRAFIK_PLAN.md` Abschnitt 4 (Bodenfahrt-Referenz) maßgeblich die Silhouette von Violet Reach und fehlen in *Fantasy open world*. (`snag_dead_a`, `log_fallen_a`, `stump_roots_a` je nach Rest-Budget oder teilweise aus `build_tripo_trees.py`-Technik.)
+- **Nicht mehr automatisch über Meshy bauen:** `trunk_acacia_b` und `trunk_baobab_a` sind inzwischen bereits im Spiel; zusätzliche Acacia-/Baobab-/Broadleaf-/Snag-/Log-/Stumpfvarianten kommen nach dem Trellis-first-Update aus `docs/grafik/TRELLIS.md` oder aus der Canopy-/Kitbash-Pipeline. Meshy ist hier nur noch eine dokumentierte Ausnahme.
 
 ### 2.3 Kronen- & Foliage-Pipeline übernehmen (Phase 4.3)
 

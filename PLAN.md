@@ -109,7 +109,7 @@ Chargen in Phase 3:
 | Stil driftet zwischen 30 Bau-Sessions | Ein Stilhandbuch, eine Materialbibliothek, ein Prüfer-Maßstab |
 | Speicherplatz für große Dateien bei GitHub | `.blend` neu erzeugbar halten, nur Exporte und Prüfblätter speichern |
 
-## 8. Offene Punkte für Waldeis
+## 8. Entscheidungen und offene Punkte für Waldeis
 
-1. Reine Blender-Modellierung ist der Standard. Erlaubt wäre auch: KI-generierte Rohformen (wie in den älteren Projekten) als Ausgangspunkt, die dann in Blender ausgearbeitet werden. Ohne Antwort bleibt es bei reinem Blender.
+1. **Entschieden am 02.12.2026:** KI-generierte Rohformen sind erlaubt, aber nicht als fertige Spielassets. Für die aktuelle Produktionswelle gilt Trellis-first: geeignete Trellis-2-Rohformen werden bevorzugt wiederverwendet und immer in Blender nachbearbeitet; Meshy ist nur noch die dokumentierte Ausnahme für Lücken oder nachgewiesenes Trellis-Versagen. Verbindlich: `docs/grafik/TRELLIS.md` und `GRAFIK_PLAN.md`.
 2. Nur Erkunden (Fliegen und Gehen) oder auch Spielmechanik? Ohne Antwort: nur Erkunden.

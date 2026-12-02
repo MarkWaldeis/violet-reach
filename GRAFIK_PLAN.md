@@ -32,6 +32,8 @@ Die Karte darf umgebaut werden, aber **nie kleiner** als 8 × 8 km und der Aussc
 11. Git: eigener Zweig `grafik/next-level` von `main`. Kleine Commits je Arbeitspaket. Push nur auf diesen Zweig, Draft-PR bei M1 und M2. **Kein Merge nach `main` ohne Marks Zustimmung.** Vor jedem Push die LFS-Größe prüfen; über 800 MB anhalten und fragen.
 12. Zu Beginn `C:\Users\Mark Waldeis\agent-memory\MEMORY.md` lesen, mindestens die Notizen `blender-52-headless` und `meshy`. Am Ende jedes Meilensteins Erkenntnisse über den Skill `agent-memory-repo` festhalten.
 
+**Ergänzung 02.12.2026 — Trellis-first:** Für alle Formen, die in der Trellis-2-Bibliothek vorhanden sind, ist Trellis nach Blender-Nachbearbeitung der Standardlieferant. Meshy ist nur noch die dokumentierte Ausnahme (fehlende Form, Nahkontakt-Hero über Trellis-Qualität, exakte mechanische Vorgaben oder zweimaliges Gate-Scheitern). Der vollständige Audit, die Asset-Prioritäten und die verbindliche Ingestion-/Performance-Pipeline stehen in `docs/grafik/TRELLIS.md`. Neue Meshy-Credits für Trellis-abgedeckte Felsen, Ruinen, Baumstämme, Kristalle, Floating Rocks oder Skyship-Varianten sind nicht erlaubt.
+
 ## 3. Ausgangslage (am 22.11. nachgesehen)
 
 **Umgebung:** Windows 11, Ryzen 5 3600, 48 GB RAM, Radeon RX 6600 (8 GB). Blender 5.2 unter `C:\Program Files\Blender Foundation\Blender 5.2\blender.exe` (nicht im PATH). Node 26, Python 3.14 (`python`, nicht `python3`), ffmpeg, Grok-CLI, Meshy-CLI 0.8.7 eingeloggt. **Ein Meshy-MCP-Server ist in dieser Devin-Installation nicht eingerichtet**; Meshy läuft über die CLI und den Skill `meshy-3d-generation`. KTX-Werkzeuge, ImageMagick und rembg fehlen.
@@ -138,6 +140,8 @@ Je Lesezeichen 1–10 in acht Punkten: Licht und Atmosphäre · Boden · Vegetat
 Als Gegenprobe zu den Noten misst `capture.mjs` je Bildpaar Helligkeit, Kontrast (5.–95. Perzentil), Farbsättigung, Farbton der Grünflächen und des Himmels. Die Werte sind Hinweis, kein Ziel.
 
 ## 7. Meshy-Pipeline
+
+**Geltungsbereich seit 02.12.2026:** Dieser Abschnitt gilt nur noch für begründete Meshy-Ausnahmen. Der Standardweg für geeignete Rohformen ist die Trellis-Pipeline in `docs/grafik/TRELLIS.md` (gltf-transform-Umwandlung, Blender-Nachbearbeitung, LOD-/Textur-Rebudgeting, Gate). Bevor irgendein Schritt in diesem Abschnitt Credits auslöst, muss im Asset-Protokoll stehen, warum kein Trellis-Kandidat oder Blender-Kitbash ausreicht.
 
 Vor dem ersten Aufruf den Skill `meshy-3d-generation` laden und dessen Regeln befolgen (`--format json --no-update-check` an jedem Befehl, `create --async` und danach `wait`, nie doppelt abschicken, Flags mit `--help` prüfen). Abweichung vom Skill: keine Einzelfreigabe durch Mark (Regel 8).
 
@@ -251,27 +255,34 @@ Jedes Asset bekommt in `asset.json` eine Materialklasse (`stone_white`, `rock_ch
 | Eiserne Reserve, nur nach Rückfrage bei Mark | 200 |
 | **Summe** | **2000** |
 
+**Budget-Update 02.12.2026:** `tools/meshy/budget.py summary` zählt aktuell **1023/2000 Credits** aus `ledger.csv` (die Kontostände in einzelnen späten Zeilen sind batchweise/notiert und nicht zeilenweise kumulierbar). Die noch geplanten Queue-Einträge für Ruinen, Obelisk, Pavillon, Rib-Ornament, Trümmer, Kristalle und Floating Rocks werden durch Trellis ersetzt; dadurch bleiben konservativ etwa **387 Credits**, maximal etwa **426 Credits** unausgegeben. Die Posten oben sind deshalb keine automatische Ausgabenliste mehr, sondern eine Obergrenze für echte Ausnahmen und spätere M2-Heroes.
+
 `ledger.csv`: Datum, Asset, Schritt, Meshy-Ressource, Task-ID, Modell, erwartete Credits, tatsächliche Credits, Kontostand danach, Urteil. Vor jedem bezahlten Aufruf rechnet `tools/meshy/budget.py`: bisherige Summe plus Schätzung muss unter der Posten-Grenze und unter 1800 liegen, sonst Abbruch. Weicht ein tatsächlicher Preis von der Preisliste (`https://docs.meshy.ai/api/pricing.md`, gelesen am 22.11.2026) ab, sofort die Tabelle neu rechnen und notieren.
 
 Geht ein Posten zur Neige, wird die Asset-Liste gekürzt (von unten in Abschnitt 9), nicht die Reserve angezapft.
 
 ## 9. Wer baut was
 
-### 9.1 Meshy (36 Assets für den Ausschnitt)
+### 9.1 Trellis-first-Bibliothek und Meshy-Ausnahmen
 
-| Familie | Assets | Klasse |
+**Neue verbindliche Quellenlage seit 02.12.2026:** Die Trellis-2-Lieferung enthält 96 neue, visuell weitgehend brauchbare Rohformen. Sie deckt fast alle noch nicht produzierten Assets der früheren „36 Meshy-Assets“-Liste ab. Der komplette auditierte Katalog mit Maßen, LOD-Dreiecken, Prioritäten A/B/C/X und Batches T0–T3 steht in `docs/grafik/TRELLIS.md`; hier nur die Produktionslogik:
+
+| Familie | Trellis-Nutzung | Meshy-Regel |
 |---|---|---|
-| Stämme ohne Laub | `trunk_acacia_a` (Schirmform, 9–12 m), `trunk_acacia_b` (mehrstämmig, 6–8 m), `trunk_baobab_a` (Flaschenstamm, 10–14 m), `trunk_broadleaf_d` (knorrig gegabelt, 12–16 m), `snag_dead_a`, `log_fallen_a`, `stump_roots_a` | B |
-| Felsbrocken | `boulder_chalk_a/b/c` (1–4 m), `rock_slab_a`, `scree_pile_a`, `shore_rocks_wet_a` | B |
-| Klippen | `cliff_chalk_wall_a/b` (je rund 40 × 25 m), `cliff_chalk_corner_a`, `rock_pillar_chalk_a` (35 m), `arch_sandstone_a` (45 m, Mehransicht) | A |
-| Monumente | `monument_split_disc_a` (Insel, 40 m, Mehransicht), `ruin_wall_a`, `ruin_wall_b` (mit Bogenfenster), `monument_obelisk_a`, `pavilion_shore_a`, `rib_base_ornament_a` (Sockel der Blender-Rippen) | A |
-| Trümmer | `column_broken_a`, `ruin_blocks_a/b`, `capital_fallen_a`, `stair_fragment_a` | B |
-| Kristall | `crystal_giant_a` (8–12 m), `crystal_shards_a` | B |
-| Energie | `energy_core_a` (seltene Landmarke, 10–35 m) | A |
-| Himmel | `skyship_pod_a` (eigener Entwurf, elfenbein mit violettem Band, 60 m), `floating_rock_a` | A |
-| Himmel | `skyship_pod_b`, `floating_rock_b` | B |
+| Holz/Vegetation | `trunk_acacia_c/d`, `trunk_baobab_b`, `trunk_broadleaf_a–d`, Snags, Logs, Stümpfe, Driftwood; Kronen weiterhin aus dem Blender-Canopy-System | keine neuen Stamm-/Log-/Snag-Varianten per Meshy |
+| Felsen/Shore | Chalk- und Sandstone-Boulder, Slabs, Scree, Shore-/River-/Waterfall-Felsen, Lake-Islet | keine neuen kleinen Felsvarianten per Meshy |
+| Cliffs/Canyon | Chalk-/Sandstone-Wände, Corners, Pillars, Canyon-Buttress/Overhang, Cave-Mouth, Terraces | Meshy nur für eine fehlende regionspezifische Hero-Formation |
+| Ruinen/Trümmer | `ruin_wall_b`, Blöcke, Kapitelle, Säulen, Lintels, Paving, Treppen, Doorways, Arches | direkter Ersatz der geplanten Meshy-Queue |
+| Monumente/Heroes | Pavillon, Portalring, Menhir, Obelisken, Rib-Ornamente, Waterfall-Gate, Temple-Ridge | Meshy nur bei exaktem neuem Hero-Design oder zweimaligem Trellis-Gate-Fail |
+| Kristalle/Energie | Giant/Geode/Needle/Shards/Spire/Vein-Shelf; `energy_core_b` nur nach Material-Rebuild | wahrscheinlichste Einzelausnahme: `energy_core_a`, falls Core ein Nah-Hero wird |
+| Sky/Floating | `airship_white_violet_a/b`, Floating Rocks/Island/Blocks, Ship-Hull/Gondola/Fin als Kitbash | Meshy nur für mechanisch exakt neues Schiffsdesign |
 
-Die acht Hero-Objekte für M2 legt die Session nach der M1-Auswertung fest, eines bis zwei je Region laut `world/regions/regions.json` (zum Beispiel Wächtertor im Dornengang, Wasserfalltor am Weißwall, Grat-Tempel an der Mondsichel, Pfeilertor in der Lyrenschlucht).
+Wichtige Klarstellungen:
+
+1. **Trellis-first heißt nicht Roh-first.** Keine Trellis-GLB geht unverändert ins Spiel. Pflicht sind Konvertierung für Blender, Hash-/Provenienzprüfung, Pivot-/Maß-Normalisierung, Material- und Textur-Deduplizierung, LOD-Rebudgeting, Familienbudgets, Review und Performance-Messung nach `docs/grafik/TRELLIS.md`.
+2. **Bereits bezahlte Meshy-Rohmodelle sind versunkene Kosten.** Wenn ein bereits vorhandenes Meshy-Rohmodell und ein Trellis-Kandidat gleich gut sind, entscheidet Qualität/Gate, nicht Dogma. Neu ausgelöst werden darf aber kein Meshy-Task für eine von Trellis abgedeckte Variante.
+3. **Direkte Credit-Vermeidung:** Die geplanten Queue-Einträge `ruin_wall_b`, `monument_obelisk_a`, `pavilion_shore_a`, `rib_base_ornament_a`, `column_broken_a`, `ruin_blocks_a/b`, `capital_fallen_a`, `stair_fragment_a`, `crystal_giant_a`, `crystal_shards_a`, `floating_rock_a/b` werden durch Trellis gedeckt; `energy_core_a` ist der einzige umstrittene Fall. Das vermeidet konservativ etwa 387 und maximal etwa 426 Meshy-Credits.
+4. **M2-Heroes:** Die acht späteren Regions-Heroes werden nicht automatisch bei Meshy bestellt. Zuerst werden `gate_waterfall_a`, `temple_ridge_a`, `portal_ring_a`, `floating_island_a`, Canyon-/Cliff-Heroes und Skyship-Kitbash geprüft. Meshy ist nur für das begründete Restloch vorgesehen.
 
 ### 9.2 Blender, ohne Credits
 
@@ -345,7 +356,7 @@ Das Bodenvideo besteht zu vier Fünfteln aus Vegetation. Hier entscheidet sich M
 
 1. **Gras als Laufzeitsystem** statt GLB-Büschel: Halme je Geländezelle auf der Grafikkarte erzeugt, drei Ringe (nah echte Halme, mittel vereinfachte, fern breite Karten, die in die Bodentextur übergehen), Dichte und Höhe aus der Makrokarte, Farbe aus der Makrokarte plus Variation, Wind, dunkle Halmfüße statt Schattenwurf. Sichtweite auf hoher Stufe mindestens 90 m, lückenloser Übergang in die Fernfarbe.
 2. **Bodenpflanzen:** Farne, großblättrige Stauden, Blumen, Trockengras-Horste als Karten aus Grok-Atlanten, in Gruppen gestreut, zellenweise als feste Instanzpakete.
-3. **Bäume:** fünf Arten aus Meshy-Stämmen und Blender-Kronen (zwei Schirmakazien, Flaschenbaum, zwei Laubbäume), je zwei Kronenvarianten. Laub mit Durchlicht im Gegenlicht, weich gebogenen Normalen, Verdeckung im Kroneninneren, Wind in drei Ebenen (Stamm, Ast, Blatt). Ein gemeinsamer Laub-Atlas für alle Arten.
+3. **Bäume:** fünf Arten aus bereits bezahlten Meshy-Stämmen oder vorzugsweise Trellis-Stämmen und Blender-Kronen (zwei Schirmakazien, Flaschenbaum, zwei Laubbäume), je zwei Kronenvarianten. Laub mit Durchlicht im Gegenlicht, weich gebogenen Normalen, Verdeckung im Kroneninneren, Wind in drei Ebenen (Stamm, Ast, Blatt). Ein gemeinsamer Laub-Atlas für alle Arten.
 4. **Detailstufen:** 0 voll, 1 und 2 reduziert, 3 Fernbild. Umschalten mit Überblendung per Rasterung, damit nichts springt. Schatten nur von Stufe 0 und 1; ferne Bäume bekommen ihren Schatten aus der Makrokarte.
 5. **Verteilung:** Wald, Hain, Wiese, Ufer als Karte; Bäume in Gruppen mit Lichtungen, Unterwuchs an Rändern, nichts auf Wegen, Sand und Fels. Zielgröße im Ausschnitt: einige tausend Bäume, Gras flächendeckend.
 6. Kantenflimmern am Laub bekämpfen (Alpha-Test mit Abdeckungs-Kantenglättung oder zeitliche Glättung), mit den Bildfolgen prüfen.
@@ -356,16 +367,16 @@ Fertig, wenn: „Vegetation" auf G1–G4, F3, H1 mindestens 8, Bodenstrecke im L
 
 Reihenfolge: Felsbrocken und Klippen → Trümmer und Ruinen → Hero-Monumente → Kristall und Energie → Himmelskörper. Je Charge 5–8 Assets:
 
-1. Briefe schreiben, Bilder erzeugen und prüfen (7.2).
-2. 3D erzeugen und Rohmodelle prüfen (7.3, 7.4). Bild- und 3D-Aufrufe einer Charge nacheinander abschicken und gemeinsam abwarten.
-3. Aufbereiten, Tor, Export (7.5).
-4. Ins Spiel setzen, Schleife aus Abschnitt 6.
+1. **Trellis-Charge auswählen:** zuerst T0-Pilot, dann T1/T2/T3 aus `docs/grafik/TRELLIS.md`; je Charge 5–8 Assets, keine automatische Übernahme aller 96.
+2. **Meshy-Ausnahme prüfen:** Nur wenn kein Trellis-/Blender-Kandidat reicht, Brief schreiben, Bild erzeugen und prüfen (7.2), dann 3D erzeugen und Rohmodell prüfen (7.3, 7.4). Die Begründung und vermiedene Credits werden im Asset-Protokoll festgehalten.
+3. **In Blender nachbearbeiten:** Trellis-Import über `gltf-transform ktxdecompress` + `dequantize`, danach Pivot/Maß, lose Teile, Material-Deduplizierung, Textur- und LOD-Rebudgeting, Burial/Integration; dann Tor und Export (7.5 beziehungsweise `TRELLIS.md` Abschnitt 4).
+4. Ins Spiel setzen, Schleife aus Abschnitt 6 inklusive realem Performance-Lauf.
 
 Parallel dazu die Blender-Bauten aus 9.2 (Rippenkrone, Viadukt, Kristallgrube, Lichtsäule) und die Überprüfung der 15 Alt-Assets.
 
 Klippen werden an Steilhängen gesetzt (Platzierung aus der Hangneigung, von Hand an den Lesezeichen nachgeführt), am Fuß mit Geröll und Brocken verdeckt, oben mit Grasüberhang. Der Übergang zum Gelände nutzt dieselben Felstexturen wie Phase 2.
 
-Fertig, wenn: alle Assets aus 9.1 exportiert oder mit Begründung gestrichen sind und „Fels und Bauten" auf G6, G7, F4 mindestens 8 erreicht.
+Fertig, wenn: der T0-Trellis-Pilot sowie die für M1 ausgewählten T1/T2-Assets exportiert oder mit Begründung gestrichen sind und „Fels und Bauten" auf G6, G7, F4 mindestens 8 erreicht.
 
 ### Phase 6 — Bildregie im Ausschnitt, dann M1
 
