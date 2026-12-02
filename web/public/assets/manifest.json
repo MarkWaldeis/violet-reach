@@ -144,6 +144,19 @@
       "material_class": "rock_chalk"
     },
     {
+      "id": "boulder_chalk_b",
+      "category": "rocks",
+      "title": "Kreidefels-Brocken B (Trellis)",
+      "file": "boulder_chalk_b.glb",
+      "size_m": [
+        1.977,
+        2.4,
+        2.09
+      ],
+      "bytes": 1518436,
+      "material_class": "rock_chalk"
+    },
+    {
       "id": "boulder_chalk_c",
       "category": "rocks",
       "title": "Kreidefels-Findling C",

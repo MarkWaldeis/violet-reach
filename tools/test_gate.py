@@ -199,6 +199,26 @@ def main():
         baseline = vr.source_hash(d)
         with patch.object(vr, "sha256", side_effect=lambda p: "changed" if str(p).endswith("vrmeshy.py") else real_sha256(p)):
             results.append(expect("comments and strings do not opt into vrmeshy", [] if vr.source_hash(d) == baseline else ["changed"], None))
+        for statement in ("import vrtrellis", "import vrtrellis as trellis", "from vrtrellis import prepare", "from tools.blender import vrtrellis"):
+            Path(d, "build.py").write_text(statement + "\ndef build(): pass\n")
+            baseline = vr.source_hash(d)
+            with patch.object(vr, "sha256", side_effect=lambda p: "changed" if str(p).endswith("vrtrellis.py") else real_sha256(p)):
+                results.append(expect(statement + " includes trellis helper hash", ["changed"] if vr.source_hash(d) != baseline else [], "changed"))
+            with patch.object(vr, "sha256", side_effect=lambda p: "changed" if str(p).endswith("vrmeshy.py") else real_sha256(p)):
+                results.append(expect(statement + " includes transitive meshy helper hash", ["changed"] if vr.source_hash(d) != baseline else [], "changed"))
+        Path(d, "build.py").write_text('# import vrtrellis\nTEXT = "vrtrellis"\n')
+        baseline = vr.source_hash(d)
+        with patch.object(vr, "sha256", side_effect=lambda p: "changed" if str(p).endswith("vrtrellis.py") else real_sha256(p)):
+            results.append(expect("comments and strings do not opt into vrtrellis", [] if vr.source_hash(d) == baseline else ["changed"], None))
+        Path(d, "build.py").write_text("def build(): pass\n")
+        plain = vr.source_hash(d)
+        Path(d, "trellis.json").write_text('{"asset":"thing","source_glb_sha256":"a"}\n')
+        results.append(expect("trellis.json enters the source hash", ["changed"] if vr.source_hash(d) != plain else [], "changed"))
+        baseline = vr.source_hash(d)
+        Path(d, "trellis.json").write_text('{"asset":"thing","source_glb_sha256":"b"}\n')
+        results.append(expect("edited trellis.json changes the source hash", ["changed"] if vr.source_hash(d) != baseline else [], "changed"))
+        Path(d, "trellis.json").unlink()
+        results.append(expect("hash without trellis.json is the plain source hash", [] if vr.source_hash(d) == plain else ["changed"], None))
         for statement in ("import vrtrees", "import vrtrees as trees", "from vrtrees import build_tree", "from tools.blender import vrtrees"):
             Path(d, "build.py").write_text(statement + "\ndef build(): pass\n")
             baseline = vr.source_hash(d)

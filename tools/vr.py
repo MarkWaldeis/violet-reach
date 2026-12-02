@@ -80,6 +80,9 @@ def source_hash(asset_dir):
     meshy_meta = os.path.join(asset_dir, "meshy.json")
     if os.path.isfile(meshy_meta):
         inputs.append(meshy_meta)
+    trellis_meta = os.path.join(asset_dir, "trellis.json")
+    if os.path.isfile(trellis_meta):
+        inputs.append(trellis_meta)
     tree = ast.parse(Path(inputs[0]).read_text(encoding="utf-8-sig"))
     imports = set()
     for node in ast.walk(tree):
@@ -89,6 +92,12 @@ def source_hash(asset_dir):
             imports.add(node.module.split(".")[-1])
     if "vrmeshy" in imports:
         inputs.append(os.path.join(BLENDER_TOOLS, "vrmeshy.py"))
+    if "vrtrellis" in imports:
+        inputs.append(os.path.join(BLENDER_TOOLS, "vrtrellis.py"))
+        # vrtrellis deliberately reuses the Meshy hygiene/material helpers; its hash is
+        # incomplete unless that transitive implementation dependency is pinned too.
+        if "vrmeshy" not in imports:
+            inputs.append(os.path.join(BLENDER_TOOLS, "vrmeshy.py"))
     if "vrmeshytree" in imports:
         inputs.append(os.path.join(BLENDER_TOOLS, "vrmeshytree.py"))
     if "vrmeshfix" in imports:
