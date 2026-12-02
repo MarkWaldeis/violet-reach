@@ -6,7 +6,7 @@ import {
 } from "three/webgpu";
 import { float, vec3, vec4 } from "three/tsl";
 import {
-  applyAssetDetailMap, DETAIL_CLASS_TUNING, detailClassForMaterial, detailMapsTestHooks, detailTuningForAsset,
+  applyAssetDetailMap, DETAIL_CLASS_TUNING, detailClassForAsset, detailClassForMaterial, detailMapsTestHooks, detailTuningForAsset,
   MINERAL_WEATHERING, mineralWeathering, prepareDetailMapsForAssets,
 } from "../src/detail-maps.ts";
 
@@ -77,6 +77,35 @@ test("mixed foliage assets skip leaf detail and use bark detail on woody primiti
   assert.equal(detailClassForMaterial("foliage", "trunk_acacia_wood"), "bark");
   assert.equal(detailClassForMaterial("bark", "Material_0"), "bark");
   assert.equal(detailClassForMaterial(undefined, "V3_mat_bark_tree_meadow_oak"), undefined);
+});
+
+test("Trellis pilot fallbacks use existing detail classes without guessing the mixed-material airship", () => {
+  detailMapsTestHooks.reset();
+  const cases = [
+    ["boulder_chalk_b", "rock_chalk"],
+    ["cliff_chalk_wall_c", "rock_chalk"],
+    ["ruin_arch_a", "stone_white"],
+    ["crystal_giant_a", "crystal"],
+    ["stump_roots_b", "bark"],
+    ["trunk_broadleaf_a", "bark"],
+  ] as const;
+  for (const cls of new Set(cases.map(([, cls]) => cls))) {
+    detailMapsTestHooks.registerDetailClass(cls, makeLoadedDetail(0.6, 0.85));
+  }
+  for (const [assetId, cls] of cases) {
+    assert.equal(detailClassForAsset(assetId), cls);
+    const base = new MeshStandardMaterial({ roughness: 0.82 });
+    assert.notEqual(applyAssetDetailMap(base, assetId), base, `${assetId} uses the existing ${cls} detail path`);
+  }
+
+  assert.equal(detailClassForAsset("airship_white_violet_a"), undefined);
+  const airshipBase = new MeshStandardMaterial({ roughness: 0.5 });
+  assert.equal(applyAssetDetailMap(airshipBase, "airship_white_violet_a"), airshipBase, "painted metal/cloth must not inherit stone detail by name size or colour guess");
+
+  detailMapsTestHooks.registerAssetClass("ruin_arch_a", "sandstone");
+  detailMapsTestHooks.registerDetailClass("sandstone", makeLoadedDetail(0.6, 0.85));
+  assert.equal(detailClassForAsset("ruin_arch_a"), "sandstone", "manifest metadata remains authoritative over the integration fallback");
+  detailMapsTestHooks.reset();
 });
 
 test("detail patch clones once per base material/class, preserves alpha/PBR flags and never mutates the base", () => {

@@ -59,6 +59,12 @@ function footprint(p: PlacementLike): ContactShape | null {
     case "lake_shore_a": return { x: p.x, z: p.z, rx: 20.0, rz: 8.0, yaw, strength: 0.42 };
     case "arch_sandstone_a": return { x: p.x, z: p.z, rx: 12.0, rz: 4.5, yaw, strength: 0.38 };
     case "shore_rocks_wet_a": return { x: p.x, z: p.z, rx: 3.2 * scale, rz: 2.6 * scale, yaw, strength: 0.82 };
+    // Exact Trellis T0 fallback footprints for moderate hardscape that may be placed at the
+    // south-bay waterline. Huge cliff modules, wood props and airborne assets stay out of the
+    // coarse ellipse fallback; exact waterlines should come from the offline contour artifact.
+    case "boulder_chalk_b": return { x: p.x, z: p.z, rx: 1.0 * scale, rz: 1.2 * scale, yaw, strength: 0.64 };
+    case "ruin_arch_a": return { x: p.x, z: p.z, rx: 3.75 * scale, rz: 0.85 * scale, yaw, strength: 0.38 };
+    case "crystal_giant_a": return { x: p.x, z: p.z, rx: 2.65 * scale, rz: 2.75 * scale, yaw, strength: 0.58 };
     default: return null;
   }
 }

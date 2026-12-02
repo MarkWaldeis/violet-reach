@@ -46,6 +46,9 @@ function footprint(p: PlacementLike): ContactShape | null {
     case "arch_sandstone_a": return { x, z, rx: 12.0, rz: 4.5, yaw, strength: 0.30, range: 1.7 };
     case "column_white_a": return { x, z, rx: 2.15 * scale, rz: 2.05 * scale, yaw, strength: 0.48, range: 1.2 };
     case "ruin_wall_a": return { x, z, rx: 3.1 * scale, rz: 0.62 * scale, yaw, strength: 0.42, range: 0.9 };
+    // The Trellis pilot arch is open masonry: keep the fallback footprint slightly inside
+    // its 8 x 2 m extent and weaker than a solid wall rather than painting a black ellipse.
+    case "ruin_arch_a": return { x, z, rx: 3.75 * scale, rz: 0.82 * scale, yaw, strength: 0.34, range: 1.0 };
     case "monument_split_disc_a": return { x, z, rx: 10.0 * scale, rz: 7.0 * scale, yaw, strength: 0.30, range: 2.2 };
 
     // Hard rock/mineral contact objects. Tree trunks, logs, stumps and huge cliff modules are
@@ -53,12 +56,16 @@ function footprint(p: PlacementLike): ContactShape | null {
     // would turn into massive visible ellipses rather than local contact shading.
     case "shore_rocks_wet_a": return { x, z, rx: 1.45 * scale, rz: 1.25 * scale, yaw, strength: 0.56, range: 0.85 };
     case "boulder_chalk_a": return { x, z, rx: 1.25 * scale, rz: 0.85 * scale, yaw, strength: 0.48, range: 0.75 };
+    case "boulder_chalk_b": return { x, z, rx: 1.0 * scale, rz: 1.2 * scale, yaw, strength: 0.48, range: 0.75 };
     case "boulder_chalk_c": return { x, z, rx: 1.05 * scale, rz: 0.62 * scale, yaw, strength: 0.48, range: 0.70 };
     case "rock_slab_a": return { x, z, rx: 1.95 * scale, rz: 1.65 * scale, yaw, strength: 0.40, range: 0.70 };
     case "rock_pillar_chalk_a": return { x, z, rx: 5.2 * scale, rz: 3.8 * scale, yaw, strength: 0.34, range: 1.8 };
     case "scree_pile_a": return { x, z, rx: 1.75 * scale, rz: 1.70 * scale, yaw, strength: 0.30, range: 0.55 };
     case "crystal_cluster_b": return { x, z, rx: 1.65 * scale, rz: 1.35 * scale, yaw, strength: 0.46, range: 0.85 };
     case "crystal_spire_a": return { x, z, rx: 1.70 * scale, rz: 1.45 * scale, yaw, strength: 0.48, range: 0.85 };
+    // The giant crystal has a broad but mineral-solid foot; keep the ellipse inside the
+    // published 6.3 x 6.6 m extent so sloped edges do not become a large dark stain.
+    case "crystal_giant_a": return { x, z, rx: 2.65 * scale, rz: 2.75 * scale, yaw, strength: 0.44, range: 1.0 };
     default: return null;
   }
 }
