@@ -27,6 +27,19 @@
       "material_class": "crystal"
     },
     {
+      "id": "crystal_giant_b",
+      "category": "crystals",
+      "title": "Violetter Riesenkristall B (Trellis)",
+      "file": "crystal_giant_b.glb",
+      "size_m": [
+        5.23,
+        4.623,
+        9.034
+      ],
+      "bytes": 1617684,
+      "material_class": "crystal"
+    },
+    {
       "id": "crystal_spire_a",
       "category": "crystals",
       "title": "Violet Fault Spire",

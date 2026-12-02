@@ -1,0 +1,56 @@
+{
+  "id": "crystal_giant_b",
+  "category": "crystals",
+  "title": "Violetter Riesenkristall B (Trellis)",
+  "description": "Große Trellis-2-Violettkristallvariante (~5,23 × 4,63 × 9,04 m inklusive Einbettung) mit schief aufgerichteter Hauptspitze, kleineren basalen Prismen und hellem Steinsockel. XY-zentriert, Pivot auf der Bodenebene, die vorhandene negative Einbettung von -0,15 m bleibt erhalten. Die schwarze Trellis-Emissionstextur wird auditiert entfernt und die Emission auf 0 neutralisiert; kein künstlicher Bloom. Die texturgesteuerte Roughness bleibt weitgehend erhalten (glänzendere Kristallfacetten, matterer Steinsockel in demselben gemischten Material) mit einer konservativen Untergrenze um 0,25; Metall 0,0, kein Grading. meshy_class B wird bewusst nur als Kompatibilitätsschlüssel für den vorhandenen UV-/texturerhaltenden Exportpfad genutzt; die Herkunft ist Trellis, nicht Meshy. Roh-LOD1/2 mit duplizierten Textursets werden verworfen, die Spiel-LODs entstehen später aus LOD0 mit gemeinsamen Texturen.",
+  "target_size_m": [
+    5.23,
+    4.63,
+    9.04
+  ],
+  "lod_triangles": [
+    5000,
+    1600,
+    500
+  ],
+  "texture_size": 1024,
+  "meshy_class": "B",
+  "material_class": "crystal",
+  "texture_format": "ktx2",
+  "status": "exported",
+  "builder": "team-trellis-heroes-r1",
+  "review": {
+    "reviewer": "independent-hero-review-r1",
+    "scores": {
+      "silhouette": 9,
+      "form_detail": 9,
+      "material": 8,
+      "scale": 10,
+      "style": 9,
+      "defects": 8
+    },
+    "notes": "Approved narrowly. Fresh non-draft sheet matches the external reference: strong leaning monolith, clustered basal prisms, correct giant scale and violet crystal/matte stone contrast. The narrow black inter-crystal seams and pinprick pits read as deep angular cavities and porous mineral texture rather than missing mesh at gameplay scale; read-only mesh inspection also found the final mesh watertight with zero boundary/nonmanifold edges. Pale crumpled areas are consistent with the reference's milky mineral inclusions, though they remain a minor close-up polish item.",
+    "round": 1,
+    "source_sha256": "3a70f53ce96c9c05673c7281288e3f37e609aa83a7bd11b87dc03ba868a20b8f",
+    "sheet_sha256": "7b789c6d06eb55b257e79ef33dbadeb4bcfef6c5357320d783f09eed3d78884e"
+  },
+  "review_rounds": 1,
+  "size_m": [
+    5.23,
+    4.623,
+    9.034
+  ],
+  "export": {
+    "file": "export/crystal_giant_b.glb",
+    "bytes": 1617684,
+    "sha256": "dd45e749af7f50fb943fa4ef114078318915d1ac6350532d466ac4378ab8dd29",
+    "source_sha256": "3a70f53ce96c9c05673c7281288e3f37e609aa83a7bd11b87dc03ba868a20b8f",
+    "sheet_sha256": "7b789c6d06eb55b257e79ef33dbadeb4bcfef6c5357320d783f09eed3d78884e",
+    "lod_triangles": [
+      5000,
+      1600,
+      500
+    ],
+    "texture_size": 1024
+  }
+}
