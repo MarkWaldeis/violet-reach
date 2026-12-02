@@ -523,6 +523,30 @@
     "island_shoal_a": {
       "maxDistance": 1400,
       "shadowLODs": 1
+    },
+    "stump_roots_b": {
+      "maxDistance": 420,
+      "shadowLODs": 1
+    },
+    "boulder_chalk_b": {
+      "maxDistance": 520,
+      "shadowLODs": 1
+    },
+    "ruin_arch_a": {
+      "maxDistance": 700,
+      "shadowLODs": 1
+    },
+    "crystal_giant_a": {
+      "maxDistance": 850,
+      "shadowLODs": 1
+    },
+    "cliff_chalk_wall_c": {
+      "maxDistance": 900,
+      "shadowLODs": 1
+    },
+    "airship_white_violet_a": {
+      "maxDistance": 1700,
+      "shadowLODs": 0
     }
   },
   "effects": {
