@@ -211,12 +211,12 @@ function bakeSegmentDistance(segments, resolution = 256) {
 }
 
 const ids = process.argv.slice(2);
-const wanted = ids.length ? ids : ['island_shoal_a', 'monument_split_disc_a', 'stair_terrace_a', 'arch_sandstone_a', 'bridge_arch_a', 'gate_white_a', 'lake_shore_a', 'shore_rocks_wet_a', 'rock_slab_a'];
+const wanted = ids.length ? ids : ['island_shoal_a', 'monument_split_disc_a', 'stair_terrace_a', 'arch_sandstone_a', 'bridge_arch_a', 'gate_white_a', 'lake_shore_a', 'shore_rocks_wet_a', 'rock_slab_a', 'boulder_chalk_b'];
 const placements = JSON.parse(readFileSync(join(ROOT, 'world/placements.json'), 'utf8')).placements.filter((p) => !p.scatter && wanted.includes(p.asset));
 mkdirSync(OUT, { recursive: true });
 const colors = ['#e41a1c', '#377eb8', '#4daf4a', '#984ea3', '#ff7f00', '#ffff33', '#a65628'];
 const report = [];
-const strengths = { island_shoal_a: 1.0, monument_split_disc_a: 0.92, bridge_arch_a: 0.68, gate_white_a: 0.72, stair_terrace_a: 0.55, lake_shore_a: 0.42, arch_sandstone_a: 0.38, shore_rocks_wet_a: 0.82, rock_slab_a: 0.55 };
+const strengths = { island_shoal_a: 1.0, monument_split_disc_a: 0.92, bridge_arch_a: 0.68, gate_white_a: 0.72, stair_terrace_a: 0.55, lake_shore_a: 0.42, arch_sandstone_a: 0.38, shore_rocks_wet_a: 0.82, rock_slab_a: 0.55, boulder_chalk_b: 0.62 };
 const contactSegments = [];
 let minSX = Infinity, maxSX = -Infinity, minSZ = Infinity, maxSZ = -Infinity;
 const bodies = [];
