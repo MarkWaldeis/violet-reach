@@ -1,0 +1,23 @@
+{
+  "id": "boulder_chalk_b",
+  "category": "rocks",
+  "title": "Kreidefels-Brocken B (Trellis)",
+  "description": "Stufig-kantiger Trellis-2-Kreidefels (~1,98 Ã— 2,40 Ã— 2,09 m inklusive Einbettung) mit horizontalen SchichtbÃ¤nken, verwitterten Bruchkanten und matter Kreidefarbe Richtung canyon_chalk #BCB296. XY-zentriert, Pivot auf der Bodenebene, die vorhandene negative Einbettung von -0,30 m bleibt erhalten. Rauheit â‰¥ 0,60, Metall 0,0, keine Emission. meshy_class B wird bewusst nur als KompatibilitÃ¤tsschlÃ¼ssel fÃ¼r den vorhandenen UV-/texturerhaltenden Exportpfad genutzt; die Herkunft ist Trellis, nicht Meshy. Roh-LOD1/2 mit duplizierten Textursets werden verworfen, die Spiel-LODs entstehen spÃ¤ter aus LOD0 mit gemeinsamen Texturen.",
+  "target_size_m": [
+    1.98,
+    2.4,
+    2.09
+  ],
+  "lod_triangles": [
+    3500,
+    1200,
+    450
+  ],
+  "texture_size": 1024,
+  "meshy_class": "B",
+  "material_class": "rock_chalk",
+  "texture_format": "ktx2",
+  "status": "blender_review",
+  "builder": "team-trellis-assets-r1",
+  "review": null
+}
