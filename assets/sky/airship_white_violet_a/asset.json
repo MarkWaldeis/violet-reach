@@ -1,0 +1,23 @@
+{
+  "id": "airship_white_violet_a",
+  "category": "sky",
+  "title": "Weiß-violettes Luftschiff A (Trellis)",
+  "description": "Horizontales Trellis-2-Hero-Luftschiff (~48,02 × 18,62 × 31,13 m inklusive Steuerflossen) mit weiß-elfenbeinfarbenem Rumpf, violettem Seitenband und ocker/goldenen Heckflossen. Orientierung bleibt raw-konsistent: Längsachse X, Bug Richtung +X, Heck/Flossen Richtung -X, Dorsalseite +Z. Als Floating-Asset wird ein voller XYZ-Bounds-Centre-Pivot im Ursprung verwendet (Z also bewusst symmetrisch um 0), nicht ground burial und kein burial_skirt. Die schwarze Trellis-Emission wird entfernt; Rauheit ≥ 0,55, Metall 0,0, kein Grading. Kein material_class, weil Rumpf, Band und Flossen ein gemischtes texturgesteuertes Material bilden und keine einzelne Projektmaterialklasse eindeutig ist. meshy_class B wird bewusst nur als Kompatibilitätsschlüssel für den vorhandenen UV-/texturerhaltenden Exportpfad genutzt; die Herkunft ist Trellis, nicht Meshy. Roh-LOD1/2 mit duplizierten Textursets werden verworfen, die Spiel-LODs inklusive Fern-LOD3 entstehen später aus LOD0 mit gemeinsamen Texturen.",
+  "target_size_m": [
+    48.02,
+    18.62,
+    31.13
+  ],
+  "lod_triangles": [
+    8000,
+    3000,
+    900,
+    300
+  ],
+  "texture_size": 1024,
+  "meshy_class": "B",
+  "texture_format": "ktx2",
+  "status": "blender_review",
+  "builder": "team-trellis-heroes-r1",
+  "review": null
+}

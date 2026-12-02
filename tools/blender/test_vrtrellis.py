@@ -14,9 +14,11 @@ import sys
 import tempfile
 
 import bpy
+from mathutils import Vector
 
 sys.path.insert(0, str(Path(__file__).parent))
 import vrlib
+import vrreview
 import vrtrellis
 
 ASSET_ID = "trellis_cube_test"
@@ -50,7 +52,7 @@ def textured_material(name, rgba):
     return mat
 
 
-def write_trellis_json(asset_dir, glb_sha, png_sha, override_glb_sha=None):
+def write_trellis_json(asset_dir, glb_sha, png_sha, override_glb_sha=None, target_lods=(12, 8, 4)):
     meta = {
         "asset": ASSET_ID,
         "source_type": "trellis2",
@@ -78,7 +80,7 @@ def write_trellis_json(asset_dir, glb_sha, png_sha, override_glb_sha=None):
         },
         "lod_rebudget": {
             "source_lod_triangles": [12, 12, 12],
-            "target_lod_triangles": [12, 8, 4],
+            "target_lod_triangles": list(target_lods),
         },
     }
     (asset_dir / "trellis.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
@@ -125,6 +127,10 @@ with tempfile.TemporaryDirectory() as work:
     except SystemExit as exc:
         assert "sha256" in str(exc), exc
     write_trellis_json(asset_dir, glb_sha, png_sha)
+    vrtrellis.validate_source(str(asset_dir))
+    write_trellis_json(asset_dir, glb_sha, png_sha, target_lods=(12, 8, 4, 2))
+    vrtrellis.validate_source(str(asset_dir))
+    write_trellis_json(asset_dir, glb_sha, png_sha)
 
     clear_blend_data()
     objs = vrtrellis.load_lod0(str(asset_dir))
@@ -166,5 +172,32 @@ with tempfile.TemporaryDirectory() as work:
     rlo, rhi = vrlib.world_bounds([rotated])
     assert max(rhi.x - rlo.x, rhi.y - rlo.y, rhi.z - rlo.z) <= 1.0 + 1e-4, (tuple(rlo), tuple(rhi))
 
-print("PASS: Trellis validation, conversion, LOD0 filtering, negative-embed normalisation, "
-      "material finishing and SOURCE linking")
+    # Floating/sky assets use a full bounds-centre pivot instead of ground burial: after
+    # transform-apply the origin is the centre of the exact XYZ bounds, so z is symmetric.
+    bpy.ops.mesh.primitive_cube_add(size=2.0, location=(4.0, -2.0, 7.0))
+    floating = bpy.context.object
+    vrtrellis.normalize([floating], size_m=(2.0, 2.0, 2.0), pivot="center")
+    flo, fhi = vrlib.world_bounds([floating])
+    assert abs((flo.x + fhi.x) / 2) < 1e-5, (tuple(flo), tuple(fhi))
+    assert abs((flo.y + fhi.y) / 2) < 1e-5, (tuple(flo), tuple(fhi))
+    assert abs((flo.z + fhi.z) / 2) < 1e-5, (tuple(flo), tuple(fhi))
+    assert abs(flo.z + 1.0) < 1e-5 and abs(fhi.z - 1.0) < 1e-5, (tuple(flo), tuple(fhi))
+    try:
+        vrtrellis.normalize([floating], pivot="sideways")
+        raise AssertionError("invalid pivot mode was accepted")
+    except ValueError as exc:
+        assert "pivot" in str(exc), exc
+
+    # The review-sheet ground override is explicit and finite; without it the historical
+    # z=0/context behaviour is unchanged.
+    assert vrreview.ground_z({}, Vector((0, 0, 0)), False) == 0.0
+    assert vrreview.ground_z({}, Vector((0, 0, -3.0)), True) == -3.02
+    assert vrreview.ground_z({"vr_review_ground_z": -7.5}, Vector((0, 0, -3.0)), False) == -7.5
+    try:
+        vrreview.ground_z({"vr_review_ground_z": float("nan")}, Vector((0, 0, 0)), False)
+        raise AssertionError("non-finite review ground override was accepted")
+    except ValueError as exc:
+        assert "finite" in str(exc), exc
+
+print("PASS: Trellis validation, conversion, LOD0 filtering, negative-embed/centre-pivot "
+      "normalisation, material finishing, review overrides and SOURCE linking")

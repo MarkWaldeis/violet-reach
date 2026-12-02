@@ -1,0 +1,23 @@
+{
+  "id": "crystal_giant_a",
+  "category": "crystals",
+  "title": "Violetter Riesenkristall A (Trellis)",
+  "description": "Großer Trellis-2-Violettkristall-Verbund (~6,31 × 6,57 × 10,04 m inklusive Einbettung) mit dominanter Hauptspitze, seitlichen Prismen und hellem Steinsockel. XY-zentriert, Pivot auf der Bodenebene, die vorhandene negative Einbettung von -0,15 m bleibt erhalten. Die schwarze Trellis-Emissionstextur wird auditiert entfernt und die Emission auf 0 neutralisiert; kein künstlicher Bloom. Die texturgesteuerte Roughness bleibt weitgehend erhalten (glänzendere Kristallfacetten, matterer Steinsockel in demselben gemischten Material) mit einer konservativen Untergrenze von 0,25; Metall 0,0, kein Grading. meshy_class B wird bewusst nur als Kompatibilitätsschlüssel für den vorhandenen UV-/texturerhaltenden Exportpfad genutzt; die Herkunft ist Trellis, nicht Meshy. Roh-LOD1/2 mit duplizierten Textursets werden verworfen, die Spiel-LODs entstehen später aus LOD0 mit gemeinsamen Texturen.",
+  "target_size_m": [
+    6.31,
+    6.57,
+    10.04
+  ],
+  "lod_triangles": [
+    5000,
+    1600,
+    500
+  ],
+  "texture_size": 1024,
+  "meshy_class": "B",
+  "material_class": "crystal",
+  "texture_format": "ktx2",
+  "status": "blender_review",
+  "builder": "team-trellis-heroes-r1",
+  "review": null
+}

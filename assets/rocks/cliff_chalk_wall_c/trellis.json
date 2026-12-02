@@ -1,0 +1,68 @@
+{
+  "asset": "cliff_chalk_wall_c",
+  "source_type": "trellis2",
+  "source_glb_sha256": "d5858e7ed51e9f5b715168ed38506fc315258085b0f4e4356dbe865012e2d073",
+  "source_png_sha256": "adcbaa9300fdd9da04155a6836f859fa51ccb3fe241dd6527e37042cc4f57224",
+  "catalog_version": "2026-12-02",
+  "catalog_file": "trellis_asset_catalog.csv",
+  "raw_glb_path": "Violet Reach 3D Assets/cliff_chalk_wall_c.glb",
+  "reference_png_path": "Violet Reach 3D Assets/cliff_chalk_wall_c.png",
+  "trellis_priority": "A",
+  "trellis_batch": "T0",
+  "meshy_credits_avoided": 39,
+  "meshy_exception": false,
+  "meshy_class_compatibility": "asset.json uses meshy_class B only because export_asset.py treats that key as the existing UV/texture-preserving no-rebake path; no Meshy generation or Meshy credit use is involved.",
+  "source_catalog": {
+    "size_m": [
+      34.0,
+      33.06,
+      30.0
+    ],
+    "min_height_m": -0.301,
+    "lod_triangles": [
+      29943,
+      9994,
+      3000
+    ],
+    "texture_max_width": 2048,
+    "per_lod_materials": true
+  },
+  "conversion": {
+    "tool": "node web/node_modules/@gltf-transform/cli/bin/cli.js",
+    "steps": [
+      {
+        "command": "ktxdecompress",
+        "input": "raw_glb",
+        "output": "temp_png.glb"
+      },
+      {
+        "command": "dequantize",
+        "input": "temp_png.glb",
+        "output": "temp_blender.glb"
+      }
+    ],
+    "temporary_files": "Converted GLBs exist only in an automatically deleted temp directory; they are never copied into the repository or the immutable raw library.",
+    "imported_lods": [
+      "LOD0"
+    ],
+    "discarded_lods": [
+      "LOD1",
+      "LOD2"
+    ],
+    "discard_reason": "The raw delivery duplicates materials and texture sets per LOD. This first pipeline version keeps only LOD0 as SOURCE; export_asset.py later recreates the game LOD chain from LOD0 with shared textures."
+  },
+  "lod_rebudget": {
+    "source_lod_triangles": [
+      29943,
+      9994,
+      3000
+    ],
+    "target_lod_triangles": [
+      16000,
+      6000,
+      2000
+    ],
+    "family_budget": "Große Cliffs/Canyon: LOD0 12k-20k, LOD1 5k-8k, LOD2 1.5k-3k",
+    "method": "UV-preserving decimation in the existing meshy_class B compatibility export path, with one shared 2048 texture set."
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "id": "ruin_arch_a",
+  "category": "monuments",
+  "title": "Ruinenbogen A (Trellis)",
+  "description": "Verwitterter Trellis-2-Kalksteinbogen (~7,99 × 2,04 × 6,94 m inklusive Einbettung) mit erhaltenem Durchgang, gebrochener Mauerkrone und poröser monumentweißer Oberfläche. XY-zentriert, Pivot auf der Bodenebene, die vorhandene negative Einbettung von -0,20 m bleibt erhalten; es wird kein zusätzlicher burial_skirt erzeugt und die Bogenöffnung nicht verändert. BaseColor nur konservativ Richtung monument_white #E8DABE gegradet, Rauheit ≥ 0,58, Metall 0,0, keine Emission. meshy_class B wird bewusst nur als Kompatibilitätsschlüssel für den vorhandenen UV-/texturerhaltenden Exportpfad genutzt; die Herkunft ist Trellis, nicht Meshy. Roh-LOD1/2 mit duplizierten Textursets werden verworfen, die Spiel-LODs entstehen später aus LOD0 mit gemeinsamen Texturen.",
+  "target_size_m": [
+    7.99,
+    2.04,
+    6.94
+  ],
+  "lod_triangles": [
+    9000,
+    3200,
+    1000
+  ],
+  "texture_size": 1024,
+  "meshy_class": "B",
+  "material_class": "stone_white",
+  "texture_format": "ktx2",
+  "status": "blender_review",
+  "builder": "team-trellis-heroes-r1",
+  "review": null
+}

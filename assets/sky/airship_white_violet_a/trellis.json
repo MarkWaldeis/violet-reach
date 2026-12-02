@@ -1,0 +1,69 @@
+{
+  "asset": "airship_white_violet_a",
+  "source_type": "trellis2",
+  "source_glb_sha256": "44f65140a894b201f69351247070708de683a3729deb827fae0577019d1c026e",
+  "source_png_sha256": "7c5d00091cf5e9b58d78d2a8685d2b61f8a7304614ce7d987077d70c347946d7",
+  "catalog_version": "2026-12-02",
+  "catalog_file": "trellis_asset_catalog.csv",
+  "raw_glb_path": "Violet Reach 3D Assets/airship_white_violet_a.glb",
+  "reference_png_path": "Violet Reach 3D Assets/airship_white_violet_a.png",
+  "trellis_priority": "A",
+  "trellis_batch": "T0",
+  "meshy_credits_avoided": 39,
+  "meshy_exception": false,
+  "meshy_class_compatibility": "asset.json uses meshy_class B only because export_asset.py treats that key as the existing UV/texture-preserving no-rebake path; no Meshy generation or Meshy credit use is involved.",
+  "source_catalog": {
+    "size_m": [
+      48.02,
+      18.62,
+      31.13
+    ],
+    "min_height_m": -0.007,
+    "lod_triangles": [
+      31414,
+      9865,
+      2955
+    ],
+    "texture_max_width": 2048,
+    "per_lod_materials": true
+  },
+  "conversion": {
+    "tool": "node web/node_modules/@gltf-transform/cli/bin/cli.js",
+    "steps": [
+      {
+        "command": "ktxdecompress",
+        "input": "raw_glb",
+        "output": "temp_png.glb"
+      },
+      {
+        "command": "dequantize",
+        "input": "temp_png.glb",
+        "output": "temp_blender.glb"
+      }
+    ],
+    "temporary_files": "Converted GLBs exist only in an automatically deleted temp directory; they are never copied into the repository or the immutable raw library.",
+    "imported_lods": [
+      "LOD0"
+    ],
+    "discarded_lods": [
+      "LOD1",
+      "LOD2"
+    ],
+    "discard_reason": "The raw delivery duplicates materials and texture sets per LOD. This first pipeline version keeps only LOD0 as SOURCE; export_asset.py later recreates the game LOD chain from LOD0 with shared textures."
+  },
+  "lod_rebudget": {
+    "source_lod_triangles": [
+      31414,
+      9865,
+      2955
+    ],
+    "target_lod_triangles": [
+      8000,
+      3000,
+      900,
+      300
+    ],
+    "family_budget": "Skyships/Floating: LOD0 3k-12k, LOD1 1k-4k, LOD2 300-1k plus Fernimpostor/LOD3",
+    "method": "UV-preserving decimation in the existing meshy_class B compatibility export path, with one shared 1024 texture set and a fourth far LOD for sky readability."
+  }
+}
