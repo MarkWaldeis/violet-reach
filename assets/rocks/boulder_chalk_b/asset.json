@@ -17,7 +17,40 @@
   "meshy_class": "B",
   "material_class": "rock_chalk",
   "texture_format": "ktx2",
-  "status": "blender_review",
+  "status": "exported",
   "builder": "team-trellis-assets-r1",
-  "review": null
+  "review": {
+    "reviewer": "independent-t0-review-r1",
+    "scores": {
+      "silhouette": 8,
+      "form_detail": 8,
+      "material": 8,
+      "scale": 9,
+      "style": 9,
+      "defects": 8
+    },
+    "notes": "Stepped chalk silhouette matches the reference and Violet Reach canyon style; scale reads correctly against the 1.8 m figure. Layered matte chalk is convincing though somewhat cool and mottled in closeup. A few tiny dark pinholes remain, but no blocking seam, floating geometry, or major bake defect.",
+    "round": 1,
+    "source_sha256": "7bc856f1c15bfcaa64ab78013537153dd5d7ee7d34fc1d8b3abb6056dd741855",
+    "sheet_sha256": "3092a9e966a4f0e1b569cfe900b00ec58527b6dfd1cbc03341b88c614038b1fa"
+  },
+  "review_rounds": 1,
+  "size_m": [
+    1.977,
+    2.4,
+    2.09
+  ],
+  "export": {
+    "file": "export/boulder_chalk_b.glb",
+    "bytes": 1518436,
+    "sha256": "69f932ae9f1c52cfa0bb582decf679e8915478c8aa885e75065e9711499bb382",
+    "source_sha256": "7bc856f1c15bfcaa64ab78013537153dd5d7ee7d34fc1d8b3abb6056dd741855",
+    "sheet_sha256": "3092a9e966a4f0e1b569cfe900b00ec58527b6dfd1cbc03341b88c614038b1fa",
+    "lod_triangles": [
+      3500,
+      1200,
+      450
+    ],
+    "texture_size": 1024
+  }
 }
