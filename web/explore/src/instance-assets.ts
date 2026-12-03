@@ -34,9 +34,13 @@ export function contactBaseFade(assetId: string): number {
   if (/^rock_pillar_chalk_/.test(assetId)) return 2.6;
   if (/^monument_rib_crown_/.test(assetId)) return 2.2;
   if (/^island_shoal_/.test(assetId)) return 1.6;
+  if (/^portal_trilithon_violet_/.test(assetId)) return 1.25;
   if (/^(gate_white_|bridge_arch_|stair_terrace_|arch_sandstone_|column_white_|ruin_wall_|lake_shore_)/.test(assetId)) return 1.05;
   if (/^(crystal_cluster_|crystal_spire_)/.test(assetId)) return 0.75;
+  if (/^statue_hooded_/.test(assetId)) return 0.65;
+  if (/^plinth_stepped_/.test(assetId)) return 0.45;
   if (/^(shore_rocks_wet_|boulder_chalk_|rock_slab_|scree_pile_)/.test(assetId)) return 0.42;
+  if (/^marker_stone_/.test(assetId)) return 0.25;
   return 0;
 }
 
@@ -304,7 +308,7 @@ export class InstanceAssets {
               // Most GLB mineral exports are double-sided even when they are closed opaque solids.
               // Culling their backfaces nearly halves the fill cost of bridge/gate/cliff interiors;
               // alpha-tested leaf cards and translucent materials deliberately keep DoubleSide.
-              if (baseMat?.side === DoubleSide && baseMat.alphaTest === 0 && !baseMat.transparent) baseMat.side = FrontSide;
+              if (baseMat?.side === DoubleSide && baseMat.alphaTest === 0 && !baseMat.transparent && !/^(bush_lavender_|tent_|banner_pole_)/.test(id)) baseMat.side = FrontSide;
               let mat = detailMaps && baseMat ? applyAssetDetailMap(baseMat, id, baseFade > 0 ? contactBand(contactStart, baseFade).below : undefined) : baseMat;
               if (mat && isFoliage(mat)) {
                 configureFoliageTextureFiltering(mat);

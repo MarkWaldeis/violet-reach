@@ -1,0 +1,56 @@
+{
+  "id": "statue_hooded_standing_a",
+  "category": "monuments",
+  "title": "Kapuzenstatue Stehend A",
+  "description": "Hohe stehende Wächterstatue mit spitzer Kapuze, verschränkten Armen, violettem Brustkristall und gestuftem Kalksteinsockel (~6,0 m).",
+  "target_size_m": [
+    2.2,
+    2.2,
+    6.0
+  ],
+  "lod_triangles": [
+    18000,
+    6000,
+    1800
+  ],
+  "texture_size": 2048,
+  "meshy_class": "A",
+  "material_class": "stone_white",
+  "texture_format": "ktx2",
+  "status": "exported",
+  "builder": "agy-builder-statue-valley",
+  "review": {
+    "reviewer": "agy-gate-rev-statue-valley",
+    "scores": {
+      "silhouette": 9,
+      "form_detail": 9,
+      "material": 9,
+      "scale": 9,
+      "style": 9,
+      "defects": 10
+    },
+    "notes": "Tall hooded stone sentinel with folded sleeves and glowing violet chest crystal facing -Y; crisp robe folds and zero defects.",
+    "round": 1,
+    "source_sha256": "4db078e1ede63548e050ff3099738353a98c78a23cd918effd23bde08b4a368c",
+    "sheet_sha256": "420061cf319bf1f5cfc5a9f14665d7cf4d0f0dce5b3950c2df9a5e7ece18857b"
+  },
+  "review_rounds": 1,
+  "size_m": [
+    2.863,
+    2.572,
+    6.112
+  ],
+  "export": {
+    "file": "export/statue_hooded_standing_a.glb",
+    "bytes": 4259104,
+    "sha256": "c886dc2ef73472023e580fc46786067b12ae983e182f5bc96e2465658b0fcaf3",
+    "source_sha256": "4db078e1ede63548e050ff3099738353a98c78a23cd918effd23bde08b4a368c",
+    "sheet_sha256": "420061cf319bf1f5cfc5a9f14665d7cf4d0f0dce5b3950c2df9a5e7ece18857b",
+    "lod_triangles": [
+      18000,
+      6000,
+      1800
+    ],
+    "texture_size": 2048
+  }
+}

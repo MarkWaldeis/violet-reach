@@ -1,0 +1,55 @@
+{
+  "id": "banner_pole_violet_sigil_a",
+  "category": "camp",
+  "title": "Bannermast Violettes Siegel A",
+  "description": "Hölzerner Lager-Bannermast mit langem violettem Stoffbanner und goldenem Emblem.",
+  "target_size_m": [
+    0.8,
+    0.3,
+    4.0
+  ],
+  "lod_triangles": [
+    8500,
+    3000,
+    1000
+  ],
+  "texture_size": 1024,
+  "meshy_class": "B",
+  "texture_format": "ktx2",
+  "status": "exported",
+  "builder": "agy-builder-statue-valley",
+  "review": {
+    "reviewer": "agy-gate-rev-statue-valley",
+    "scores": {
+      "silhouette": 9,
+      "form_detail": 9,
+      "material": 9,
+      "scale": 9,
+      "style": 9,
+      "defects": 10
+    },
+    "notes": "Tall timber expedition banner with swallowtail violet cloth and crisp gold sigil on +/-Y faces; grounded pole base, zero defects.",
+    "round": 1,
+    "source_sha256": "d909f7c6657b148e908681a70f00ad0d2f6ccf04a2d6a794373493b9d889292e",
+    "sheet_sha256": "04103b533d0359bc575abfa84a51a0128028fe0a742b6bdc264b2688b3eb7c96"
+  },
+  "review_rounds": 1,
+  "size_m": [
+    1.238,
+    0.249,
+    4.0
+  ],
+  "export": {
+    "file": "export/banner_pole_violet_sigil_a.glb",
+    "bytes": 1206208,
+    "sha256": "268cd76c61e2472659ce1e207c6cc178f63b219c0f9e5f3b631a6dadb77f3607",
+    "source_sha256": "d909f7c6657b148e908681a70f00ad0d2f6ccf04a2d6a794373493b9d889292e",
+    "sheet_sha256": "04103b533d0359bc575abfa84a51a0128028fe0a742b6bdc264b2688b3eb7c96",
+    "lod_triangles": [
+      8500,
+      3000,
+      1000
+    ],
+    "texture_size": 1024
+  }
+}

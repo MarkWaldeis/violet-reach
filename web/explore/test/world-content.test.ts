@@ -13,6 +13,26 @@ const monuments = ["gate_white_a", "column_white_a", "stair_terrace_a", "monumen
 const pilot = ["boulder_chalk_a", "ruin_wall_a", "trunk_acacia_a", "trunk_acacia_b", "trunk_baobab_a"];
 const rocks = ["arch_sandstone_a", "scree_pile_a", "shore_rocks_wet_a", "boulder_chalk_c", "rock_slab_a", "cliff_chalk_wall_a", "cliff_chalk_wall_b", "cliff_chalk_corner_a", "rock_pillar_chalk_a"];
 const sky = ["skyship_pod_a", "skyship_pod_b"];
+const statueValley = [
+  "portal_trilithon_violet_a",
+  "statue_hooded_standing_a",
+  "statue_hooded_praying_a",
+  "plinth_stepped_white_a",
+  "marker_stone_white_a",
+  "skyship_saucer_large_a",
+  "skyship_saucer_small_a",
+  "tent_violet_ridge_a",
+  "tent_violet_small_a",
+  "banner_pole_violet_sigil_a",
+  "brazier_crystal_pedestal_a",
+  "brazier_crystal_altar_a",
+  "brazier_crystal_crate_a",
+  "campfire_stone_pit_a",
+  "crate_wood_weathered_a",
+  "chest_wood_camp_a",
+  "crate_stack_camp_a",
+  "bush_lavender_bloom_a",
+];
 
 // The real world file set is immutable for this test process. Resolving it once avoids
 // running the synchronous asset gate dozens of times (previously once per test/GLB);
@@ -247,11 +267,13 @@ test("shore path frames the gate and landmark branch paths stay in the realistic
   for (const [x, z] of [[494.5, 1489.5], [522, 1510], [570, 1495.8], [437.5, 1429], [488, 1444], [240, 1655], [590, 1474]]) assert.equal(pathMask(slice.paths, x, z), 1);
   assert.equal(pathMask(slice.paths, 550, 1460), 0);
   assert.equal(pathMask(slice.paths, 530, 1475), 0);
-  assert.equal(slice.paths?.length, 6, "two existing shore paths plus the crystal, ruin, crystal-pit and meadow branches");
-  assert.equal(slice.effects?.light_columns?.length, 1, "the gate needs exactly one calibrated light column");
+  assert.equal(slice.paths?.length, 7, "two existing shore paths plus crystal, ruin, crystal-pit, meadow and Dornengang statue-trail branches");
+  assert.equal(slice.effects?.light_columns?.length, 2, "Spiegelsee gate and Dornengang portal each need one calibrated light column");
   assert.equal(slice.effects?.light_columns?.[0]?.id, "gate_beam");
-  assert.equal(slice.effects?.crystal_glows?.length, 5, "crystal glows should be sparse landmark accents");
+  assert.equal(slice.effects?.light_columns?.[1]?.id, "dornengang_portal_beam");
+  assert.ok((slice.effects?.crystal_glows?.length ?? 0) >= 12, "crystal glows should cover Spiegelsee and Dornengang accents");
   assert.ok(slice.effects?.crystal_glows?.some((glow) => glow.id === "spire_pit"), "the crystal pit needs a calibrated glow anchor");
+  assert.equal(slice.effects?.fire_glows?.length, 2, "Dornengang campfires need two calibrated fire glows");
   assert.equal(slice.asset_options?.reed_cluster_a?.maxDistance, 75, "shore reeds must remain visible beyond the old 12 m pop-in range");
   for (const path of slice.paths ?? []) {
     assert.ok(path.width >= 1.8 && path.width <= 2.4, `path width ${path.width} outside the realistic 1.8-2.4 m band`);
@@ -386,10 +408,10 @@ test("shore and cliff densification stays sparse and continues existing groups w
 test("world content includes real terrain and only registered placed assets", () => {
   const files = sharedWorldFiles();
   assert.equal([...files.keys()].filter((p) => p.endsWith(".r16")).length, 256);
-  for (const key of ["terrain/manifest.json", "slice.json", "hydrology.json", "placements.json", "assets/crystal_cluster_b.glb", "assets/crystal_spire_a.glb", "assets/bridge_arch_a.glb", "assets/lake_shore_a.glb", ...[...vegetation, ...monuments, ...pilot, ...rocks, ...sky].map((asset) => `assets/${asset}.glb`)]) assert.ok(files.has(key));
-  assert.equal([...files.keys()].filter((p) => p.endsWith(".glb")).length, 5 + vegetation.length + monuments.length + pilot.length + rocks.length + sky.length);
+  for (const key of ["terrain/manifest.json", "slice.json", "hydrology.json", "placements.json", "assets/crystal_cluster_b.glb", "assets/crystal_spire_a.glb", "assets/bridge_arch_a.glb", "assets/lake_shore_a.glb", ...[...vegetation, ...monuments, ...pilot, ...rocks, ...sky, ...statueValley].map((asset) => `assets/${asset}.glb`)]) assert.ok(files.has(key));
+  assert.equal([...files.keys()].filter((p) => p.endsWith(".glb")).length, 5 + vegetation.length + monuments.length + pilot.length + rocks.length + sky.length + statueValley.length);
 });
-for (const asset of ["bridge_arch_a", "lake_shore_a", "island_shoal_a", "crystal_spire_a", ...vegetation, ...monuments, ...pilot, ...rocks, ...sky]) test(`${asset} export contains the LODs declared in asset.json`, () => {
+for (const asset of ["bridge_arch_a", "lake_shore_a", "island_shoal_a", "crystal_spire_a", ...vegetation, ...monuments, ...pilot, ...rocks, ...sky, ...statueValley]) test(`${asset} export contains the LODs declared in asset.json`, () => {
   const glbPath = sharedWorldFiles().get(`assets/${asset}.glb`)!;
   const glb = readFileSync(glbPath);
   assert.equal(glb.toString("ascii", 0, 4), "glTF");

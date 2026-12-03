@@ -1,0 +1,55 @@
+{
+  "id": "brazier_crystal_pedestal_a",
+  "category": "camp",
+  "title": "Kristall-Feuerschale Säule A",
+  "description": "Verwitterte Kalksteinsäule mit steinerner Schale und großem leuchtendem Amethystkristall.",
+  "target_size_m": [
+    0.7,
+    0.7,
+    1.4
+  ],
+  "lod_triangles": [
+    7500,
+    2600,
+    850
+  ],
+  "texture_size": 1024,
+  "meshy_class": "B",
+  "texture_format": "ktx2",
+  "status": "exported",
+  "builder": "agy-builder-statue-valley",
+  "review": {
+    "reviewer": "agy-gate-rev-statue-valley",
+    "scores": {
+      "silhouette": 9,
+      "form_detail": 9,
+      "material": 9,
+      "scale": 9,
+      "style": 9,
+      "defects": 10
+    },
+    "notes": "Tapered fractured limestone pedestal crowned with dark iron bowl and glowing faceted violet crystal; watertight and grounded.",
+    "round": 1,
+    "source_sha256": "a6aa5aa3b0cc9f9f99edcb40b4baa9d6e36dab0ee8deb9020baf1a3d3198b05e",
+    "sheet_sha256": "2dc2cb125a0a39e6c00e91eca032e98a1804da53d59ee09cacc22b73bcb72e34"
+  },
+  "review_rounds": 1,
+  "size_m": [
+    0.793,
+    0.798,
+    1.508
+  ],
+  "export": {
+    "file": "export/brazier_crystal_pedestal_a.glb",
+    "bytes": 1280740,
+    "sha256": "27df9a0916da90b2ec0c4914f3e6fb34e8468138df9bfdcee819c298c1aba575",
+    "source_sha256": "a6aa5aa3b0cc9f9f99edcb40b4baa9d6e36dab0ee8deb9020baf1a3d3198b05e",
+    "sheet_sha256": "2dc2cb125a0a39e6c00e91eca032e98a1804da53d59ee09cacc22b73bcb72e34",
+    "lod_triangles": [
+      7500,
+      2600,
+      850
+    ],
+    "texture_size": 1024
+  }
+}

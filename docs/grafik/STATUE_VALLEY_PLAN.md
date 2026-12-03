@@ -1,6 +1,6 @@
 # Violet Reach — Ausbauplan „Statuen-Tal“ (Dornengang Südpassage)
 
-Stand: 03.12.2026 · **Status: Geplant & 18 Meshy-Rohmodelle vorproduziert — noch NICHT in die Map eingebaut.**
+Stand: 03.12.2026 · **Status: Vollständig im Spiel eingebaut, durch das Asset-Gate exportiert (`56 / 56`), per WebGPU-QA (`statue-valley-final`) abgenommen und verifiziert.**
 
 Dieser Plan beschreibt die Einbindung der Referenzszene (`image.png` + 18 freigestellte Quellbilder aus `meshy-statue-valley.zip`) in die 8 × 8 km große Welt von Violet Reach sowie den aktuellen Vorproduktionsstand der zugehörigen Meshy-3D-Rohmodelle außerhalb des Repositories.
 
@@ -85,3 +85,12 @@ Entlang der ~280-m-Achse `(-2325, 3030) → (-2250, 3310)` (Blickrichtung SSE, `
 | 18 | `plinth_stepped_white_a` | B | `rollout` | `01a23c56-3ee9-75f4-bfa9-0e0d9cbdf25d` | 15 | 31.606 | `2,2 × 2,2 × 1,2` | Gestufter leerer Sockel sauber |
 
 Alle Modelle besitzen im Unterordner `<asset_id>\model\<A|B>-v1\` neben `model.glb` auch das Meshy-Sidecar `meta.json` sowie `thumbnail.png` und im Wurzelordner `statue_valley\manifest.json` + `preview_contact_sheet.jpg`. Keine Rohdatei wird vor der Blender-Aufbereitung (`build.py` → `vr.py` Gate → Export) ins Spiel übernommen.
+
+---
+
+## 4. Umgesetzter Stand im Spiel (Dornengang Südpassage, 03.12.2026)
+
+1. **Alle 18 Assets durch das Blender-Gate geprüft & exportiert (`vr.py build` → `sheet --samples 16` → `review` >= 8/10 → `export`):** Gesamtgröße der 18 neuen KTX2/Meshopt-GLBs in `web/public/assets/` beträgt `29,99 MB` (`vr.py check`: `gate ok: 56 assets checked`).
+2. **Terrain-Sculpt, Makromap & Farveg:** `tools/world/statue_valley_pass.py` formt deterministisch ausschließlich die 9 Dornengang-Tiles (`tx 2..4, tz 13..15`, Kacheln außerhalb 100 % unverändert zu `4871249`) mit Passboden (`275,3–286,0 m`), V-Alpen-Kreiderücken, Sattelkerbe hinter dem Portal (`240 m` bei `500 m`) sowie geschwungenem 2,4-m-Pfad (`world/slice.json`). `build_farveg.py` schließt `slice.zones` (`dornengang_statue_valley`, `[-2650..-1850] × [2960..3650]`) hart aus (`0` Farveg-Bäume im Talgrund).
+3. **Szenen-Platzierung & Runtime-VFX (`tools/world/place_statue_valley.py`):** 97 Instanzen in `world/placements.json` (`portal_trilithon_violet_a`, 4× `statue_hooded_standing_a` auf `plinth_stepped_white_a`, 1× `statue_hooded_praying_a`, linkes & rechtes Zeltlager inkl. Bannern/Kisten/Truhen/Kohlenpfannen/Lagerfeuern, `bush_lavender_bloom_a` auf `LOD0`/`DoubleSide`, `marker_stone_white_a`, geschichtete `cliff_chalk_*` & `rock_pillar_chalk_a`-Flanken sowie 3 `skyship_saucer_*`), `light_columns` (`dornengang_portal_beam`), `crystal_glows` und neue Lagerfeuer-`fire_glows` in `world/slice.json`.
+4. **Live-WebGPU-QA (`statue-valley-final` auf `WebGPU · amd rdna-2`, Port `5198`):** `DG1`, `DG2`, `DG3` sowie `G1`, `F1` (keine Regression am Spiegelsee) visuell geprüft (`C:\Users\Mark Waldeis\devin-screenshots\violet-reach\statue-valley-final\`).

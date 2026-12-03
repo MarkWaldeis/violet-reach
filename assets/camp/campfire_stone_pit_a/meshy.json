@@ -1,0 +1,19 @@
+{
+  "asset": "campfire_stone_pit_a",
+  "class": "B",
+  "image": {
+    "file": "statue_valley/campfire_stone_pit_a/image/chosen.png",
+    "sha256": "6c39b7f195d3ba7e2afd6405415db5136cb62f4e1788d3879b9a48a58c9ddd85"
+  },
+  "model": {
+    "task_id": "01a23c53-b26f-7116-9c04-9b32e54e3dcf",
+    "resource": "image-to-3d",
+    "model_type": "smart-topology",
+    "texture_model": "meshy-7",
+    "enable_pbr": true,
+    "texture_resolution": "4k",
+    "credits": 15,
+    "file": "statue_valley/campfire_stone_pit_a/model/B-v1/model.glb",
+    "sha256": "27f1246d8ebe1f720ddb9969f20a1f165df8c1da1e6b0a74942395ff177de359"
+  }
+}

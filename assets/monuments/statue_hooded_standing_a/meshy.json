@@ -1,0 +1,19 @@
+{
+  "asset": "statue_hooded_standing_a",
+  "class": "A",
+  "image": {
+    "file": "statue_valley/statue_hooded_standing_a/image/chosen.png",
+    "sha256": "4de463f07fe5f1618cb502c2a8e8846414570a901e5078b99021b3986dc62ea7"
+  },
+  "model": {
+    "task_id": "01a23c50-9076-7404-84bb-b2f053782d30",
+    "resource": "image-to-3d",
+    "model_type": "standard",
+    "texture_model": "meshy-7",
+    "enable_pbr": true,
+    "texture_resolution": "4k",
+    "credits": 30,
+    "file": "statue_valley/statue_hooded_standing_a/model/A-v1/model.glb",
+    "sha256": "192ab5ba78aa96a4c31a39e507772a70ecae7f945f4318527c0cb4b5b623750d"
+  }
+}

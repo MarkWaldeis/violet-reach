@@ -1,0 +1,55 @@
+{
+  "id": "brazier_crystal_crate_a",
+  "category": "camp",
+  "title": "Kristall-Feuerschale Kiste A",
+  "description": "Metallbeschlagene Holzkiste mit aufgesetzter dunkler Feuerschale und leuchtendem violettem Kristall.",
+  "target_size_m": [
+    0.8,
+    0.7,
+    1.3
+  ],
+  "lod_triangles": [
+    7500,
+    2600,
+    850
+  ],
+  "texture_size": 1024,
+  "meshy_class": "B",
+  "texture_format": "ktx2",
+  "status": "exported",
+  "builder": "agy-builder-statue-valley",
+  "review": {
+    "reviewer": "agy-gate-rev-statue-valley",
+    "scores": {
+      "silhouette": 9,
+      "form_detail": 9,
+      "material": 9,
+      "scale": 9,
+      "style": 9,
+      "defects": 10
+    },
+    "notes": "Riveted dark timber crate plinth with dark iron bowl and glowing faceted violet crystal; recessed side slot on -Y, zero defects.",
+    "round": 1,
+    "source_sha256": "c9d74e2777c4c03d2793636c622c0d95b2dee280c2b969eafae356c46c470c9c",
+    "sheet_sha256": "23987512869c5a5ca4e40ef81a34806c07416b016674cd33e1f86eb8dda6669c"
+  },
+  "review_rounds": 1,
+  "size_m": [
+    0.895,
+    0.889,
+    1.356
+  ],
+  "export": {
+    "file": "export/brazier_crystal_crate_a.glb",
+    "bytes": 953240,
+    "sha256": "19fe2a36f4db63b5645c23b8f48fef5e5f5d59d41f345429ef76f925f9252952",
+    "source_sha256": "c9d74e2777c4c03d2793636c622c0d95b2dee280c2b969eafae356c46c470c9c",
+    "sheet_sha256": "23987512869c5a5ca4e40ef81a34806c07416b016674cd33e1f86eb8dda6669c",
+    "lod_triangles": [
+      7500,
+      2600,
+      850
+    ],
+    "texture_size": 1024
+  }
+}

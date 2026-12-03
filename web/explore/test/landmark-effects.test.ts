@@ -255,10 +255,28 @@ test("effect animation is world-time driven and main integrates effects after sl
   assert.match(source, /worldTime/);
   assert.doesNotMatch(source, /performance\.now|Date\.now|Math\.random/);
   const main = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8");
-  assert.match(main, /validateSliceEffects\(slice\.effects, slice\.bounds\)/);
+  assert.match(main, /validateSliceEffects\(slice\.effects, effectBounds\)/);
   assert.match(main, /createLandmarkEffects\(runtimeEffectConfig/);
   assert.match(main, /!params\.has\("noeffects"\)/, "?noeffects must isolate landmark billboards during artifact QA");
   assert.match(main, /params\.has\("nolightcolumns"\)/, "?nolightcolumns must isolate only the beam instances");
   assert.match(main, /params\.has\("nocrystalglows"\)/, "?nocrystalglows must isolate only the crystal halo instances");
+  assert.match(main, /params\.has\("nofireglows"\)/, "?nofireglows must isolate only the fire halo instances");
   assert.match(main, /heightAt: \(x, z\) => terrain\.fullHeightAt\(x, z\)/);
+});
+
+test("multi-zone effect bounds accept entries inside any zone and fire_glows build flame billboards", () => {
+  const zones = [bounds, { minX: -2600, minZ: 2950, maxX: -1850, maxZ: 3650 }];
+  const parsed = parseSliceEffects({
+    fire_glows: [{ id: "camp_fire", x: -2290, z: 3185, radius: 0.55, height: 0.95, y_offset: 0.3 }],
+  }, zones);
+  assert.equal(parsed.fire_glows?.length, 1);
+  assert.throws(() => parseSliceEffects({
+    fire_glows: [{ x: 9999, z: 9999, radius: 0.5, height: 1.0 }],
+  }, zones), /outside slice bounds/);
+  const built = createLandmarkEffects(parsed, { quality: "high", bounds: zones, heightAt: () => 274 });
+  const fires = built.group.children.find((child) => child instanceof InstancedMesh && child.name === "fire_glow_halos") as InstancedMesh | undefined;
+  assert.ok(fires);
+  assert.equal(fires.count, 1);
+  assert.equal(built.group.children.filter((child) => child instanceof PointLight).length, 1);
+  built.dispose();
 });

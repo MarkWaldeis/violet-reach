@@ -1,0 +1,19 @@
+{
+  "asset": "brazier_crystal_crate_a",
+  "class": "B",
+  "image": {
+    "file": "statue_valley/brazier_crystal_crate_a/image/chosen.png",
+    "sha256": "d792709065df61a3397815d1707968033f3017054b3880a032cd84954b9001fd"
+  },
+  "model": {
+    "task_id": "01a23c53-9766-7321-bdc0-b52a9ddf347b",
+    "resource": "image-to-3d",
+    "model_type": "smart-topology",
+    "texture_model": "meshy-7",
+    "enable_pbr": true,
+    "texture_resolution": "4k",
+    "credits": 15,
+    "file": "statue_valley/brazier_crystal_crate_a/model/B-v1/model.glb",
+    "sha256": "0bd9927769c0c443b3eb4f6dbc11a371c6a197b0d72666937224862b38c3bd62"
+  }
+}

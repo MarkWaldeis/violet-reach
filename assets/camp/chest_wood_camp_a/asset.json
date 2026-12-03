@@ -1,0 +1,55 @@
+{
+  "id": "chest_wood_camp_a",
+  "category": "camp",
+  "title": "Lagertruhe Holz A",
+  "description": "Stabile Holztruhe mit Eisenbändern und vorderem Schloss für das Expeditionslager.",
+  "target_size_m": [
+    0.9,
+    0.5,
+    0.4
+  ],
+  "lod_triangles": [
+    5500,
+    2000,
+    600
+  ],
+  "texture_size": 512,
+  "meshy_class": "B",
+  "texture_format": "ktx2",
+  "status": "exported",
+  "builder": "agy-builder-statue-valley",
+  "review": {
+    "reviewer": "agy-gate-rev-statue-valley",
+    "scores": {
+      "silhouette": 9,
+      "form_detail": 9,
+      "material": 9,
+      "scale": 9,
+      "style": 9,
+      "defects": 10
+    },
+    "notes": "Arched-lid weathered timber expedition chest with iron straps and front clasp facing -Y; crisp wood grain, zero defects.",
+    "round": 1,
+    "source_sha256": "8fef0837b7d15941ace253870aaa617edc2c00419cf357f5a60628a776791c48",
+    "sheet_sha256": "0f6c90c734037f61eeeb095a2eec9fc1f9c365d048e8641866d91e1099b2d4f5"
+  },
+  "review_rounds": 1,
+  "size_m": [
+    0.701,
+    0.427,
+    0.458
+  ],
+  "export": {
+    "file": "export/chest_wood_camp_a.glb",
+    "bytes": 364192,
+    "sha256": "4f480ac6131c6168e918d4d8dff4c35e6276f2b801098fd7e811c430c400dc55",
+    "source_sha256": "8fef0837b7d15941ace253870aaa617edc2c00419cf357f5a60628a776791c48",
+    "sheet_sha256": "0f6c90c734037f61eeeb095a2eec9fc1f9c365d048e8641866d91e1099b2d4f5",
+    "lod_triangles": [
+      5500,
+      2000,
+      600
+    ],
+    "texture_size": 512
+  }
+}

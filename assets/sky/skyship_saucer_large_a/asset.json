@@ -1,0 +1,56 @@
+{
+  "id": "skyship_saucer_large_a",
+  "category": "sky",
+  "title": "Untertassen-Luftschiff A (Groß)",
+  "description": "Großes schwebendes Steinschiff in Untertassenform (~32 × 24 × 8 m) aus segmentierten hellen Steinplatten und zerklüftetem Kiel.",
+  "target_size_m": [
+    32.0,
+    24.0,
+    8.0
+  ],
+  "lod_triangles": [
+    24000,
+    8000,
+    2400
+  ],
+  "texture_size": 2048,
+  "meshy_class": "A",
+  "material_class": "stone_white",
+  "texture_format": "ktx2",
+  "status": "exported",
+  "builder": "agy-builder-statue-valley",
+  "review": {
+    "reviewer": "agy-gate-rev-statue-valley",
+    "scores": {
+      "silhouette": 9,
+      "form_detail": 9,
+      "material": 9,
+      "scale": 9,
+      "style": 9,
+      "defects": 10
+    },
+    "notes": "Monumental layered pale bone-white chitin saucer hull with crisp plate seams and keel cluster; watertight, zero defects.",
+    "round": 1,
+    "source_sha256": "a01ed7e848516a537b320b34eb53a6423d8f39c502c246362777880c1db9fab1",
+    "sheet_sha256": "8e72b9c84e43cdfeccf1d15b6b1449d7fc488e58192896bc8e86a6d52a59af6b"
+  },
+  "review_rounds": 1,
+  "size_m": [
+    29.347,
+    24.08,
+    12.0
+  ],
+  "export": {
+    "file": "export/skyship_saucer_large_a.glb",
+    "bytes": 4375364,
+    "sha256": "cf6eacfc5a317d5eaa2b754dba5e62103784e51d1f5771845b07a3b2de837e3b",
+    "source_sha256": "a01ed7e848516a537b320b34eb53a6423d8f39c502c246362777880c1db9fab1",
+    "sheet_sha256": "8e72b9c84e43cdfeccf1d15b6b1449d7fc488e58192896bc8e86a6d52a59af6b",
+    "lod_triangles": [
+      24000,
+      8000,
+      2400
+    ],
+    "texture_size": 2048
+  }
+}

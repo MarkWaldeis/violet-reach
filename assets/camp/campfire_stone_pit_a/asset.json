@@ -1,0 +1,55 @@
+{
+  "id": "campfire_stone_pit_a",
+  "category": "camp",
+  "title": "Lagerfeuer Steinring A",
+  "description": "Niedrige Feuerstelle aus aufgeschichteten hellen Steinen mit gekreuzten verkohlten Holzscheiten.",
+  "target_size_m": [
+    1.0,
+    1.0,
+    0.5
+  ],
+  "lod_triangles": [
+    6000,
+    2200,
+    700
+  ],
+  "texture_size": 1024,
+  "meshy_class": "B",
+  "texture_format": "ktx2",
+  "status": "exported",
+  "builder": "agy-builder-statue-valley",
+  "review": {
+    "reviewer": "agy-gate-rev-statue-valley",
+    "scores": {
+      "silhouette": 9,
+      "form_detail": 9,
+      "material": 9,
+      "scale": 9,
+      "style": 9,
+      "defects": 10
+    },
+    "notes": "Two-course dressed stone campfire pit with charred timber logs ready for fire_glow flame overlay; clean block joints, zero defects.",
+    "round": 1,
+    "source_sha256": "520abef7e59c89d7df3fc20ade5b857772726ff46f5aecc75840428d720d735e",
+    "sheet_sha256": "bcb7145e77c924e7514f930ad8a6b03f7e82d6034051e1b619ae19d77def0325"
+  },
+  "review_rounds": 1,
+  "size_m": [
+    1.064,
+    1.066,
+    0.6
+  ],
+  "export": {
+    "file": "export/campfire_stone_pit_a.glb",
+    "bytes": 1203848,
+    "sha256": "0bbe954c42574d2c90a8b30d67396afabe176365071ed09e3394d5834c9d45be",
+    "source_sha256": "520abef7e59c89d7df3fc20ade5b857772726ff46f5aecc75840428d720d735e",
+    "sheet_sha256": "bcb7145e77c924e7514f930ad8a6b03f7e82d6034051e1b619ae19d77def0325",
+    "lod_triangles": [
+      6000,
+      2200,
+      700
+    ],
+    "texture_size": 1024
+  }
+}

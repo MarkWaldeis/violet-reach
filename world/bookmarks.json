@@ -1,10 +1,10 @@
 {
   "version": 1,
-  "conventions": "x/z in metres (world), agl = eye height above full-resolution terrain (lake bed under water), yaw/pitch in radians as in web/explore/src/navigation.ts: yaw 0 looks north (−Z), positive yaw turns west (counter-clockwise from above), forward = (−sin yaw, −cos yaw); positive pitch looks up. fov = vertical degrees.",
+  "conventions": "x/z in metres (world), agl = eye height above full-resolution terrain (lake bed under water), yaw/pitch in radians as in web/explore/src/navigation.ts: yaw 0 looks north (\u2212Z), positive yaw turns west (counter-clockwise from above), forward = (\u2212sin yaw, \u2212cos yaw); positive pitch looks up. fov = vertical degrees.",
   "bookmarks": [
     {
       "id": "G1",
-      "label": "Wanderweg oberhalb des Starts, Blick den Weg hinab zu Tor, Brücke und See",
+      "label": "Wanderweg oberhalb des Starts, Blick den Weg hinab zu Tor, Br\u00fccke und See",
       "mode": "walk",
       "x": 449,
       "z": 1398,
@@ -12,8 +12,10 @@
       "yaw": -2.8,
       "pitch": -0.05,
       "fov": 57,
-      "references": ["art/reference/ref_12_forest_path.jpg"],
-      "focus": "Gras, Weg, Tiefe. Vom eigentlichen Wanderstart (350,1360) ist der See hinter dem Kamm nicht sichtbar; daher 110 m weiter auf dem Weg (Kammhöhe 208 m), Blick den Weg entlang nach SSW auf Tor, Brücke und See."
+      "references": [
+        "art/reference/ref_12_forest_path.jpg"
+      ],
+      "focus": "Gras, Weg, Tiefe. Vom eigentlichen Wanderstart (350,1360) ist der See hinter dem Kamm nicht sichtbar; daher 110 m weiter auf dem Weg (Kammh\u00f6he 208 m), Blick den Weg entlang nach SSW auf Tor, Br\u00fccke und See."
     },
     {
       "id": "G2",
@@ -25,12 +27,14 @@
       "yaw": 0.735,
       "pitch": 0.16,
       "fov": 57,
-      "references": ["art/reference/ref_13_forest_ground.jpg"],
-      "focus": "Gegenlicht, Strahlen, Laub und sichtbarer Waldboden. Hain bei (215–250, 1485–1547); Kamera etwa 6 m südöstlich des Eichenbaums (228,1523) am Kronenrand, Blick in Sonnenazimut (yaw 0,735) und nur moderat nach oben, damit Stamm, Krone und Bodenvegetation gemeinsam prüfbar sind."
+      "references": [
+        "art/reference/ref_13_forest_ground.jpg"
+      ],
+      "focus": "Gegenlicht, Strahlen, Laub und sichtbarer Waldboden. Hain bei (215\u2013250, 1485\u20131547); Kamera etwa 6 m s\u00fcd\u00f6stlich des Eichenbaums (228,1523) am Kronenrand, Blick in Sonnenazimut (yaw 0,735) und nur moderat nach oben, damit Stamm, Krone und Bodenvegetation gemeinsam pr\u00fcfbar sind."
     },
     {
       "id": "G3",
-      "label": "Offene Wiese am Südwestufer, Bauten am Horizont",
+      "label": "Offene Wiese am S\u00fcdwestufer, Bauten am Horizont",
       "mode": "walk",
       "x": 360,
       "z": 1680,
@@ -38,8 +42,11 @@
       "yaw": -0.68,
       "pitch": 0.0,
       "fov": 57,
-      "references": ["art/reference/ref_13_forest_ground.jpg", "art/reference/ref_14_grass_light.jpg"],
-      "focus": "Grasdichte, Fernsilhouetten. Baumfreie Wiese, freie Sichtlinie (geprüft an der Höhenkarte) über die Weißfall-Mündung auf Tor (220 m), Säulen (270 m) und Treppe (290 m) im Nordosten."
+      "references": [
+        "art/reference/ref_13_forest_ground.jpg",
+        "art/reference/ref_14_grass_light.jpg"
+      ],
+      "focus": "Grasdichte, Fernsilhouetten. Baumfreie Wiese, freie Sichtlinie (gepr\u00fcft an der H\u00f6henkarte) \u00fcber die Wei\u00dffall-M\u00fcndung auf Tor (220 m), S\u00e4ulen (270 m) und Treppe (290 m) im Nordosten."
     },
     {
       "id": "G4",
@@ -51,25 +58,30 @@
       "yaw": -2.35,
       "pitch": -0.22,
       "fov": 57,
-      "references": ["art/reference/ref_14_grass_light.jpg"],
-      "focus": "Rinde, Wurzelanlauf und Bodenpflanzen aus der Nähe. Etwa 6 m nordwestlich des Baums (240,1520) mit Farnring, Blick nach SO auf die sonnenbeschienene Stammseite, leicht nach unten; der Stamm soll wichtig sein, aber nicht die gesamte Bildmitte verdecken."
+      "references": [
+        "art/reference/ref_14_grass_light.jpg"
+      ],
+      "focus": "Rinde, Wurzelanlauf und Bodenpflanzen aus der N\u00e4he. Etwa 6 m nordwestlich des Baums (240,1520) mit Farnring, Blick nach SO auf die sonnenbeschienene Stammseite, leicht nach unten; der Stamm soll wichtig sein, aber nicht die gesamte Bildmitte verdecken."
     },
     {
       "id": "G5",
-      "label": "Am Strand der Nordbucht, Wasser, Tor und Brücke",
+      "label": "Am Strand der Nordbucht, Wasser, Tor und Br\u00fccke",
       "mode": "walk",
       "x": 550,
       "z": 1540,
       "agl": 1.7,
-      "yaw": 1.10,
+      "yaw": 1.1,
       "pitch": 0.02,
       "fov": 57,
-      "references": ["art/reference/ref_10_lake_shore.jpg", "art/reference/ref_11_floating_bodies.jpg"],
-      "focus": "Wasser, Sand, nasser Saum. Strand östlich/südlich des Tors am nassen Saum (550,1540), Blick nach WNW: links Seefläche, Mitte Brücke über die Weißfall-Mündung (79 m), rechts Tor (41 m) als Rahmen statt Bildblockade."
+      "references": [
+        "art/reference/ref_10_lake_shore.jpg",
+        "art/reference/ref_11_floating_bodies.jpg"
+      ],
+      "focus": "Wasser, Sand, nasser Saum. Strand \u00f6stlich/s\u00fcdlich des Tors am nassen Saum (550,1540), Blick nach WNW: links Seefl\u00e4che, Mitte Br\u00fccke \u00fcber die Wei\u00dffall-M\u00fcndung (79 m), rechts Tor (41 m) als Rahmen statt Bildblockade."
     },
     {
       "id": "G6",
-      "label": "3 m vor dem Sockel der großen Säule",
+      "label": "3 m vor dem Sockel der gro\u00dfen S\u00e4ule",
       "mode": "walk",
       "x": 523.6,
       "z": 1440.2,
@@ -77,12 +89,14 @@
       "yaw": -2.4,
       "pitch": 0.02,
       "fov": 57,
-      "references": ["art/reference/ref_06_weathered_wall.jpg"],
-      "focus": "Oberfläche aus der Nähe. Säule column_white_a (528,1445, Sockel 7 × 6,6 m): Kamera 6,5 m vom Mittelpunkt = ca. 3 m vor der Sockelkante, von NW auf die Sonnenseite."
+      "references": [
+        "art/reference/ref_06_weathered_wall.jpg"
+      ],
+      "focus": "Oberfl\u00e4che aus der N\u00e4he. S\u00e4ule column_white_a (528,1445, Sockel 7 \u00d7 6,6 m): Kamera 6,5 m vom Mittelpunkt = ca. 3 m vor der Sockelkante, von NW auf die Sonnenseite."
     },
     {
       "id": "G7",
-      "label": "Am Fuß der steilsten Flanke des Rückens",
+      "label": "Am Fu\u00df der steilsten Flanke des R\u00fcckens",
       "mode": "walk",
       "x": 700,
       "z": 1204,
@@ -90,8 +104,11 @@
       "yaw": 1.72,
       "pitch": 0.1,
       "fov": 57,
-      "references": ["art/reference/ref_02_pillar_light.jpg", "art/reference/ref_03_canyon_cliffs.jpg"],
-      "focus": "Fels, Übergang zum Boden. Steilste Stelle des Ausschnitts (49° bei 676,1204; Ostflanke des Mittelrückens, 223 → 255 m). Kamera 24 m vor dem Hangfuß, Blick nach Westen hangaufwärts. Hier soll die Felswand hin."
+      "references": [
+        "art/reference/ref_02_pillar_light.jpg",
+        "art/reference/ref_03_canyon_cliffs.jpg"
+      ],
+      "focus": "Fels, \u00dcbergang zum Boden. Steilste Stelle des Ausschnitts (49\u00b0 bei 676,1204; Ostflanke des Mittelr\u00fcckens, 223 \u2192 255 m). Kamera 24 m vor dem Hangfu\u00df, Blick nach Westen hangaufw\u00e4rts. Hier soll die Felswand hin."
     },
     {
       "id": "F1",
@@ -103,12 +120,14 @@
       "yaw": -2.5,
       "pitch": -0.13,
       "fov": 57,
-      "references": ["art/reference/ref_10_lake_shore.jpg"],
-      "focus": "Gesamteindruck. Entspricht dem Spawn aus slice.json (fly) mit der Startneigung der Navigation (−0,13 rad)."
+      "references": [
+        "art/reference/ref_10_lake_shore.jpg"
+      ],
+      "focus": "Gesamteindruck. Entspricht dem Spawn aus slice.json (fly) mit der Startneigung der Navigation (\u22120,13 rad)."
     },
     {
       "id": "F2",
-      "label": "30 m über dem Nordufer, Blick über den See",
+      "label": "30 m \u00fcber dem Nordufer, Blick \u00fcber den See",
       "mode": "fly",
       "x": 560,
       "z": 1440,
@@ -116,12 +135,15 @@
       "yaw": -2.36,
       "pitch": -0.2,
       "fov": 57,
-      "references": ["art/reference/ref_10_lake_shore.jpg", "art/reference/ref_11_floating_bodies.jpg"],
-      "focus": "See, Insel, Himmel. Über der Hangschulter oberhalb von Treppe und Ufer, Blick nach SO über die offene Seefläche; das künftige Inselmonument gehört in die Bildmitte (Seemitte etwa 760,1720)."
+      "references": [
+        "art/reference/ref_10_lake_shore.jpg",
+        "art/reference/ref_11_floating_bodies.jpg"
+      ],
+      "focus": "See, Insel, Himmel. \u00dcber der Hangschulter oberhalb von Treppe und Ufer, Blick nach SO \u00fcber die offene Seefl\u00e4che; das k\u00fcnftige Inselmonument geh\u00f6rt in die Bildmitte (Seemitte etwa 760,1720)."
     },
     {
       "id": "F3",
-      "label": "Knapp über den Kronen des Hains Richtung Südwestufer",
+      "label": "Knapp \u00fcber den Kronen des Hains Richtung S\u00fcdwestufer",
       "mode": "fly",
       "x": 235,
       "z": 1525,
@@ -129,12 +151,14 @@
       "yaw": 2.874,
       "pitch": -0.08,
       "fov": 57,
-      "references": ["art/reference/ref_08_ribbed_crown.jpg"],
-      "focus": "Wald von oben, Größenmaßstab. Freie, baumlose Uferfläche für die >100-m-Rippenkrone: Südwestufer um (150,1830), 320 m vor der Kamera, Bildmitte."
+      "references": [
+        "art/reference/ref_08_ribbed_crown.jpg"
+      ],
+      "focus": "Wald von oben, Gr\u00f6\u00dfenma\u00dfstab. Freie, baumlose Uferfl\u00e4che f\u00fcr die >100-m-Rippenkrone: S\u00fcdwestufer um (150,1830), 320 m vor der Kamera, Bildmitte."
     },
     {
       "id": "F4",
-      "label": "Entlang der Ostflanke des Mittelrückens",
+      "label": "Entlang der Ostflanke des Mittelr\u00fcckens",
       "mode": "fly",
       "x": 760,
       "z": 1230,
@@ -142,12 +166,14 @@
       "yaw": 1.3,
       "pitch": -0.05,
       "fov": 57,
-      "references": ["art/reference/ref_03_canyon_cliffs.jpg"],
-      "focus": "Klippen, Schichten. 20 m über Grund östlich der steilsten Flanke (vgl. G7), Blick nach W auf die Flanke mit den hellen Strata-Flächen."
+      "references": [
+        "art/reference/ref_03_canyon_cliffs.jpg"
+      ],
+      "focus": "Klippen, Schichten. 20 m \u00fcber Grund \u00f6stlich der steilsten Flanke (vgl. G7), Blick nach W auf die Flanke mit den hellen Strata-Fl\u00e4chen."
     },
     {
       "id": "H1",
-      "label": "350 m über dem Ausschnitt, Blick über das ganze Gebiet",
+      "label": "350 m \u00fcber dem Ausschnitt, Blick \u00fcber das ganze Gebiet",
       "mode": "fly",
       "x": -50,
       "z": 1250,
@@ -155,8 +181,10 @@
       "yaw": -2.21,
       "pitch": -0.57,
       "fov": 57,
-      "references": ["art/reference/ref_09_crescent_grass.jpg"],
-      "focus": "Bodenmuster, Baumverteilung. Von der Nordwestecke schräg nach SO auf die Ausschnittmitte (400,1600)."
+      "references": [
+        "art/reference/ref_09_crescent_grass.jpg"
+      ],
+      "focus": "Bodenmuster, Baumverteilung. Von der Nordwestecke schr\u00e4g nach SO auf die Ausschnittmitte (400,1600)."
     },
     {
       "id": "H2",
@@ -168,160 +196,1006 @@
       "yaw": -2.5,
       "pitch": -0.15,
       "fov": 57,
-      "references": ["art/reference/ref_01_white_monuments_sky.jpg"],
-      "focus": "Fernsicht, Horizont. Über der Ausschnittmitte nach SO über den See auf die Gebirge der 8-km-Welt."
+      "references": [
+        "art/reference/ref_01_white_monuments_sky.jpg"
+      ],
+      "focus": "Fernsicht, Horizont. \u00dcber der Ausschnittmitte nach SO \u00fcber den See auf die Gebirge der 8-km-Welt."
+    },
+    {
+      "id": "DG1",
+      "label": "Dornengang S\u00fcdpassage (Statue Valley) \u2014 exakter Mockup-Blick auf Portal, Statuen, Lager & Luftschiffe",
+      "mode": "walk",
+      "x": -2287.0,
+      "z": 3174.0,
+      "agl": 2.15,
+      "yaw": -2.8889,
+      "pitch": 0.06,
+      "fov": 52,
+      "references": [],
+      "focus": "Komplette Statue-Valley-Komposition: Zeltlager, Lagerfeuer, Kristall-Alt\u00e4re, vier Steinstatuen auf Sockeln, kniender Beter, violetter Lichtstrahl am Trilithon-Portal und drei schwebende Luftschiffe."
+    },
+    {
+      "id": "DG2",
+      "label": "Dornengang Statue Valley \u2014 Weitwinkel-\u00dcbersicht \u00fcber Tal, Kreider\u00fccken und Lager",
+      "mode": "fly",
+      "x": -2291.5,
+      "z": 3156.57,
+      "agl": 26.0,
+      "yaw": -2.8889,
+      "pitch": -0.14,
+      "fov": 57,
+      "references": [],
+      "focus": "\u00dcbersicht \u00fcber Talkessel, Kreidefelsen-Flanken, Lageraufbau und den Pfad zum Portal."
+    },
+    {
+      "id": "DG3",
+      "label": "Dornengang Statue Valley \u2014 Nahansicht Mittelpass mit Statuen und kniendem Koloss",
+      "mode": "walk",
+      "x": -2276.08,
+      "z": 3206.3,
+      "agl": 2.0,
+      "yaw": -2.8089,
+      "pitch": 0.06,
+      "fov": 55,
+      "references": [],
+      "focus": "Detailpr\u00fcfung der Statuen auf Stufensockeln, Banner-Sigille, kniender Beter-Koloss und Trilithon-Portal."
     }
   ],
   "sequences": [
     {
       "id": "walk",
-      "label": "Gehen über den Wegkamm (LOD-Wechsel Gras/Farn/Strauch)",
+      "label": "Gehen \u00fcber den Wegkamm (LOD-Wechsel Gras/Farn/Strauch)",
       "seconds": 8,
       "fps": 15,
       "keys": [
-        {"t": 0.0, "x": 425.0, "z": 1392.0, "agl": 1.7, "yaw": -1.8805, "pitch": -0.05},
-        {"t": 0.5, "x": 428.32, "z": 1393.06, "agl": 1.7, "yaw": -1.8805, "pitch": -0.05},
-        {"t": 1.0, "x": 431.64, "z": 1394.13, "agl": 1.7, "yaw": -1.8805, "pitch": -0.05},
-        {"t": 1.5, "x": 434.97, "z": 1395.19, "agl": 1.7, "yaw": -1.8805, "pitch": -0.05},
-        {"t": 2.0, "x": 438.29, "z": 1396.25, "agl": 1.7, "yaw": -1.8805, "pitch": -0.05},
-        {"t": 2.5, "x": 441.61, "z": 1397.32, "agl": 1.7, "yaw": -1.8805, "pitch": -0.05},
-        {"t": 3.0, "x": 444.93, "z": 1398.38, "agl": 1.7, "yaw": -1.9819, "pitch": -0.05},
-        {"t": 3.5, "x": 448.25, "z": 1399.44, "agl": 1.7, "yaw": -2.6019, "pitch": -0.05},
-        {"t": 4.0, "x": 450.4, "z": 1401.61, "agl": 1.7, "yaw": -2.8966, "pitch": -0.05},
-        {"t": 4.5, "x": 451.25, "z": 1404.99, "agl": 1.7, "yaw": -2.8966, "pitch": -0.05},
-        {"t": 5.0, "x": 452.09, "z": 1408.37, "agl": 1.7, "yaw": -2.8966, "pitch": -0.05},
-        {"t": 5.5, "x": 452.94, "z": 1411.76, "agl": 1.7, "yaw": -2.8966, "pitch": -0.05},
-        {"t": 6.0, "x": 453.79, "z": 1415.14, "agl": 1.7, "yaw": -3.0082, "pitch": -0.05},
-        {"t": 6.5, "x": 454.63, "z": 1418.53, "agl": 1.7, "yaw": 2.8517, "pitch": -0.05},
-        {"t": 7.0, "x": 454.12, "z": 1421.76, "agl": 1.7, "yaw": 2.6779, "pitch": -0.05},
-        {"t": 7.5, "x": 452.56, "z": 1424.88, "agl": 1.7, "yaw": 2.7382, "pitch": -0.05},
-        {"t": 8.0, "x": 451.0, "z": 1428.0, "agl": 1.7, "yaw": 2.6779, "pitch": -0.05}
+        {
+          "t": 0.0,
+          "x": 425.0,
+          "z": 1392.0,
+          "agl": 1.7,
+          "yaw": -1.8805,
+          "pitch": -0.05
+        },
+        {
+          "t": 0.5,
+          "x": 428.32,
+          "z": 1393.06,
+          "agl": 1.7,
+          "yaw": -1.8805,
+          "pitch": -0.05
+        },
+        {
+          "t": 1.0,
+          "x": 431.64,
+          "z": 1394.13,
+          "agl": 1.7,
+          "yaw": -1.8805,
+          "pitch": -0.05
+        },
+        {
+          "t": 1.5,
+          "x": 434.97,
+          "z": 1395.19,
+          "agl": 1.7,
+          "yaw": -1.8805,
+          "pitch": -0.05
+        },
+        {
+          "t": 2.0,
+          "x": 438.29,
+          "z": 1396.25,
+          "agl": 1.7,
+          "yaw": -1.8805,
+          "pitch": -0.05
+        },
+        {
+          "t": 2.5,
+          "x": 441.61,
+          "z": 1397.32,
+          "agl": 1.7,
+          "yaw": -1.8805,
+          "pitch": -0.05
+        },
+        {
+          "t": 3.0,
+          "x": 444.93,
+          "z": 1398.38,
+          "agl": 1.7,
+          "yaw": -1.9819,
+          "pitch": -0.05
+        },
+        {
+          "t": 3.5,
+          "x": 448.25,
+          "z": 1399.44,
+          "agl": 1.7,
+          "yaw": -2.6019,
+          "pitch": -0.05
+        },
+        {
+          "t": 4.0,
+          "x": 450.4,
+          "z": 1401.61,
+          "agl": 1.7,
+          "yaw": -2.8966,
+          "pitch": -0.05
+        },
+        {
+          "t": 4.5,
+          "x": 451.25,
+          "z": 1404.99,
+          "agl": 1.7,
+          "yaw": -2.8966,
+          "pitch": -0.05
+        },
+        {
+          "t": 5.0,
+          "x": 452.09,
+          "z": 1408.37,
+          "agl": 1.7,
+          "yaw": -2.8966,
+          "pitch": -0.05
+        },
+        {
+          "t": 5.5,
+          "x": 452.94,
+          "z": 1411.76,
+          "agl": 1.7,
+          "yaw": -2.8966,
+          "pitch": -0.05
+        },
+        {
+          "t": 6.0,
+          "x": 453.79,
+          "z": 1415.14,
+          "agl": 1.7,
+          "yaw": -3.0082,
+          "pitch": -0.05
+        },
+        {
+          "t": 6.5,
+          "x": 454.63,
+          "z": 1418.53,
+          "agl": 1.7,
+          "yaw": 2.8517,
+          "pitch": -0.05
+        },
+        {
+          "t": 7.0,
+          "x": 454.12,
+          "z": 1421.76,
+          "agl": 1.7,
+          "yaw": 2.6779,
+          "pitch": -0.05
+        },
+        {
+          "t": 7.5,
+          "x": 452.56,
+          "z": 1424.88,
+          "agl": 1.7,
+          "yaw": 2.7382,
+          "pitch": -0.05
+        },
+        {
+          "t": 8.0,
+          "x": 451.0,
+          "z": 1428.0,
+          "agl": 1.7,
+          "yaw": 2.6779,
+          "pitch": -0.05
+        }
       ]
     },
     {
       "id": "fly",
-      "label": "Sinkflug vom Hain über den Wegkamm zum Tor (LOD-Wechsel Bäume/Gelände)",
+      "label": "Sinkflug vom Hain \u00fcber den Wegkamm zum Tor (LOD-Wechsel B\u00e4ume/Gel\u00e4nde)",
       "seconds": 8,
       "fps": 15,
       "keys": [
-        {"t": 0.0, "x": 240.0, "z": 1290.0, "agl": 70.0, "yaw": -2.2318, "pitch": -0.2},
-        {"t": 0.5, "x": 260.03, "z": 1305.58, "agl": 66.66, "yaw": -2.2318, "pitch": -0.2},
-        {"t": 1.0, "x": 280.07, "z": 1321.16, "agl": 63.32, "yaw": -2.2318, "pitch": -0.2},
-        {"t": 1.5, "x": 300.1, "z": 1336.75, "agl": 59.98, "yaw": -2.2318, "pitch": -0.2},
-        {"t": 2.0, "x": 320.14, "z": 1352.33, "agl": 56.64, "yaw": -2.2318, "pitch": -0.2},
-        {"t": 2.5, "x": 340.17, "z": 1367.91, "agl": 53.31, "yaw": -2.2318, "pitch": -0.2},
-        {"t": 3.0, "x": 360.2, "z": 1383.49, "agl": 49.97, "yaw": -2.2318, "pitch": -0.2},
-        {"t": 3.5, "x": 380.24, "z": 1399.07, "agl": 46.63, "yaw": -2.2318, "pitch": -0.2},
-        {"t": 4.0, "x": 400.27, "z": 1414.65, "agl": 43.29, "yaw": -2.2318, "pitch": -0.2},
-        {"t": 4.5, "x": 420.3, "z": 1430.24, "agl": 39.97, "yaw": -2.2368, "pitch": -0.2},
-        {"t": 5.0, "x": 440.26, "z": 1445.92, "agl": 38.26, "yaw": -2.2368, "pitch": -0.2},
-        {"t": 5.5, "x": 465.16, "z": 1455.31, "agl": 36.55, "yaw": -2.2368, "pitch": -0.2},
-        {"t": 6.0, "x": 490.06, "z": 1464.7, "agl": 34.84, "yaw": -2.2368, "pitch": -0.2},
-        {"t": 6.5, "x": 514.96, "z": 1474.1, "agl": 33.13, "yaw": -2.2368, "pitch": -0.2},
-        {"t": 7.0, "x": 537.39, "z": 1486.63, "agl": 31.42, "yaw": -2.2368, "pitch": -0.2},
-        {"t": 7.5, "x": 557.34, "z": 1502.31, "agl": 29.71, "yaw": -2.2368, "pitch": -0.2},
-        {"t": 8.0, "x": 577.3, "z": 1517.99, "agl": 28.0, "yaw": -2.2368, "pitch": -0.2}
+        {
+          "t": 0.0,
+          "x": 240.0,
+          "z": 1290.0,
+          "agl": 70.0,
+          "yaw": -2.2318,
+          "pitch": -0.2
+        },
+        {
+          "t": 0.5,
+          "x": 260.03,
+          "z": 1305.58,
+          "agl": 66.66,
+          "yaw": -2.2318,
+          "pitch": -0.2
+        },
+        {
+          "t": 1.0,
+          "x": 280.07,
+          "z": 1321.16,
+          "agl": 63.32,
+          "yaw": -2.2318,
+          "pitch": -0.2
+        },
+        {
+          "t": 1.5,
+          "x": 300.1,
+          "z": 1336.75,
+          "agl": 59.98,
+          "yaw": -2.2318,
+          "pitch": -0.2
+        },
+        {
+          "t": 2.0,
+          "x": 320.14,
+          "z": 1352.33,
+          "agl": 56.64,
+          "yaw": -2.2318,
+          "pitch": -0.2
+        },
+        {
+          "t": 2.5,
+          "x": 340.17,
+          "z": 1367.91,
+          "agl": 53.31,
+          "yaw": -2.2318,
+          "pitch": -0.2
+        },
+        {
+          "t": 3.0,
+          "x": 360.2,
+          "z": 1383.49,
+          "agl": 49.97,
+          "yaw": -2.2318,
+          "pitch": -0.2
+        },
+        {
+          "t": 3.5,
+          "x": 380.24,
+          "z": 1399.07,
+          "agl": 46.63,
+          "yaw": -2.2318,
+          "pitch": -0.2
+        },
+        {
+          "t": 4.0,
+          "x": 400.27,
+          "z": 1414.65,
+          "agl": 43.29,
+          "yaw": -2.2318,
+          "pitch": -0.2
+        },
+        {
+          "t": 4.5,
+          "x": 420.3,
+          "z": 1430.24,
+          "agl": 39.97,
+          "yaw": -2.2368,
+          "pitch": -0.2
+        },
+        {
+          "t": 5.0,
+          "x": 440.26,
+          "z": 1445.92,
+          "agl": 38.26,
+          "yaw": -2.2368,
+          "pitch": -0.2
+        },
+        {
+          "t": 5.5,
+          "x": 465.16,
+          "z": 1455.31,
+          "agl": 36.55,
+          "yaw": -2.2368,
+          "pitch": -0.2
+        },
+        {
+          "t": 6.0,
+          "x": 490.06,
+          "z": 1464.7,
+          "agl": 34.84,
+          "yaw": -2.2368,
+          "pitch": -0.2
+        },
+        {
+          "t": 6.5,
+          "x": 514.96,
+          "z": 1474.1,
+          "agl": 33.13,
+          "yaw": -2.2368,
+          "pitch": -0.2
+        },
+        {
+          "t": 7.0,
+          "x": 537.39,
+          "z": 1486.63,
+          "agl": 31.42,
+          "yaw": -2.2368,
+          "pitch": -0.2
+        },
+        {
+          "t": 7.5,
+          "x": 557.34,
+          "z": 1502.31,
+          "agl": 29.71,
+          "yaw": -2.2368,
+          "pitch": -0.2
+        },
+        {
+          "t": 8.0,
+          "x": 577.3,
+          "z": 1517.99,
+          "agl": 28.0,
+          "yaw": -2.2368,
+          "pitch": -0.2
+        }
       ]
     }
   ],
   "routes": [
     {
       "id": "ground",
-      "label": "Bodenweg: slice.json-Wege 1 + Brücke + Weg 2, Augenhöhe 1,7 m",
+      "label": "Bodenweg: slice.json-Wege 1 + Br\u00fccke + Weg 2, Augenh\u00f6he 1,7 m",
       "speed": 10.0,
       "length": 399.8,
       "seconds": 39.978,
       "keys": [
-        {"t": 0.0, "x": 350.0, "z": 1360.0, "agl": 1.7, "yaw": -1.9757, "pitch": -0.03},
-        {"t": 1.0, "x": 359.19, "z": 1363.94, "agl": 1.7, "yaw": -1.9757, "pitch": -0.03},
-        {"t": 2.0, "x": 368.38, "z": 1367.88, "agl": 1.7, "yaw": -1.9757, "pitch": -0.03},
-        {"t": 3.0, "x": 377.57, "z": 1371.82, "agl": 1.7, "yaw": -1.9757, "pitch": -0.03},
-        {"t": 4.0, "x": 386.77, "z": 1375.76, "agl": 1.7, "yaw": -1.9757, "pitch": -0.03},
-        {"t": 5.0, "x": 395.96, "z": 1379.7, "agl": 1.7, "yaw": -1.9757, "pitch": -0.03},
-        {"t": 6.0, "x": 405.15, "z": 1383.64, "agl": 1.7, "yaw": -1.9757, "pitch": -0.03},
-        {"t": 7.0, "x": 414.34, "z": 1387.57, "agl": 1.7, "yaw": -1.9757, "pitch": -0.03},
-        {"t": 8.0, "x": 423.65, "z": 1391.22, "agl": 1.7, "yaw": -1.8925, "pitch": -0.03},
-        {"t": 9.0, "x": 433.13, "z": 1394.38, "agl": 1.7, "yaw": -1.8925, "pitch": -0.03},
-        {"t": 10.0, "x": 442.62, "z": 1397.54, "agl": 1.7, "yaw": -1.8925, "pitch": -0.03},
-        {"t": 11.0, "x": 450.54, "z": 1402.15, "agl": 1.7, "yaw": -2.8966, "pitch": -0.03},
-        {"t": 12.0, "x": 452.96, "z": 1411.85, "agl": 1.7, "yaw": -2.8966, "pitch": -0.03},
-        {"t": 13.0, "x": 454.28, "z": 1421.43, "agl": 1.7, "yaw": 2.6779, "pitch": -0.03},
-        {"t": 14.0, "x": 449.81, "z": 1430.38, "agl": 1.7, "yaw": 2.6779, "pitch": -0.03},
-        {"t": 15.0, "x": 445.34, "z": 1439.32, "agl": 1.7, "yaw": 2.8692, "pitch": -0.03},
-        {"t": 16.0, "x": 442.76, "z": 1448.97, "agl": 1.7, "yaw": 2.8966, "pitch": -0.03},
-        {"t": 17.0, "x": 440.33, "z": 1458.67, "agl": 1.7, "yaw": 2.9333, "pitch": -0.03},
-        {"t": 18.0, "x": 438.31, "z": 1468.46, "agl": 1.7, "yaw": 2.9442, "pitch": -0.03},
-        {"t": 19.0, "x": 436.35, "z": 1478.27, "agl": 1.7, "yaw": 2.9442, "pitch": -0.03},
-        {"t": 20.0, "x": 436.61, "z": 1487.69, "agl": 1.7, "yaw": -2.6012, "pitch": -0.03},
-        {"t": 21.0, "x": 441.76, "z": 1496.26, "agl": 1.7, "yaw": -2.573, "pitch": -0.03},
-        {"t": 22.0, "x": 447.38, "z": 1504.51, "agl": 1.7, "yaw": -2.4981, "pitch": -0.03},
-        {"t": 23.0, "x": 453.57, "z": 1512.3, "agl": 1.7, "yaw": -2.0503, "pitch": -0.03},
-        {"t": 24.0, "x": 462.44, "z": 1516.91, "agl": 1.7, "yaw": -1.5272, "pitch": -0.03},
-        {"t": 25.0, "x": 470.13, "z": 1513.87, "agl": 4.19, "yaw": -0.7854, "pitch": -0.03},
-        {"t": 26.0, "x": 477.2, "z": 1506.8, "agl": 6.31, "yaw": -0.7854, "pitch": -0.03},
-        {"t": 27.0, "x": 484.27, "z": 1499.73, "agl": 6.21, "yaw": -0.7854, "pitch": -0.03},
-        {"t": 28.0, "x": 491.35, "z": 1492.65, "agl": 3.27, "yaw": -1.1333, "pitch": -0.03},
-        {"t": 29.0, "x": 497.58, "z": 1494.1, "agl": 1.7, "yaw": -2.5518, "pitch": -0.03},
-        {"t": 30.0, "x": 503.18, "z": 1502.38, "agl": 1.7, "yaw": -2.3562, "pitch": -0.03},
-        {"t": 31.0, "x": 510.25, "z": 1509.45, "agl": 1.7, "yaw": -2.1457, "pitch": -0.03},
-        {"t": 32.0, "x": 518.6, "z": 1511.13, "agl": 1.7, "yaw": -1.0662, "pitch": -0.03},
-        {"t": 33.0, "x": 526.56, "z": 1505.5, "agl": 1.7, "yaw": -0.9392, "pitch": -0.03},
-        {"t": 34.0, "x": 535.11, "z": 1500.84, "agl": 1.7, "yaw": -1.2674, "pitch": -0.03},
-        {"t": 35.0, "x": 544.8, "z": 1498.59, "agl": 1.7, "yaw": -1.4641, "pitch": -0.03},
-        {"t": 36.0, "x": 554.75, "z": 1497.53, "agl": 1.7, "yaw": -1.4582, "pitch": -0.03},
-        {"t": 37.0, "x": 564.68, "z": 1496.4, "agl": 1.7, "yaw": -1.4497, "pitch": -0.03},
-        {"t": 38.0, "x": 574.57, "z": 1494.92, "agl": 1.7, "yaw": -1.3814, "pitch": -0.03},
-        {"t": 39.0, "x": 584.36, "z": 1492.93, "agl": 1.7, "yaw": -1.3353, "pitch": -0.03},
-        {"t": 39.978, "x": 593.87, "z": 1490.65, "agl": 1.7, "yaw": -1.3353, "pitch": -0.03}
+        {
+          "t": 0.0,
+          "x": 350.0,
+          "z": 1360.0,
+          "agl": 1.7,
+          "yaw": -1.9757,
+          "pitch": -0.03
+        },
+        {
+          "t": 1.0,
+          "x": 359.19,
+          "z": 1363.94,
+          "agl": 1.7,
+          "yaw": -1.9757,
+          "pitch": -0.03
+        },
+        {
+          "t": 2.0,
+          "x": 368.38,
+          "z": 1367.88,
+          "agl": 1.7,
+          "yaw": -1.9757,
+          "pitch": -0.03
+        },
+        {
+          "t": 3.0,
+          "x": 377.57,
+          "z": 1371.82,
+          "agl": 1.7,
+          "yaw": -1.9757,
+          "pitch": -0.03
+        },
+        {
+          "t": 4.0,
+          "x": 386.77,
+          "z": 1375.76,
+          "agl": 1.7,
+          "yaw": -1.9757,
+          "pitch": -0.03
+        },
+        {
+          "t": 5.0,
+          "x": 395.96,
+          "z": 1379.7,
+          "agl": 1.7,
+          "yaw": -1.9757,
+          "pitch": -0.03
+        },
+        {
+          "t": 6.0,
+          "x": 405.15,
+          "z": 1383.64,
+          "agl": 1.7,
+          "yaw": -1.9757,
+          "pitch": -0.03
+        },
+        {
+          "t": 7.0,
+          "x": 414.34,
+          "z": 1387.57,
+          "agl": 1.7,
+          "yaw": -1.9757,
+          "pitch": -0.03
+        },
+        {
+          "t": 8.0,
+          "x": 423.65,
+          "z": 1391.22,
+          "agl": 1.7,
+          "yaw": -1.8925,
+          "pitch": -0.03
+        },
+        {
+          "t": 9.0,
+          "x": 433.13,
+          "z": 1394.38,
+          "agl": 1.7,
+          "yaw": -1.8925,
+          "pitch": -0.03
+        },
+        {
+          "t": 10.0,
+          "x": 442.62,
+          "z": 1397.54,
+          "agl": 1.7,
+          "yaw": -1.8925,
+          "pitch": -0.03
+        },
+        {
+          "t": 11.0,
+          "x": 450.54,
+          "z": 1402.15,
+          "agl": 1.7,
+          "yaw": -2.8966,
+          "pitch": -0.03
+        },
+        {
+          "t": 12.0,
+          "x": 452.96,
+          "z": 1411.85,
+          "agl": 1.7,
+          "yaw": -2.8966,
+          "pitch": -0.03
+        },
+        {
+          "t": 13.0,
+          "x": 454.28,
+          "z": 1421.43,
+          "agl": 1.7,
+          "yaw": 2.6779,
+          "pitch": -0.03
+        },
+        {
+          "t": 14.0,
+          "x": 449.81,
+          "z": 1430.38,
+          "agl": 1.7,
+          "yaw": 2.6779,
+          "pitch": -0.03
+        },
+        {
+          "t": 15.0,
+          "x": 445.34,
+          "z": 1439.32,
+          "agl": 1.7,
+          "yaw": 2.8692,
+          "pitch": -0.03
+        },
+        {
+          "t": 16.0,
+          "x": 442.76,
+          "z": 1448.97,
+          "agl": 1.7,
+          "yaw": 2.8966,
+          "pitch": -0.03
+        },
+        {
+          "t": 17.0,
+          "x": 440.33,
+          "z": 1458.67,
+          "agl": 1.7,
+          "yaw": 2.9333,
+          "pitch": -0.03
+        },
+        {
+          "t": 18.0,
+          "x": 438.31,
+          "z": 1468.46,
+          "agl": 1.7,
+          "yaw": 2.9442,
+          "pitch": -0.03
+        },
+        {
+          "t": 19.0,
+          "x": 436.35,
+          "z": 1478.27,
+          "agl": 1.7,
+          "yaw": 2.9442,
+          "pitch": -0.03
+        },
+        {
+          "t": 20.0,
+          "x": 436.61,
+          "z": 1487.69,
+          "agl": 1.7,
+          "yaw": -2.6012,
+          "pitch": -0.03
+        },
+        {
+          "t": 21.0,
+          "x": 441.76,
+          "z": 1496.26,
+          "agl": 1.7,
+          "yaw": -2.573,
+          "pitch": -0.03
+        },
+        {
+          "t": 22.0,
+          "x": 447.38,
+          "z": 1504.51,
+          "agl": 1.7,
+          "yaw": -2.4981,
+          "pitch": -0.03
+        },
+        {
+          "t": 23.0,
+          "x": 453.57,
+          "z": 1512.3,
+          "agl": 1.7,
+          "yaw": -2.0503,
+          "pitch": -0.03
+        },
+        {
+          "t": 24.0,
+          "x": 462.44,
+          "z": 1516.91,
+          "agl": 1.7,
+          "yaw": -1.5272,
+          "pitch": -0.03
+        },
+        {
+          "t": 25.0,
+          "x": 470.13,
+          "z": 1513.87,
+          "agl": 4.19,
+          "yaw": -0.7854,
+          "pitch": -0.03
+        },
+        {
+          "t": 26.0,
+          "x": 477.2,
+          "z": 1506.8,
+          "agl": 6.31,
+          "yaw": -0.7854,
+          "pitch": -0.03
+        },
+        {
+          "t": 27.0,
+          "x": 484.27,
+          "z": 1499.73,
+          "agl": 6.21,
+          "yaw": -0.7854,
+          "pitch": -0.03
+        },
+        {
+          "t": 28.0,
+          "x": 491.35,
+          "z": 1492.65,
+          "agl": 3.27,
+          "yaw": -1.1333,
+          "pitch": -0.03
+        },
+        {
+          "t": 29.0,
+          "x": 497.58,
+          "z": 1494.1,
+          "agl": 1.7,
+          "yaw": -2.5518,
+          "pitch": -0.03
+        },
+        {
+          "t": 30.0,
+          "x": 503.18,
+          "z": 1502.38,
+          "agl": 1.7,
+          "yaw": -2.3562,
+          "pitch": -0.03
+        },
+        {
+          "t": 31.0,
+          "x": 510.25,
+          "z": 1509.45,
+          "agl": 1.7,
+          "yaw": -2.1457,
+          "pitch": -0.03
+        },
+        {
+          "t": 32.0,
+          "x": 518.6,
+          "z": 1511.13,
+          "agl": 1.7,
+          "yaw": -1.0662,
+          "pitch": -0.03
+        },
+        {
+          "t": 33.0,
+          "x": 526.56,
+          "z": 1505.5,
+          "agl": 1.7,
+          "yaw": -0.9392,
+          "pitch": -0.03
+        },
+        {
+          "t": 34.0,
+          "x": 535.11,
+          "z": 1500.84,
+          "agl": 1.7,
+          "yaw": -1.2674,
+          "pitch": -0.03
+        },
+        {
+          "t": 35.0,
+          "x": 544.8,
+          "z": 1498.59,
+          "agl": 1.7,
+          "yaw": -1.4641,
+          "pitch": -0.03
+        },
+        {
+          "t": 36.0,
+          "x": 554.75,
+          "z": 1497.53,
+          "agl": 1.7,
+          "yaw": -1.4582,
+          "pitch": -0.03
+        },
+        {
+          "t": 37.0,
+          "x": 564.68,
+          "z": 1496.4,
+          "agl": 1.7,
+          "yaw": -1.4497,
+          "pitch": -0.03
+        },
+        {
+          "t": 38.0,
+          "x": 574.57,
+          "z": 1494.92,
+          "agl": 1.7,
+          "yaw": -1.3814,
+          "pitch": -0.03
+        },
+        {
+          "t": 39.0,
+          "x": 584.36,
+          "z": 1492.93,
+          "agl": 1.7,
+          "yaw": -1.3353,
+          "pitch": -0.03
+        },
+        {
+          "t": 39.978,
+          "x": 593.87,
+          "z": 1490.65,
+          "agl": 1.7,
+          "yaw": -1.3353,
+          "pitch": -0.03
+        }
       ]
     },
     {
       "id": "flight",
-      "label": "Überflug: Kreis r = 420 m um die Ausschnittmitte, 150 m über Grund",
+      "label": "\u00dcberflug: Kreis r = 420 m um die Ausschnittmitte, 150 m \u00fcber Grund",
       "speed": 68.0,
       "length": 2638.1,
       "seconds": 38.796,
       "keys": [
-        {"t": 0.0, "x": 820.0, "z": 1600.0, "agl": 150.0, "yaw": 3.0906, "pitch": -0.35},
-        {"t": 1.0, "x": 814.31, "z": 1667.7, "agl": 150.0, "yaw": 2.9349, "pitch": -0.35},
-        {"t": 2.0, "x": 797.85, "z": 1733.58, "agl": 150.0, "yaw": 2.7719, "pitch": -0.35},
-        {"t": 3.0, "x": 771.05, "z": 1795.95, "agl": 150.0, "yaw": 2.6089, "pitch": -0.35},
-        {"t": 4.0, "x": 734.6, "z": 1853.21, "agl": 150.0, "yaw": 2.4459, "pitch": -0.35},
-        {"t": 5.0, "x": 689.44, "z": 1903.9, "agl": 150.0, "yaw": 2.2829, "pitch": -0.35},
-        {"t": 6.0, "x": 636.72, "z": 1946.71, "agl": 150.0, "yaw": 2.1199, "pitch": -0.35},
-        {"t": 7.0, "x": 577.79, "z": 1980.5, "agl": 150.0, "yaw": 1.9576, "pitch": -0.35},
-        {"t": 8.0, "x": 514.05, "z": 2004.0, "agl": 150.0, "yaw": 1.8012, "pitch": -0.35},
-        {"t": 9.0, "x": 447.4, "z": 2016.98, "agl": 150.0, "yaw": 1.6382, "pitch": -0.35},
-        {"t": 10.0, "x": 379.54, "z": 2019.11, "agl": 150.0, "yaw": 1.4752, "pitch": -0.35},
-        {"t": 11.0, "x": 312.23, "z": 2010.33, "agl": 150.0, "yaw": 1.3122, "pitch": -0.35},
-        {"t": 12.0, "x": 247.19, "z": 1990.88, "agl": 150.0, "yaw": 1.1491, "pitch": -0.35},
-        {"t": 13.0, "x": 186.09, "z": 1961.24, "agl": 150.0, "yaw": 0.9861, "pitch": -0.35},
-        {"t": 14.0, "x": 130.54, "z": 1922.13, "agl": 150.0, "yaw": 0.8245, "pitch": -0.35},
-        {"t": 15.0, "x": 82.27, "z": 1874.34, "agl": 150.0, "yaw": 0.6674, "pitch": -0.35},
-        {"t": 16.0, "x": 42.29, "z": 1819.45, "agl": 150.0, "yaw": 0.5044, "pitch": -0.35},
-        {"t": 17.0, "x": 11.64, "z": 1758.88, "agl": 150.0, "yaw": 0.3414, "pitch": -0.35},
-        {"t": 18.0, "x": -8.91, "z": 1694.19, "agl": 150.0, "yaw": 0.1784, "pitch": -0.35},
-        {"t": 19.0, "x": -18.82, "z": 1627.02, "agl": 150.0, "yaw": 0.0154, "pitch": -0.35},
-        {"t": 20.0, "x": -17.84, "z": 1559.12, "agl": 150.0, "yaw": -0.1476, "pitch": -0.35},
-        {"t": 21.0, "x": -5.9, "z": 1492.24, "agl": 150.0, "yaw": -0.3085, "pitch": -0.35},
-        {"t": 22.0, "x": 16.96, "z": 1428.28, "agl": 150.0, "yaw": -0.4663, "pitch": -0.35},
-        {"t": 23.0, "x": 49.76, "z": 1368.82, "agl": 150.0, "yaw": -0.6293, "pitch": -0.35},
-        {"t": 24.0, "x": 91.66, "z": 1315.41, "agl": 150.0, "yaw": -0.7924, "pitch": -0.35},
-        {"t": 25.0, "x": 141.57, "z": 1269.41, "agl": 150.0, "yaw": -0.9554, "pitch": -0.35},
-        {"t": 26.0, "x": 198.22, "z": 1231.99, "agl": 150.0, "yaw": -1.1184, "pitch": -0.35},
-        {"t": 27.0, "x": 260.15, "z": 1204.13, "agl": 150.0, "yaw": -1.2814, "pitch": -0.35},
-        {"t": 28.0, "x": 325.8, "z": 1186.66, "agl": 150.0, "yaw": -1.4416, "pitch": -0.35},
-        {"t": 29.0, "x": 393.43, "z": 1180.29, "agl": 150.0, "yaw": -1.6001, "pitch": -0.35},
-        {"t": 30.0, "x": 461.18, "z": 1184.83, "agl": 150.0, "yaw": -1.7631, "pitch": -0.35},
-        {"t": 31.0, "x": 527.31, "z": 1200.18, "agl": 150.0, "yaw": -1.9261, "pitch": -0.35},
-        {"t": 32.0, "x": 590.12, "z": 1225.92, "agl": 150.0, "yaw": -2.0891, "pitch": -0.35},
-        {"t": 33.0, "x": 648.0, "z": 1261.4, "agl": 150.0, "yaw": -2.2521, "pitch": -0.35},
-        {"t": 34.0, "x": 699.46, "z": 1305.72, "agl": 150.0, "yaw": -2.4151, "pitch": -0.35},
-        {"t": 35.0, "x": 743.06, "z": 1357.81, "agl": 150.0, "yaw": -2.5746, "pitch": -0.35},
-        {"t": 36.0, "x": 777.46, "z": 1416.38, "agl": 150.0, "yaw": -2.7339, "pitch": -0.35},
-        {"t": 37.0, "x": 802.03, "z": 1479.68, "agl": 150.0, "yaw": -2.8969, "pitch": -0.35},
-        {"t": 38.0, "x": 816.12, "z": 1546.08, "agl": 150.0, "yaw": -3.0599, "pitch": -0.35},
-        {"t": 38.796, "x": 820.0, "z": 1600.0, "agl": 150.0, "yaw": -3.0906, "pitch": -0.35}
+        {
+          "t": 0.0,
+          "x": 820.0,
+          "z": 1600.0,
+          "agl": 150.0,
+          "yaw": 3.0906,
+          "pitch": -0.35
+        },
+        {
+          "t": 1.0,
+          "x": 814.31,
+          "z": 1667.7,
+          "agl": 150.0,
+          "yaw": 2.9349,
+          "pitch": -0.35
+        },
+        {
+          "t": 2.0,
+          "x": 797.85,
+          "z": 1733.58,
+          "agl": 150.0,
+          "yaw": 2.7719,
+          "pitch": -0.35
+        },
+        {
+          "t": 3.0,
+          "x": 771.05,
+          "z": 1795.95,
+          "agl": 150.0,
+          "yaw": 2.6089,
+          "pitch": -0.35
+        },
+        {
+          "t": 4.0,
+          "x": 734.6,
+          "z": 1853.21,
+          "agl": 150.0,
+          "yaw": 2.4459,
+          "pitch": -0.35
+        },
+        {
+          "t": 5.0,
+          "x": 689.44,
+          "z": 1903.9,
+          "agl": 150.0,
+          "yaw": 2.2829,
+          "pitch": -0.35
+        },
+        {
+          "t": 6.0,
+          "x": 636.72,
+          "z": 1946.71,
+          "agl": 150.0,
+          "yaw": 2.1199,
+          "pitch": -0.35
+        },
+        {
+          "t": 7.0,
+          "x": 577.79,
+          "z": 1980.5,
+          "agl": 150.0,
+          "yaw": 1.9576,
+          "pitch": -0.35
+        },
+        {
+          "t": 8.0,
+          "x": 514.05,
+          "z": 2004.0,
+          "agl": 150.0,
+          "yaw": 1.8012,
+          "pitch": -0.35
+        },
+        {
+          "t": 9.0,
+          "x": 447.4,
+          "z": 2016.98,
+          "agl": 150.0,
+          "yaw": 1.6382,
+          "pitch": -0.35
+        },
+        {
+          "t": 10.0,
+          "x": 379.54,
+          "z": 2019.11,
+          "agl": 150.0,
+          "yaw": 1.4752,
+          "pitch": -0.35
+        },
+        {
+          "t": 11.0,
+          "x": 312.23,
+          "z": 2010.33,
+          "agl": 150.0,
+          "yaw": 1.3122,
+          "pitch": -0.35
+        },
+        {
+          "t": 12.0,
+          "x": 247.19,
+          "z": 1990.88,
+          "agl": 150.0,
+          "yaw": 1.1491,
+          "pitch": -0.35
+        },
+        {
+          "t": 13.0,
+          "x": 186.09,
+          "z": 1961.24,
+          "agl": 150.0,
+          "yaw": 0.9861,
+          "pitch": -0.35
+        },
+        {
+          "t": 14.0,
+          "x": 130.54,
+          "z": 1922.13,
+          "agl": 150.0,
+          "yaw": 0.8245,
+          "pitch": -0.35
+        },
+        {
+          "t": 15.0,
+          "x": 82.27,
+          "z": 1874.34,
+          "agl": 150.0,
+          "yaw": 0.6674,
+          "pitch": -0.35
+        },
+        {
+          "t": 16.0,
+          "x": 42.29,
+          "z": 1819.45,
+          "agl": 150.0,
+          "yaw": 0.5044,
+          "pitch": -0.35
+        },
+        {
+          "t": 17.0,
+          "x": 11.64,
+          "z": 1758.88,
+          "agl": 150.0,
+          "yaw": 0.3414,
+          "pitch": -0.35
+        },
+        {
+          "t": 18.0,
+          "x": -8.91,
+          "z": 1694.19,
+          "agl": 150.0,
+          "yaw": 0.1784,
+          "pitch": -0.35
+        },
+        {
+          "t": 19.0,
+          "x": -18.82,
+          "z": 1627.02,
+          "agl": 150.0,
+          "yaw": 0.0154,
+          "pitch": -0.35
+        },
+        {
+          "t": 20.0,
+          "x": -17.84,
+          "z": 1559.12,
+          "agl": 150.0,
+          "yaw": -0.1476,
+          "pitch": -0.35
+        },
+        {
+          "t": 21.0,
+          "x": -5.9,
+          "z": 1492.24,
+          "agl": 150.0,
+          "yaw": -0.3085,
+          "pitch": -0.35
+        },
+        {
+          "t": 22.0,
+          "x": 16.96,
+          "z": 1428.28,
+          "agl": 150.0,
+          "yaw": -0.4663,
+          "pitch": -0.35
+        },
+        {
+          "t": 23.0,
+          "x": 49.76,
+          "z": 1368.82,
+          "agl": 150.0,
+          "yaw": -0.6293,
+          "pitch": -0.35
+        },
+        {
+          "t": 24.0,
+          "x": 91.66,
+          "z": 1315.41,
+          "agl": 150.0,
+          "yaw": -0.7924,
+          "pitch": -0.35
+        },
+        {
+          "t": 25.0,
+          "x": 141.57,
+          "z": 1269.41,
+          "agl": 150.0,
+          "yaw": -0.9554,
+          "pitch": -0.35
+        },
+        {
+          "t": 26.0,
+          "x": 198.22,
+          "z": 1231.99,
+          "agl": 150.0,
+          "yaw": -1.1184,
+          "pitch": -0.35
+        },
+        {
+          "t": 27.0,
+          "x": 260.15,
+          "z": 1204.13,
+          "agl": 150.0,
+          "yaw": -1.2814,
+          "pitch": -0.35
+        },
+        {
+          "t": 28.0,
+          "x": 325.8,
+          "z": 1186.66,
+          "agl": 150.0,
+          "yaw": -1.4416,
+          "pitch": -0.35
+        },
+        {
+          "t": 29.0,
+          "x": 393.43,
+          "z": 1180.29,
+          "agl": 150.0,
+          "yaw": -1.6001,
+          "pitch": -0.35
+        },
+        {
+          "t": 30.0,
+          "x": 461.18,
+          "z": 1184.83,
+          "agl": 150.0,
+          "yaw": -1.7631,
+          "pitch": -0.35
+        },
+        {
+          "t": 31.0,
+          "x": 527.31,
+          "z": 1200.18,
+          "agl": 150.0,
+          "yaw": -1.9261,
+          "pitch": -0.35
+        },
+        {
+          "t": 32.0,
+          "x": 590.12,
+          "z": 1225.92,
+          "agl": 150.0,
+          "yaw": -2.0891,
+          "pitch": -0.35
+        },
+        {
+          "t": 33.0,
+          "x": 648.0,
+          "z": 1261.4,
+          "agl": 150.0,
+          "yaw": -2.2521,
+          "pitch": -0.35
+        },
+        {
+          "t": 34.0,
+          "x": 699.46,
+          "z": 1305.72,
+          "agl": 150.0,
+          "yaw": -2.4151,
+          "pitch": -0.35
+        },
+        {
+          "t": 35.0,
+          "x": 743.06,
+          "z": 1357.81,
+          "agl": 150.0,
+          "yaw": -2.5746,
+          "pitch": -0.35
+        },
+        {
+          "t": 36.0,
+          "x": 777.46,
+          "z": 1416.38,
+          "agl": 150.0,
+          "yaw": -2.7339,
+          "pitch": -0.35
+        },
+        {
+          "t": 37.0,
+          "x": 802.03,
+          "z": 1479.68,
+          "agl": 150.0,
+          "yaw": -2.8969,
+          "pitch": -0.35
+        },
+        {
+          "t": 38.0,
+          "x": 816.12,
+          "z": 1546.08,
+          "agl": 150.0,
+          "yaw": -3.0599,
+          "pitch": -0.35
+        },
+        {
+          "t": 38.796,
+          "x": 820.0,
+          "z": 1600.0,
+          "agl": 150.0,
+          "yaw": -3.0906,
+          "pitch": -0.35
+        }
       ]
     }
   ]

@@ -50,9 +50,25 @@ export interface CrystalGlowEffect {
   light_intensity?: number;
 }
 
+export interface FireGlowEffect {
+  id?: string;
+  x: number;
+  z: number;
+  y?: number;
+  y_offset?: number;
+  radius: number;
+  height: number;
+  intensity?: number;
+  phase?: number;
+  light?: boolean;
+  light_radius?: number;
+  light_intensity?: number;
+}
+
 export interface SliceEffects {
   light_columns?: LightColumnEffect[];
   crystal_glows?: CrystalGlowEffect[];
+  fire_glows?: FireGlowEffect[];
 }
 
 export interface ResolvedLightColumnEffect extends Omit<LightColumnEffect, "intensity" | "violet" | "phase" | "y_offset"> {
@@ -72,15 +88,27 @@ export interface ResolvedCrystalGlowEffect extends Omit<CrystalGlowEffect, "inte
   light_intensity: number;
 }
 
+export interface ResolvedFireGlowEffect extends Omit<FireGlowEffect, "intensity" | "phase" | "y_offset" | "light" | "light_radius" | "light_intensity"> {
+  y_offset: number;
+  intensity: number;
+  phase: number;
+  light: boolean;
+  light_radius: number;
+  light_intensity: number;
+}
+
 export interface ResolvedSliceEffects {
   light_columns: ResolvedLightColumnEffect[];
   crystal_glows: ResolvedCrystalGlowEffect[];
+  fire_glows?: ResolvedFireGlowEffect[];
 }
 
 export interface EffectBounds { minX: number; minZ: number; maxX: number; maxZ: number }
+export type EffectBoundsInput = EffectBounds | readonly EffectBounds[];
 
 export const MAX_LIGHT_COLUMNS = 32;
 export const MAX_CRYSTAL_GLOWS = 64;
+export const MAX_FIRE_GLOWS = 32;
 const TWO_PI = Math.PI * 2;
 
 function effectError(path: string, message: string): Error {
@@ -139,14 +167,15 @@ export function deterministicEffectPhase(x: number, z: number): number {
   return (h >>> 0) / 0x100000000;
 }
 
-function checkBounds(x: number, z: number, bounds: EffectBounds | undefined, path: string) {
+function checkBounds(x: number, z: number, bounds: EffectBoundsInput | undefined, path: string) {
   if (!bounds) return;
-  if (x < bounds.minX || x > bounds.maxX || z < bounds.minZ || z > bounds.maxZ) {
-    throw effectError(path, `position outside slice bounds [${bounds.minX}..${bounds.maxX}] × [${bounds.minZ}..${bounds.maxZ}]`);
-  }
+  const list = Array.isArray(bounds) ? bounds : [bounds];
+  if (list.some((b) => x >= b.minX && x <= b.maxX && z >= b.minZ && z <= b.maxZ)) return;
+  const first = list[0];
+  throw effectError(path, `position outside slice bounds [${first.minX}..${first.maxX}] × [${first.minZ}..${first.maxZ}]`);
 }
 
-function parseLightColumn(value: unknown, index: number, bounds: EffectBounds | undefined): ResolvedLightColumnEffect {
+function parseLightColumn(value: unknown, index: number, bounds: EffectBoundsInput | undefined): ResolvedLightColumnEffect {
   const path = `effects.light_columns[${index}]`;
   const obj = record(value, path);
   rejectUnknownFields(obj, ["id", "x", "z", "y", "y_offset", "height", "radius", "intensity", "violet", "phase"], path);
@@ -164,7 +193,7 @@ function parseLightColumn(value: unknown, index: number, bounds: EffectBounds | 
   return { ...(id !== undefined ? { id } : {}), x, z, ...(y !== undefined ? { y } : {}), y_offset: yOffset, height, radius, intensity, violet, phase };
 }
 
-function parseCrystalGlow(value: unknown, index: number, bounds: EffectBounds | undefined): ResolvedCrystalGlowEffect {
+function parseCrystalGlow(value: unknown, index: number, bounds: EffectBoundsInput | undefined): ResolvedCrystalGlowEffect {
   const path = `effects.crystal_glows[${index}]`;
   const obj = record(value, path);
   rejectUnknownFields(obj, ["id", "x", "z", "y", "y_offset", "radius", "intensity", "violet", "phase", "light", "light_radius", "light_intensity"], path);
@@ -187,32 +216,59 @@ function parseCrystalGlow(value: unknown, index: number, bounds: EffectBounds | 
   };
 }
 
+function parseFireGlow(value: unknown, index: number, bounds: EffectBoundsInput | undefined): ResolvedFireGlowEffect {
+  const path = `effects.fire_glows[${index}]`;
+  const obj = record(value, path);
+  rejectUnknownFields(obj, ["id", "x", "z", "y", "y_offset", "radius", "height", "intensity", "phase", "light", "light_radius", "light_intensity"], path);
+  const x = numberField(obj, "x", path, -100000, 100000, true)!;
+  const z = numberField(obj, "z", path, -100000, 100000, true)!;
+  checkBounds(x, z, bounds, path);
+  const y = numberField(obj, "y", path, -1000, 2000);
+  const yOffset = numberField(obj, "y_offset", path, -100, 100) ?? 0;
+  const radius = numberField(obj, "radius", path, 0.15, 6, true)!;
+  const height = numberField(obj, "height", path, 0.25, 12, true)!;
+  const intensity = numberField(obj, "intensity", path, 0, 4) ?? 1;
+  const phase = numberField(obj, "phase", path, 0, 1) ?? deterministicEffectPhase(x, z);
+  const light = booleanField(obj, "light", path) ?? true;
+  const lightRadius = numberField(obj, "light_radius", path, 0, 60) ?? Math.min(40, Math.max(4, radius * 14));
+  const lightIntensity = numberField(obj, "light_intensity", path, 0, 12) ?? intensity * 2.0;
+  const id = idField(obj, path);
+  return {
+    ...(id !== undefined ? { id } : {}), x, z, ...(y !== undefined ? { y } : {}), y_offset: yOffset,
+    radius, height, intensity, phase, light, light_radius: lightRadius, light_intensity: lightIntensity,
+  };
+}
+
 /**
  * Strictly parses the optional slice.effects section. Unknown entry fields and non-finite values
  * are rejected so placement typos fail at load time rather than becoming invisible landmarks.
  */
-export function parseSliceEffects(input: unknown, bounds?: EffectBounds): ResolvedSliceEffects {
+export function parseSliceEffects(input: unknown, bounds?: EffectBoundsInput): ResolvedSliceEffects {
   if (input === undefined) return { light_columns: [], crystal_glows: [] };
   const root = record(input, "effects");
-  rejectUnknownFields(root, ["light_columns", "crystal_glows"], "effects");
+  rejectUnknownFields(root, ["light_columns", "crystal_glows", "fire_glows"], "effects");
   const columnsRaw = root.light_columns ?? [];
   const glowsRaw = root.crystal_glows ?? [];
+  const firesRaw = root.fire_glows;
   if (!Array.isArray(columnsRaw)) throw effectError("effects.light_columns", "array expected");
   if (!Array.isArray(glowsRaw)) throw effectError("effects.crystal_glows", "array expected");
+  if (firesRaw !== undefined && !Array.isArray(firesRaw)) throw effectError("effects.fire_glows", "array expected");
   if (columnsRaw.length > MAX_LIGHT_COLUMNS) throw effectError("effects.light_columns", `at most ${MAX_LIGHT_COLUMNS} entries allowed`);
   if (glowsRaw.length > MAX_CRYSTAL_GLOWS) throw effectError("effects.crystal_glows", `at most ${MAX_CRYSTAL_GLOWS} entries allowed`);
+  if (firesRaw && firesRaw.length > MAX_FIRE_GLOWS) throw effectError("effects.fire_glows", `at most ${MAX_FIRE_GLOWS} entries allowed`);
   return {
     light_columns: columnsRaw.map((entry, index) => parseLightColumn(entry, index, bounds)),
     crystal_glows: glowsRaw.map((entry, index) => parseCrystalGlow(entry, index, bounds)),
+    ...(firesRaw !== undefined ? { fire_glows: firesRaw.map((entry, index) => parseFireGlow(entry, index, bounds)) } : {}),
   };
 }
 
-export function validateSliceEffects(input: unknown, bounds?: EffectBounds): ResolvedSliceEffects {
+export function validateSliceEffects(input: unknown, bounds?: EffectBoundsInput): ResolvedSliceEffects {
   return parseSliceEffects(input, bounds);
 }
 
 export const hasLandmarkEffects = (effects: SliceEffects | ResolvedSliceEffects | undefined) =>
-  !!effects && ((effects.light_columns?.length ?? 0) > 0 || (effects.crystal_glows?.length ?? 0) > 0);
+  !!effects && ((effects.light_columns?.length ?? 0) > 0 || (effects.crystal_glows?.length ?? 0) > 0 || (effects.fire_glows?.length ?? 0) > 0);
 
 export interface CrystalGlowQualitySettings {
   /** Multiplier for the additive halo alpha/intensity. */
@@ -417,6 +473,53 @@ function crystalGlowMaterial(): MeshBasicNodeMaterial {
   return material;
 }
 
+function fireGlowMaterial(): MeshBasicNodeMaterial {
+  const material = new MeshBasicNodeMaterial({
+    transparent: true,
+    depthWrite: false,
+    depthTest: true,
+    side: DoubleSide,
+    blending: AdditiveBlending,
+    fog: false,
+  });
+  material.forceSinglePass = true;
+  const base = attribute("aFireBase", "vec4") as Node<"vec4">; // foot x, y, z, radius
+  const style = attribute("aFireStyle", "vec4") as Node<"vec4">; // intensity, phase, height, unused
+
+  const toCamXZ = cameraPosition.xz.sub(base.xz);
+  const camDistXZ = toCamXZ.length().max(0.001);
+  const side = vec2(toCamXZ.y.negate(), toCamXZ.x).div(camDistXZ);
+  const across = positionGeometry.x.mul(2).mul(base.w);
+  material.positionNode = vec3(
+    base.x.add(side.x.mul(across)),
+    base.y.add(positionGeometry.y.add(0.5).mul(style.z)),
+    base.z.add(side.y.mul(across)),
+  );
+
+  const u = tslUV().x.mul(2).sub(1);
+  const v = tslUV().y;
+  const sway = mx_noise_float(vec3(v.mul(2.8).sub(worldTime.mul(1.85)), style.y.mul(17.0), u.mul(1.2))).mul(0.24).mul(v);
+  const widthEnvelope = smoothstep(0.0, 0.25, v).mul(smoothstep(1.0, 0.08, v)).mul(0.88).add(0.08);
+  const s = u.sub(sway).div(widthEnvelope.max(0.05));
+  const flameNoise = mx_noise_float(vec3(u.mul(2.6).add(style.y.mul(9.0)), v.mul(3.6).sub(worldTime.mul(2.3)), style.y.mul(23.0))).mul(0.5).add(0.5);
+  const radial = s.mul(s).mul(2.6).negate().exp();
+  const footFade = smoothstep(0.0, 0.14, v);
+  const topFade = smoothstep(0.22, 1.0, v).oneMinus().pow(1.45);
+  const edgeFade = smoothstep(1.0, 0.65, u.abs());
+  const tongues = smoothstep(0.18, 0.85, flameNoise.add(v.oneMinus().mul(0.35))).mul(0.65).add(0.35);
+  const shape = radial.mul(footFade).mul(topFade).mul(edgeFade).mul(tongues);
+
+  const goldCore = color("#FFF2B8");
+  const amber = color("#FF7E1A");
+  const ember = color("#CC3208");
+  const bodyColor = mix(ember, amber, smoothstep(0.0, 0.65, radial)).mul(1.35);
+  const coreWeight = radial.pow(2.4).mul(v.oneMinus().pow(0.6));
+  const flicker = sin(worldTime.mul(7.3).add(style.y.mul(TWO_PI))).mul(0.08).add(0.92);
+  material.colorNode = mix(bodyColor, goldCore.mul(1.55), coreWeight);
+  material.opacityNode = shape.mul(style.x).mul(flicker).mul(0.92).clamp(0, 0.95);
+  return material;
+}
+
 function geometryTriangles(geometry: { index: { count: number } | null; getAttribute(name: "position"): { count: number } | undefined }) {
   return Math.round((geometry.index ? geometry.index.count : (geometry.getAttribute("position")?.count ?? 0)) / 3);
 }
@@ -425,7 +528,7 @@ export interface LandmarkEffectsOptions {
   quality?: QualityName | { name: QualityName };
   /** Full-resolution terrain sampler used when an entry omits y. */
   heightAt?: (x: number, z: number) => number | undefined;
-  bounds?: EffectBounds;
+  bounds?: EffectBoundsInput;
 }
 
 export interface LandmarkEffectsStats {
@@ -548,6 +651,55 @@ export function createLandmarkEffects(input: unknown, options: LandmarkEffectsOp
       light.updateMatrix();
       group.add(light);
       pointLightCount++;
+    }
+  }
+
+  const resolvedFires = (effects.fire_glows ?? []).map((entry, index) => ({
+    entry,
+    y: anchorY(entry, options.heightAt, `effects.fire_glows[${index}]`),
+  }));
+  if (resolvedFires.length) {
+    const fireBases = new InstancedBufferAttribute(new Float32Array(resolvedFires.length * 4), 4);
+    const fireStyles = new InstancedBufferAttribute(new Float32Array(resolvedFires.length * 4), 4);
+    const geometry = new PlaneGeometry(1, 1);
+    geometry.setAttribute("aFireBase", fireBases);
+    geometry.setAttribute("aFireStyle", fireStyles);
+    const mesh = new InstancedMesh(geometry, fireGlowMaterial(), 0);
+    mesh.instanceMatrix = new InstancedBufferAttribute(new Float32Array(16), 16);
+    mesh.count = resolvedFires.length;
+    resolvedFires.forEach(({ entry, y }, index) => {
+      fireBases.setXYZW(index, entry.x, y, entry.z, entry.radius * glowQuality.haloRadius);
+      fireStyles.setXYZW(index, entry.intensity * glowQuality.haloIntensity, entry.phase, entry.height * glowQuality.haloRadius, 0);
+    });
+    fireBases.needsUpdate = true;
+    fireStyles.needsUpdate = true;
+    mesh.name = "fire_glow_halos";
+    mesh.renderOrder = 33;
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    mesh.matrixAutoUpdate = false;
+    mesh.frustumCulled = false;
+    group.add(mesh);
+    drawCalls += 1;
+    triangles += resolvedFires.length * geometryTriangles(geometry);
+
+    const maxFireLights = glowQuality.maxPointLights > 0 ? Math.min(2, glowQuality.maxPointLights) : 0;
+    const fireLights = resolvedFires
+      .filter(({ entry }) => entry.light && entry.light_intensity > 0 && entry.light_radius > 0)
+      .slice(0, maxFireLights);
+    for (const { entry, y } of fireLights) {
+      const light = new PointLight(
+        0xff9438,
+        entry.light_intensity * glowQuality.pointLightIntensity,
+        entry.light_radius * glowQuality.pointLightDistance,
+        2,
+      );
+      light.name = `fire_glow_light${entry.id ? `_${entry.id}` : ""}`;
+      light.position.set(entry.x, y + entry.height * 0.45, entry.z);
+      light.castShadow = false;
+      light.matrixAutoUpdate = false;
+      light.updateMatrix();
+      group.add(light);
     }
   }
 

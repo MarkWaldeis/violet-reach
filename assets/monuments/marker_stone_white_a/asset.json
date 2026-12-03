@@ -1,0 +1,56 @@
+{
+  "id": "marker_stone_white_a",
+  "category": "monuments",
+  "title": "Wegstein Kalkstein A",
+  "description": "Kleiner hochkant gebrochener Kalkstein-Markierungsstein am Rand von Pfaden und Lagern.",
+  "target_size_m": [
+    0.4,
+    0.35,
+    0.8
+  ],
+  "lod_triangles": [
+    1800,
+    650,
+    220
+  ],
+  "texture_size": 512,
+  "meshy_class": "B",
+  "material_class": "stone_white",
+  "texture_format": "ktx2",
+  "status": "exported",
+  "builder": "agy-builder-statue-valley",
+  "review": {
+    "reviewer": "agy-gate-rev-statue-valley",
+    "scores": {
+      "silhouette": 8,
+      "form_detail": 8,
+      "material": 9,
+      "scale": 9,
+      "style": 9,
+      "defects": 10
+    },
+    "notes": "Weathered carved ivory limestone waymarker stele with chiseled crown and pitted mineral texture; grounded root skirt, zero defects.",
+    "round": 1,
+    "source_sha256": "d9a9229f1f7c6c703fea11c5cc451b2dd9ef8115c04da706f1827519b70e1a8d",
+    "sheet_sha256": "a7db81144d135226dd8af291de16a20785adf88316b15b9e403ee33c9b120c77"
+  },
+  "review_rounds": 1,
+  "size_m": [
+    0.455,
+    0.45,
+    0.956
+  ],
+  "export": {
+    "file": "export/marker_stone_white_a.glb",
+    "bytes": 313232,
+    "sha256": "7705b2ec88e4e85c03737ab6a71a0b1ae8a1d5e465ff8b0cb6d8f60c0368622c",
+    "source_sha256": "d9a9229f1f7c6c703fea11c5cc451b2dd9ef8115c04da706f1827519b70e1a8d",
+    "sheet_sha256": "a7db81144d135226dd8af291de16a20785adf88316b15b9e403ee33c9b120c77",
+    "lod_triangles": [
+      1800,
+      650,
+      220
+    ],
+    "texture_size": 512
+  }
+}

@@ -1,0 +1,55 @@
+{
+  "id": "tent_violet_small_a",
+  "category": "camp",
+  "title": "Expeditionszelt Violett B (Klein)",
+  "description": "Kleines violettes A-Frame-Zelt für Nebenlager entlang des Passwegs.",
+  "target_size_m": [
+    2.4,
+    1.8,
+    1.6
+  ],
+  "lod_triangles": [
+    10000,
+    3400,
+    1100
+  ],
+  "texture_size": 1024,
+  "meshy_class": "B",
+  "texture_format": "ktx2",
+  "status": "exported",
+  "builder": "agy-builder-statue-valley",
+  "review": {
+    "reviewer": "agy-gate-rev-statue-valley",
+    "scores": {
+      "silhouette": 9,
+      "form_detail": 9,
+      "material": 9,
+      "scale": 9,
+      "style": 9,
+      "defects": 10
+    },
+    "notes": "Crisp violet canvas A-frame expedition pup tent with wooden poles and ground stakes; doors along +/-X, zero defects.",
+    "round": 1,
+    "source_sha256": "1b3b285f93fe4fcf09ee89193e563365d41dfdcd7f122a2580d0e7f19bb7a370",
+    "sheet_sha256": "399d4235a9d721e0772bc1403ede43ade28453f23a700a497c79046ebcd5f1dc"
+  },
+  "review_rounds": 1,
+  "size_m": [
+    2.204,
+    2.02,
+    1.635
+  ],
+  "export": {
+    "file": "export/tent_violet_small_a.glb",
+    "bytes": 1068556,
+    "sha256": "03df3b6ae7cd37f5be68b12b7fbddd8c21ee9f452b357b8417e50f2b8e51f87d",
+    "source_sha256": "1b3b285f93fe4fcf09ee89193e563365d41dfdcd7f122a2580d0e7f19bb7a370",
+    "sheet_sha256": "399d4235a9d721e0772bc1403ede43ade28453f23a700a497c79046ebcd5f1dc",
+    "lod_triangles": [
+      10000,
+      3400,
+      1100
+    ],
+    "texture_size": 1024
+  }
+}

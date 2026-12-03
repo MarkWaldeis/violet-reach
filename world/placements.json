@@ -74961,6 +74961,804 @@
       "y_offset": -0.3,
       "pitch": 0.02,
       "roll": -0.03
+    },
+    {
+      "asset": "portal_trilithon_violet_a",
+      "x": -2252.0,
+      "z": 3310.0,
+      "yaw": -2.889,
+      "scale": 2.02,
+      "y_offset": -0.35
+    },
+    {
+      "asset": "scree_pile_a",
+      "x": -2231.67,
+      "z": 3304.75,
+      "yaw": 1.35,
+      "scale": 1.9,
+      "y_offset": -0.35
+    },
+    {
+      "asset": "scree_pile_a",
+      "x": -2272.33,
+      "z": 3315.25,
+      "yaw": -0.8,
+      "scale": 1.85,
+      "y_offset": -0.35
+    },
+    {
+      "asset": "boulder_chalk_a",
+      "x": -2237.02,
+      "z": 3302.0,
+      "yaw": 0.7,
+      "scale": 1.55,
+      "y_offset": -0.25
+    },
+    {
+      "asset": "boulder_chalk_a",
+      "x": -2268.85,
+      "z": 3310.74,
+      "yaw": -1.2,
+      "scale": 1.45,
+      "y_offset": -0.25
+    },
+    {
+      "asset": "boulder_chalk_c",
+      "x": -2239.63,
+      "z": 3309.9,
+      "yaw": 2.2,
+      "scale": 1.25,
+      "y_offset": -0.2
+    },
+    {
+      "asset": "boulder_chalk_c",
+      "x": -2263.48,
+      "z": 3315.55,
+      "yaw": -2.1,
+      "scale": 1.3,
+      "y_offset": -0.2
+    },
+    {
+      "asset": "cliff_chalk_corner_a",
+      "x": -2219.03,
+      "z": 3181.24,
+      "yaw": -1.138,
+      "scale": 1.25,
+      "y_offset": -10.5,
+      "pitch": 0.08,
+      "roll": -0.26
+    },
+    {
+      "asset": "cliff_chalk_wall_a",
+      "x": -2199.91,
+      "z": 3207.29,
+      "yaw": -1.238,
+      "scale": 1.4,
+      "y_offset": -11.5,
+      "pitch": 0.06,
+      "roll": -0.28
+    },
+    {
+      "asset": "cliff_chalk_wall_b",
+      "x": -2183.67,
+      "z": 3238.21,
+      "yaw": -1.418,
+      "scale": 1.5,
+      "y_offset": -12.5,
+      "pitch": 0.05,
+      "roll": -0.24
+    },
+    {
+      "asset": "cliff_chalk_wall_a",
+      "x": -2168.86,
+      "z": 3271.56,
+      "yaw": -1.358,
+      "scale": 1.55,
+      "y_offset": -13.0,
+      "pitch": 0.04,
+      "roll": -0.22
+    },
+    {
+      "asset": "cliff_chalk_corner_a",
+      "x": -2342.47,
+      "z": 3215.17,
+      "yaw": 1.603,
+      "scale": 1.25,
+      "y_offset": -10.5,
+      "pitch": 0.08,
+      "roll": 0.26
+    },
+    {
+      "asset": "cliff_chalk_wall_b",
+      "x": -2344.15,
+      "z": 3248.66,
+      "yaw": 1.743,
+      "scale": 1.4,
+      "y_offset": -11.5,
+      "pitch": 0.06,
+      "roll": 0.26
+    },
+    {
+      "asset": "cliff_chalk_wall_a",
+      "x": -2343.4,
+      "z": 3283.58,
+      "yaw": 1.923,
+      "scale": 1.5,
+      "y_offset": -12.5,
+      "pitch": 0.05,
+      "roll": 0.24
+    },
+    {
+      "asset": "cliff_chalk_wall_b",
+      "x": -2342.14,
+      "z": 3320.44,
+      "yaw": 1.873,
+      "scale": 1.5,
+      "y_offset": -13.0,
+      "pitch": 0.04,
+      "roll": 0.22
+    },
+    {
+      "asset": "rock_pillar_chalk_a",
+      "x": -2172.16,
+      "z": 3314.76,
+      "yaw": -1.068,
+      "scale": 1.35,
+      "y_offset": -8.5
+    },
+    {
+      "asset": "rock_pillar_chalk_a",
+      "x": -2140.3,
+      "z": 3358.17,
+      "yaw": -1.518,
+      "scale": 1.55,
+      "y_offset": -9.5
+    },
+    {
+      "asset": "rock_pillar_chalk_a",
+      "x": -2156.66,
+      "z": 3406.81,
+      "yaw": -1.218,
+      "scale": 1.25,
+      "y_offset": -7.5
+    },
+    {
+      "asset": "rock_pillar_chalk_a",
+      "x": -2321.96,
+      "z": 3358.6,
+      "yaw": 1.573,
+      "scale": 1.35,
+      "y_offset": -8.5
+    },
+    {
+      "asset": "rock_pillar_chalk_a",
+      "x": -2327.57,
+      "z": 3416.86,
+      "yaw": 2.023,
+      "scale": 1.6,
+      "y_offset": -9.5
+    },
+    {
+      "asset": "rock_pillar_chalk_a",
+      "x": -2286.59,
+      "z": 3447.59,
+      "yaw": 1.703,
+      "scale": 1.2,
+      "y_offset": -7.5
+    },
+    {
+      "asset": "plinth_stepped_white_a",
+      "x": -2267.68,
+      "z": 3194.83,
+      "yaw": -1.831,
+      "scale": 1.85,
+      "y_offset": -0.06
+    },
+    {
+      "asset": "statue_hooded_standing_a",
+      "x": -2267.68,
+      "z": 3194.83,
+      "yaw": -1.831,
+      "scale": 1.5,
+      "y_offset": 1.961
+    },
+    {
+      "asset": "plinth_stepped_white_a",
+      "x": -2294.06,
+      "z": 3202.67,
+      "yaw": 2.363,
+      "scale": 1.85,
+      "y_offset": -0.06
+    },
+    {
+      "asset": "statue_hooded_standing_a",
+      "x": -2294.06,
+      "z": 3202.67,
+      "yaw": 2.363,
+      "scale": 1.5,
+      "y_offset": 1.961
+    },
+    {
+      "asset": "plinth_stepped_white_a",
+      "x": -2264.87,
+      "z": 3213.73,
+      "yaw": -1.891,
+      "scale": 1.45,
+      "y_offset": -0.06
+    },
+    {
+      "asset": "statue_hooded_standing_a",
+      "x": -2264.87,
+      "z": 3213.73,
+      "yaw": -1.891,
+      "scale": 1.2,
+      "y_offset": 1.519
+    },
+    {
+      "asset": "plinth_stepped_white_a",
+      "x": -2286.63,
+      "z": 3221.41,
+      "yaw": 2.396,
+      "scale": 1.4,
+      "y_offset": -0.06
+    },
+    {
+      "asset": "statue_hooded_standing_a",
+      "x": -2286.63,
+      "z": 3221.41,
+      "yaw": 2.396,
+      "scale": 1.15,
+      "y_offset": 1.464
+    },
+    {
+      "asset": "statue_hooded_praying_a",
+      "x": -2279.94,
+      "z": 3234.14,
+      "yaw": 2.51,
+      "scale": 2.25,
+      "y_offset": -0.05
+    },
+    {
+      "asset": "tent_violet_ridge_a",
+      "x": -2273.39,
+      "z": 3187.53,
+      "yaw": -3.51,
+      "scale": 1.15,
+      "y_offset": -0.04
+    },
+    {
+      "asset": "tent_violet_ridge_a",
+      "x": -2291.78,
+      "z": 3192.28,
+      "yaw": 0.881,
+      "scale": 1.15,
+      "y_offset": -0.04
+    },
+    {
+      "asset": "tent_violet_small_a",
+      "x": -2274.13,
+      "z": 3200.63,
+      "yaw": -3.859,
+      "scale": 1.05,
+      "y_offset": -0.04
+    },
+    {
+      "asset": "tent_violet_small_a",
+      "x": -2264.34,
+      "z": 3203.78,
+      "yaw": -3.612,
+      "scale": 1.0,
+      "y_offset": -0.04
+    },
+    {
+      "asset": "tent_violet_small_a",
+      "x": -2272.51,
+      "z": 3206.92,
+      "yaw": -3.875,
+      "scale": 0.95,
+      "y_offset": -0.04
+    },
+    {
+      "asset": "tent_violet_small_a",
+      "x": -2285.88,
+      "z": 3203.15,
+      "yaw": 1.149,
+      "scale": 1.05,
+      "y_offset": -0.04
+    },
+    {
+      "asset": "banner_pole_violet_sigil_a",
+      "x": -2266.73,
+      "z": 3201.3,
+      "yaw": -2.503,
+      "scale": 1.18,
+      "y_offset": -0.05
+    },
+    {
+      "asset": "banner_pole_violet_sigil_a",
+      "x": -2290.73,
+      "z": 3209.56,
+      "yaw": 3.037,
+      "scale": 1.18,
+      "y_offset": -0.05
+    },
+    {
+      "asset": "campfire_stone_pit_a",
+      "x": -2276.0,
+      "z": 3185.41,
+      "yaw": 0.35,
+      "scale": 1.1,
+      "y_offset": -0.04
+    },
+    {
+      "asset": "campfire_stone_pit_a",
+      "x": -2291.68,
+      "z": 3189.46,
+      "yaw": -0.55,
+      "scale": 1.1,
+      "y_offset": -0.04
+    },
+    {
+      "asset": "brazier_crystal_altar_a",
+      "x": -2277.83,
+      "z": 3186.3,
+      "yaw": -2.889,
+      "scale": 1.08,
+      "y_offset": -0.04
+    },
+    {
+      "asset": "brazier_crystal_crate_a",
+      "x": -2289.7,
+      "z": 3188.33,
+      "yaw": 2.955,
+      "scale": 1.08,
+      "y_offset": -0.04
+    },
+    {
+      "asset": "brazier_crystal_pedestal_a",
+      "x": -2277.49,
+      "z": 3193.23,
+      "yaw": -2.682,
+      "scale": 1.1,
+      "y_offset": -0.05
+    },
+    {
+      "asset": "brazier_crystal_pedestal_a",
+      "x": -2284.98,
+      "z": 3197.03,
+      "yaw": -3.054,
+      "scale": 1.1,
+      "y_offset": -0.05
+    },
+    {
+      "asset": "brazier_crystal_pedestal_a",
+      "x": -2269.0,
+      "z": 3218.93,
+      "yaw": -2.761,
+      "scale": 1.08,
+      "y_offset": -0.05
+    },
+    {
+      "asset": "brazier_crystal_pedestal_a",
+      "x": -2265.91,
+      "z": 3235.69,
+      "yaw": -2.812,
+      "scale": 1.05,
+      "y_offset": -0.05
+    },
+    {
+      "asset": "brazier_crystal_pedestal_a",
+      "x": -2273.03,
+      "z": 3248.89,
+      "yaw": -2.957,
+      "scale": 1.05,
+      "y_offset": -0.05
+    },
+    {
+      "asset": "brazier_crystal_pedestal_a",
+      "x": -2260.74,
+      "z": 3258.11,
+      "yaw": -2.839,
+      "scale": 1.02,
+      "y_offset": -0.05
+    },
+    {
+      "asset": "crate_stack_camp_a",
+      "x": -2279.87,
+      "z": 3186.0,
+      "yaw": -2.035,
+      "scale": 0.92,
+      "y_offset": -0.03
+    },
+    {
+      "asset": "crate_wood_weathered_a",
+      "x": -2278.75,
+      "z": 3187.57,
+      "yaw": -2.046,
+      "scale": 1.0,
+      "y_offset": -0.03
+    },
+    {
+      "asset": "chest_wood_camp_a",
+      "x": -2288.19,
+      "z": 3188.97,
+      "yaw": 2.647,
+      "scale": 1.08,
+      "y_offset": -0.03
+    },
+    {
+      "asset": "crate_wood_weathered_a",
+      "x": -2288.77,
+      "z": 3190.36,
+      "yaw": 2.553,
+      "scale": 1.02,
+      "y_offset": -0.03
+    },
+    {
+      "asset": "crate_stack_camp_a",
+      "x": -2287.14,
+      "z": 3191.08,
+      "yaw": 2.62,
+      "scale": 0.88,
+      "y_offset": -0.03
+    },
+    {
+      "asset": "crate_wood_weathered_a",
+      "x": -2285.37,
+      "z": 3199.92,
+      "yaw": 2.681,
+      "scale": 0.96,
+      "y_offset": -0.03
+    },
+    {
+      "asset": "marker_stone_white_a",
+      "x": -2279.15,
+      "z": 3191.6,
+      "yaw": 0.4,
+      "scale": 1.05,
+      "y_offset": -0.05
+    },
+    {
+      "asset": "marker_stone_white_a",
+      "x": -2282.95,
+      "z": 3202.9,
+      "yaw": 1.2,
+      "scale": 0.95,
+      "y_offset": -0.05
+    },
+    {
+      "asset": "marker_stone_white_a",
+      "x": -2273.99,
+      "z": 3210.4,
+      "yaw": -0.7,
+      "scale": 1.0,
+      "y_offset": -0.05
+    },
+    {
+      "asset": "marker_stone_white_a",
+      "x": -2276.99,
+      "z": 3227.19,
+      "yaw": 0.9,
+      "scale": 1.05,
+      "y_offset": -0.05
+    },
+    {
+      "asset": "marker_stone_white_a",
+      "x": -2265.61,
+      "z": 3242.84,
+      "yaw": -1.3,
+      "scale": 1.1,
+      "y_offset": -0.05
+    },
+    {
+      "asset": "marker_stone_white_a",
+      "x": -2267.49,
+      "z": 3263.98,
+      "yaw": 0.2,
+      "scale": 1.15,
+      "y_offset": -0.05
+    },
+    {
+      "asset": "marker_stone_white_a",
+      "x": -2255.51,
+      "z": 3281.54,
+      "yaw": -0.4,
+      "scale": 1.1,
+      "y_offset": -0.05
+    },
+    {
+      "asset": "boulder_chalk_c",
+      "x": -2292.58,
+      "z": 3195.58,
+      "yaw": 0.8,
+      "scale": 0.72,
+      "y_offset": -0.05
+    },
+    {
+      "asset": "boulder_chalk_c",
+      "x": -2270.99,
+      "z": 3190.01,
+      "yaw": -1.1,
+      "scale": 0.85,
+      "y_offset": -0.05
+    },
+    {
+      "asset": "boulder_chalk_c",
+      "x": -2287.53,
+      "z": 3208.74,
+      "yaw": 2.0,
+      "scale": 0.9,
+      "y_offset": -0.05
+    },
+    {
+      "asset": "boulder_chalk_a",
+      "x": -2259.96,
+      "z": 3220.72,
+      "yaw": 0.4,
+      "scale": 0.95,
+      "y_offset": -0.05
+    },
+    {
+      "asset": "boulder_chalk_a",
+      "x": -2281.06,
+      "z": 3253.02,
+      "yaw": -0.9,
+      "scale": 1.05,
+      "y_offset": -0.05
+    },
+    {
+      "asset": "bush_lavender_bloom_a",
+      "x": -2279.92,
+      "z": 3180.64,
+      "yaw": 0.3,
+      "scale": 1.45,
+      "y_offset": -0.04
+    },
+    {
+      "asset": "bush_lavender_bloom_a",
+      "x": -2278.31,
+      "z": 3181.67,
+      "yaw": 1.5,
+      "scale": 1.65,
+      "y_offset": -0.04
+    },
+    {
+      "asset": "bush_lavender_bloom_a",
+      "x": -2276.65,
+      "z": 3182.89,
+      "yaw": -0.8,
+      "scale": 1.35,
+      "y_offset": -0.04
+    },
+    {
+      "asset": "bush_lavender_bloom_a",
+      "x": -2280.38,
+      "z": 3182.83,
+      "yaw": 2.2,
+      "scale": 1.25,
+      "y_offset": -0.04
+    },
+    {
+      "asset": "bush_lavender_bloom_a",
+      "x": -2275.04,
+      "z": 3183.51,
+      "yaw": 0.7,
+      "scale": 1.5,
+      "y_offset": -0.04
+    },
+    {
+      "asset": "bush_lavender_bloom_a",
+      "x": -2271.12,
+      "z": 3185.91,
+      "yaw": 0.9,
+      "scale": 1.45,
+      "y_offset": -0.04
+    },
+    {
+      "asset": "bush_lavender_bloom_a",
+      "x": -2269.28,
+      "z": 3188.22,
+      "yaw": -1.4,
+      "scale": 1.35,
+      "y_offset": -0.04
+    },
+    {
+      "asset": "bush_lavender_bloom_a",
+      "x": -2289.93,
+      "z": 3183.43,
+      "yaw": -0.5,
+      "scale": 1.45,
+      "y_offset": -0.04
+    },
+    {
+      "asset": "bush_lavender_bloom_a",
+      "x": -2290.75,
+      "z": 3185.09,
+      "yaw": 1.8,
+      "scale": 1.65,
+      "y_offset": -0.04
+    },
+    {
+      "asset": "bush_lavender_bloom_a",
+      "x": -2291.56,
+      "z": 3186.74,
+      "yaw": 0.4,
+      "scale": 1.35,
+      "y_offset": -0.04
+    },
+    {
+      "asset": "bush_lavender_bloom_a",
+      "x": -2288.44,
+      "z": 3185.22,
+      "yaw": -2.0,
+      "scale": 1.25,
+      "y_offset": -0.04
+    },
+    {
+      "asset": "bush_lavender_bloom_a",
+      "x": -2293.05,
+      "z": 3188.16,
+      "yaw": -1.1,
+      "scale": 1.5,
+      "y_offset": -0.04
+    },
+    {
+      "asset": "bush_lavender_bloom_a",
+      "x": -2294.55,
+      "z": 3191.96,
+      "yaw": 1.1,
+      "scale": 1.45,
+      "y_offset": -0.04
+    },
+    {
+      "asset": "bush_lavender_bloom_a",
+      "x": -2295.66,
+      "z": 3195.65,
+      "yaw": -0.6,
+      "scale": 1.35,
+      "y_offset": -0.04
+    },
+    {
+      "asset": "bush_lavender_bloom_a",
+      "x": -2269.81,
+      "z": 3191.77,
+      "yaw": 0.6,
+      "scale": 1.35,
+      "y_offset": -0.04
+    },
+    {
+      "asset": "bush_lavender_bloom_a",
+      "x": -2268.62,
+      "z": 3197.97,
+      "yaw": 2.4,
+      "scale": 1.4,
+      "y_offset": -0.04
+    },
+    {
+      "asset": "bush_lavender_bloom_a",
+      "x": -2265.34,
+      "z": 3199.91,
+      "yaw": -1.1,
+      "scale": 1.25,
+      "y_offset": -0.04
+    },
+    {
+      "asset": "bush_lavender_bloom_a",
+      "x": -2293.57,
+      "z": 3198.94,
+      "yaw": -0.7,
+      "scale": 1.35,
+      "y_offset": -0.04
+    },
+    {
+      "asset": "bush_lavender_bloom_a",
+      "x": -2291.69,
+      "z": 3204.65,
+      "yaw": 1.7,
+      "scale": 1.4,
+      "y_offset": -0.04
+    },
+    {
+      "asset": "bush_lavender_bloom_a",
+      "x": -2292.62,
+      "z": 3209.02,
+      "yaw": 0.2,
+      "scale": 1.25,
+      "y_offset": -0.04
+    },
+    {
+      "asset": "bush_lavender_bloom_a",
+      "x": -2271.28,
+      "z": 3206.09,
+      "yaw": 1.3,
+      "scale": 1.2,
+      "y_offset": -0.04
+    },
+    {
+      "asset": "bush_lavender_bloom_a",
+      "x": -2265.51,
+      "z": 3209.25,
+      "yaw": -1.6,
+      "scale": 1.25,
+      "y_offset": -0.04
+    },
+    {
+      "asset": "bush_lavender_bloom_a",
+      "x": -2285.15,
+      "z": 3216.38,
+      "yaw": 0.8,
+      "scale": 1.2,
+      "y_offset": -0.04
+    },
+    {
+      "asset": "bush_lavender_bloom_a",
+      "x": -2287.78,
+      "z": 3223.78,
+      "yaw": -2.3,
+      "scale": 1.25,
+      "y_offset": -0.04
+    },
+    {
+      "asset": "bush_lavender_bloom_a",
+      "x": -2263.76,
+      "z": 3224.8,
+      "yaw": 1.9,
+      "scale": 1.25,
+      "y_offset": -0.04
+    },
+    {
+      "asset": "bush_lavender_bloom_a",
+      "x": -2282.13,
+      "z": 3238.84,
+      "yaw": -0.4,
+      "scale": 1.3,
+      "y_offset": -0.04
+    },
+    {
+      "asset": "bush_lavender_bloom_a",
+      "x": -2257.85,
+      "z": 3242.9,
+      "yaw": 2.7,
+      "scale": 1.25,
+      "y_offset": -0.04
+    },
+    {
+      "asset": "bush_lavender_bloom_a",
+      "x": -2275.67,
+      "z": 3259.89,
+      "yaw": -1.8,
+      "scale": 1.2,
+      "y_offset": -0.04
+    },
+    {
+      "asset": "skyship_saucer_large_a",
+      "x": -2228.23,
+      "z": 3277.6,
+      "yaw": -0.968,
+      "scale": 1.05,
+      "y_offset": 35.099,
+      "pitch": 0.02,
+      "roll": 0.02
+    },
+    {
+      "asset": "skyship_saucer_large_a",
+      "x": -2278.08,
+      "z": 3324.55,
+      "yaw": 1.473,
+      "scale": 0.72,
+      "y_offset": 52.838,
+      "pitch": 0.02,
+      "roll": -0.02
+    },
+    {
+      "asset": "skyship_saucer_small_a",
+      "x": -2290.25,
+      "z": 3381.4,
+      "yaw": 2.023,
+      "scale": 1.05,
+      "y_offset": 45.507,
+      "pitch": 0.02,
+      "roll": -0.02
     }
   ]
 }

@@ -1,0 +1,55 @@
+{
+  "id": "tent_violet_ridge_a",
+  "category": "camp",
+  "title": "Expeditionszelt Violett A (First)",
+  "description": "Violettes Firstzelt mit Holzstangen, Seilen und offenem Eingang für das vordere Basislager.",
+  "target_size_m": [
+    3.5,
+    2.4,
+    2.2
+  ],
+  "lod_triangles": [
+    12000,
+    4200,
+    1400
+  ],
+  "texture_size": 1024,
+  "meshy_class": "B",
+  "texture_format": "ktx2",
+  "status": "exported",
+  "builder": "agy-builder-statue-valley",
+  "review": {
+    "reviewer": "agy-gate-rev-statue-valley",
+    "scores": {
+      "silhouette": 9,
+      "form_detail": 9,
+      "material": 9,
+      "scale": 9,
+      "style": 9,
+      "defects": 8
+    },
+    "notes": "Violet expedition ridge tent with wooden A-frame poles, guy ropes, stakes, and open +/-X doors; minor thin cloth fold shading flecks at seam.",
+    "round": 1,
+    "source_sha256": "2787255c04dfeff236c5f5ea2f80f816306d51f4e1c1f6f30e637432a254d458",
+    "sheet_sha256": "453d9e551d8ff3902befe72dc20299f0412cd399d2e04c0a9c46aea754e68c16"
+  },
+  "review_rounds": 1,
+  "size_m": [
+    3.141,
+    3.263,
+    2.24
+  ],
+  "export": {
+    "file": "export/tent_violet_ridge_a.glb",
+    "bytes": 1145780,
+    "sha256": "e9ab970e15ab74d782a3114a05e0c50553c506390153553ca69756cf4f572f3d",
+    "source_sha256": "2787255c04dfeff236c5f5ea2f80f816306d51f4e1c1f6f30e637432a254d458",
+    "sheet_sha256": "453d9e551d8ff3902befe72dc20299f0412cd399d2e04c0a9c46aea754e68c16",
+    "lod_triangles": [
+      12000,
+      4200,
+      1400
+    ],
+    "texture_size": 1024
+  }
+}

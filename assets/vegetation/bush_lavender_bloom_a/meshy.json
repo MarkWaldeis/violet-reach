@@ -1,0 +1,19 @@
+{
+  "asset": "bush_lavender_bloom_a",
+  "class": "B",
+  "image": {
+    "file": "statue_valley/bush_lavender_bloom_a/image/chosen.png",
+    "sha256": "9975994c33a195ee12a495e89d09a46f5012e8e65f641d32ee3817c60fdf5531"
+  },
+  "model": {
+    "task_id": "01a23c56-0714-7551-8148-6f39231d0828",
+    "resource": "image-to-3d",
+    "model_type": "smart-topology",
+    "texture_model": "meshy-7",
+    "enable_pbr": true,
+    "texture_resolution": "4k",
+    "credits": 15,
+    "file": "statue_valley/bush_lavender_bloom_a/model/B-v1/model.glb",
+    "sha256": "bc2eec76fc9553a25507c4172b373800f042c0b935d3288195429122c9b27341"
+  }
+}

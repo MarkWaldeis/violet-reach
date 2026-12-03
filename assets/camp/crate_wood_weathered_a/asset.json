@@ -1,0 +1,55 @@
+{
+  "id": "crate_wood_weathered_a",
+  "category": "camp",
+  "title": "Holzkiste Verwittert A",
+  "description": "Verwitterte Expeditions-Holzkiste mit dunklen Eckbeschlägen.",
+  "target_size_m": [
+    0.7,
+    0.55,
+    0.5
+  ],
+  "lod_triangles": [
+    4000,
+    1500,
+    450
+  ],
+  "texture_size": 512,
+  "meshy_class": "B",
+  "texture_format": "ktx2",
+  "status": "exported",
+  "builder": "agy-builder-statue-valley",
+  "review": {
+    "reviewer": "agy-gate-rev-statue-valley",
+    "scores": {
+      "silhouette": 9,
+      "form_detail": 9,
+      "material": 9,
+      "scale": 9,
+      "style": 9,
+      "defects": 10
+    },
+    "notes": "Weathered plank cargo crate with crisp iron corner brackets and rivets; solid watertight silhouette, zero defects.",
+    "round": 1,
+    "source_sha256": "c4243aebef7780865544d776ade82701a738173076e4af0c11fb9aa4ff032034",
+    "sheet_sha256": "de8d1dcdd2bd822d707f0b6b1bb3e1b7851463fa59ac0f4ffa2eccc7701f0132"
+  },
+  "review_rounds": 1,
+  "size_m": [
+    0.817,
+    0.52,
+    0.56
+  ],
+  "export": {
+    "file": "export/crate_wood_weathered_a.glb",
+    "bytes": 360600,
+    "sha256": "e54685e6d465f442f9a3ec5101b07f140c7dece6f5224795ba5f2715ea145b8d",
+    "source_sha256": "c4243aebef7780865544d776ade82701a738173076e4af0c11fb9aa4ff032034",
+    "sheet_sha256": "de8d1dcdd2bd822d707f0b6b1bb3e1b7851463fa59ac0f4ffa2eccc7701f0132",
+    "lod_triangles": [
+      4000,
+      1500,
+      450
+    ],
+    "texture_size": 512
+  }
+}

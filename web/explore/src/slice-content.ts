@@ -1,6 +1,6 @@
 import type { WebGPURenderer } from "three/webgpu";
 import { expandPlacements, type ExpandPlacementOptions, type InstancePlacement, type Placement, type SinglePlacement } from "./placements.ts";
-import { inBounds, readJSON, type Bounds, type Slice } from "./slice.ts";
+import { inSliceBounds, readJSON, type Bounds, type Slice } from "./slice.ts";
 import type { TerrainStream } from "./terrain-stream.ts";
 import { InstanceAssets } from "./instance-assets.ts";
 import { placementWaterAt, type Hydrology } from "./hydrology.ts";
@@ -56,7 +56,7 @@ export function expandSlicePlacements(
     const length = Math.hypot(dx, 1, dz);
     return { height, slope: Math.atan(Math.hypot(dx, dz)) * 180 / Math.PI, normal: [-dx / length, 1 / length, -dz / length] as [number, number, number] };
   };
-  return expandPlacements(entries, groundAt, waterAt, (x, z) => inBounds(slice.bounds, x, z), (entry, ground, x, z, aboveWater) => {
+  return expandPlacements(entries, groundAt, waterAt, (x, z) => inSliceBounds(slice, x, z), (entry, ground, x, z, aboveWater) => {
     if (!entry.scatter.surface) return true;
     const height = (dx: number, dz: number) => terrain.fullHeightAt(x + dx, z + dz) ?? ground.height;
     const dx = (height(8, 0) - height(-8, 0)) / 16, dz = (height(0, 8) - height(0, -8)) / 16;

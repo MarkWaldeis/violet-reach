@@ -1,0 +1,55 @@
+{
+  "id": "brazier_crystal_altar_a",
+  "category": "camp",
+  "title": "Kristall-Feuerschale Altar A",
+  "description": "Quaderförmiger Steinaltar mit eingesetzter Feuerschale und strahlendem violettem Kristall.",
+  "target_size_m": [
+    1.0,
+    1.0,
+    1.2
+  ],
+  "lod_triangles": [
+    7500,
+    2600,
+    850
+  ],
+  "texture_size": 1024,
+  "meshy_class": "B",
+  "texture_format": "ktx2",
+  "status": "exported",
+  "builder": "agy-builder-statue-valley",
+  "review": {
+    "reviewer": "agy-gate-rev-statue-valley",
+    "scores": {
+      "silhouette": 9,
+      "form_detail": 9,
+      "material": 9,
+      "scale": 9,
+      "style": 9,
+      "defects": 10
+    },
+    "notes": "Weathered ashlar stone altar brazier cradling a luminous faceted violet crystal; clean blockwork and zero defects.",
+    "round": 1,
+    "source_sha256": "621463fc212a786131bb35cb83fc8ac3cbe17dc8bdfc4a79140ec4431615e745",
+    "sheet_sha256": "0c115b094a0a41277cf09d4b1cf88feee94911b0f642e33a176aaaacafa1d226"
+  },
+  "review_rounds": 1,
+  "size_m": [
+    0.867,
+    0.873,
+    1.324
+  ],
+  "export": {
+    "file": "export/brazier_crystal_altar_a.glb",
+    "bytes": 1285216,
+    "sha256": "fa74d0915ce9d9d7372d753ed05792cdd3abb05f60e1445a3e8157fea53c09b6",
+    "source_sha256": "621463fc212a786131bb35cb83fc8ac3cbe17dc8bdfc4a79140ec4431615e745",
+    "sheet_sha256": "0c115b094a0a41277cf09d4b1cf88feee94911b0f642e33a176aaaacafa1d226",
+    "lod_triangles": [
+      7500,
+      2600,
+      850
+    ],
+    "texture_size": 1024
+  }
+}

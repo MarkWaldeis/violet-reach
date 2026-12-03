@@ -14,6 +14,126 @@
       "material_class": "stone_white"
     },
     {
+      "id": "banner_pole_violet_sigil_a",
+      "category": "camp",
+      "title": "Bannermast Violettes Siegel A",
+      "file": "banner_pole_violet_sigil_a.glb",
+      "size_m": [
+        1.238,
+        0.249,
+        4.0
+      ],
+      "bytes": 1206208
+    },
+    {
+      "id": "brazier_crystal_altar_a",
+      "category": "camp",
+      "title": "Kristall-Feuerschale Altar A",
+      "file": "brazier_crystal_altar_a.glb",
+      "size_m": [
+        0.867,
+        0.873,
+        1.324
+      ],
+      "bytes": 1285216
+    },
+    {
+      "id": "brazier_crystal_crate_a",
+      "category": "camp",
+      "title": "Kristall-Feuerschale Kiste A",
+      "file": "brazier_crystal_crate_a.glb",
+      "size_m": [
+        0.895,
+        0.889,
+        1.356
+      ],
+      "bytes": 953240
+    },
+    {
+      "id": "brazier_crystal_pedestal_a",
+      "category": "camp",
+      "title": "Kristall-Feuerschale Säule A",
+      "file": "brazier_crystal_pedestal_a.glb",
+      "size_m": [
+        0.793,
+        0.798,
+        1.508
+      ],
+      "bytes": 1280740
+    },
+    {
+      "id": "campfire_stone_pit_a",
+      "category": "camp",
+      "title": "Lagerfeuer Steinring A",
+      "file": "campfire_stone_pit_a.glb",
+      "size_m": [
+        1.064,
+        1.066,
+        0.6
+      ],
+      "bytes": 1203848
+    },
+    {
+      "id": "chest_wood_camp_a",
+      "category": "camp",
+      "title": "Lagertruhe Holz A",
+      "file": "chest_wood_camp_a.glb",
+      "size_m": [
+        0.701,
+        0.427,
+        0.458
+      ],
+      "bytes": 364192
+    },
+    {
+      "id": "crate_stack_camp_a",
+      "category": "camp",
+      "title": "Kistenstapel Lager A",
+      "file": "crate_stack_camp_a.glb",
+      "size_m": [
+        1.768,
+        1.387,
+        0.968
+      ],
+      "bytes": 1013512
+    },
+    {
+      "id": "crate_wood_weathered_a",
+      "category": "camp",
+      "title": "Holzkiste Verwittert A",
+      "file": "crate_wood_weathered_a.glb",
+      "size_m": [
+        0.817,
+        0.52,
+        0.56
+      ],
+      "bytes": 360600
+    },
+    {
+      "id": "tent_violet_ridge_a",
+      "category": "camp",
+      "title": "Expeditionszelt Violett A (First)",
+      "file": "tent_violet_ridge_a.glb",
+      "size_m": [
+        3.141,
+        3.263,
+        2.24
+      ],
+      "bytes": 1145780
+    },
+    {
+      "id": "tent_violet_small_a",
+      "category": "camp",
+      "title": "Expeditionszelt Violett B (Klein)",
+      "file": "tent_violet_small_a.glb",
+      "size_m": [
+        2.204,
+        2.02,
+        1.635
+      ],
+      "bytes": 1068556
+    },
+    {
       "id": "crystal_cluster_b",
       "category": "crystals",
       "title": "Fault-Grown Violet Cluster",
@@ -66,6 +186,19 @@
       "material_class": "stone_white"
     },
     {
+      "id": "marker_stone_white_a",
+      "category": "monuments",
+      "title": "Wegstein Kalkstein A",
+      "file": "marker_stone_white_a.glb",
+      "size_m": [
+        0.455,
+        0.45,
+        0.956
+      ],
+      "bytes": 313232,
+      "material_class": "stone_white"
+    },
+    {
       "id": "monument_rib_crown_a",
       "category": "monuments",
       "title": "Ribbed Crown Sanctuary",
@@ -92,6 +225,32 @@
       "material_class": "stone_white"
     },
     {
+      "id": "plinth_stepped_white_a",
+      "category": "monuments",
+      "title": "Stufensockel Kalkstein A",
+      "file": "plinth_stepped_white_a.glb",
+      "size_m": [
+        2.702,
+        2.698,
+        1.454
+      ],
+      "bytes": 991044,
+      "material_class": "stone_white"
+    },
+    {
+      "id": "portal_trilithon_violet_a",
+      "category": "monuments",
+      "title": "Violettes Trilithon-Portal A",
+      "file": "portal_trilithon_violet_a.glb",
+      "size_m": [
+        21.207,
+        8.172,
+        24.3
+      ],
+      "bytes": 4690808,
+      "material_class": "stone_white"
+    },
+    {
       "id": "ruin_wall_a",
       "category": "monuments",
       "title": "Ruinenmauer Kalkstein A",
@@ -115,6 +274,32 @@
         6.509
       ],
       "bytes": 8144844,
+      "material_class": "stone_white"
+    },
+    {
+      "id": "statue_hooded_praying_a",
+      "category": "monuments",
+      "title": "Kapuzenstatue Kniend A",
+      "file": "statue_hooded_praying_a.glb",
+      "size_m": [
+        1.961,
+        1.961,
+        2.926
+      ],
+      "bytes": 1555496,
+      "material_class": "stone_white"
+    },
+    {
+      "id": "statue_hooded_standing_a",
+      "category": "monuments",
+      "title": "Kapuzenstatue Stehend A",
+      "file": "statue_hooded_standing_a.glb",
+      "size_m": [
+        2.863,
+        2.572,
+        6.112
+      ],
+      "bytes": 4259104,
       "material_class": "stone_white"
     },
     {
@@ -297,6 +482,45 @@
       ],
       "bytes": 1515088,
       "material_class": "stone_white"
+    },
+    {
+      "id": "skyship_saucer_large_a",
+      "category": "sky",
+      "title": "Untertassen-Luftschiff A (Groß)",
+      "file": "skyship_saucer_large_a.glb",
+      "size_m": [
+        29.347,
+        24.08,
+        12.0
+      ],
+      "bytes": 4375364,
+      "material_class": "stone_white"
+    },
+    {
+      "id": "skyship_saucer_small_a",
+      "category": "sky",
+      "title": "Untertassen-Luftschiff B (Klein)",
+      "file": "skyship_saucer_small_a.glb",
+      "size_m": [
+        11.286,
+        5.2,
+        6.04
+      ],
+      "bytes": 1329892,
+      "material_class": "stone_white"
+    },
+    {
+      "id": "bush_lavender_bloom_a",
+      "category": "vegetation",
+      "title": "Lavendelbusch Blühend A",
+      "file": "bush_lavender_bloom_a.glb",
+      "size_m": [
+        0.871,
+        0.876,
+        0.744
+      ],
+      "bytes": 2591252,
+      "material_class": "foliage"
     },
     {
       "id": "bush_lush_a",

@@ -182,6 +182,16 @@ class FarvegGeneratorTests(unittest.TestCase):
             )
             self.assertFalse(inside, f"instance inside slice core: {inst}")
 
+    def test_extra_zone_exclusion(self):
+        env = make_env(slice_bounds={"minX": 0.0, "minZ": 0.0, "maxX": 40.0, "maxZ": 40.0})
+        zone = {"minX": -80.0, "minZ": -80.0, "maxX": -20.0, "maxZ": -20.0}
+        env.extra_slice_bounds = (zone,)
+        result = dense_result(env)
+        self.assertGreater(len(result.instances), 20)
+        for inst in result.instances:
+            in_zone = zone["minX"] <= inst["x"] <= zone["maxX"] and zone["minZ"] <= inst["z"] <= zone["maxZ"]
+            self.assertFalse(in_zone, f"instance inside secondary zone: {inst}")
+
     def test_slice_transition_factor_and_spacing_ranges(self):
         bounds = {"minX": 0.0, "minZ": 0.0, "maxX": 60.0, "maxZ": 60.0}
         x = np.array([30.0, 60.0, 65.0, 70.0])

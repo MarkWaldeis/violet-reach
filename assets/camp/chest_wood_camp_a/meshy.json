@@ -1,0 +1,19 @@
+{
+  "asset": "chest_wood_camp_a",
+  "class": "B",
+  "image": {
+    "file": "statue_valley/chest_wood_camp_a/image/chosen.png",
+    "sha256": "feaed9ce163cd18a5de225e0107e75fdd45e7e483983d08b60e4ac6bc62585a2"
+  },
+  "model": {
+    "task_id": "01a23c55-d3b6-7100-9dae-f24b3cd7cfcf",
+    "resource": "image-to-3d",
+    "model_type": "smart-topology",
+    "texture_model": "meshy-7",
+    "enable_pbr": true,
+    "texture_resolution": "4k",
+    "credits": 15,
+    "file": "statue_valley/chest_wood_camp_a/model/B-v1/model.glb",
+    "sha256": "9649450fd4a79ef641cb26170716364c3b6fd67bd002f83c4c3a1029d846eaf1"
+  }
+}

@@ -49,6 +49,7 @@ export class TerrainStream {
   #inFlight = 0;
   #last = { x: Infinity, z: Infinity };
   #slice?: Bounds;
+  #extraSlices: Bounds[] = [];
   #pinned = new Map<string, HeightTile>();
   /** QA-only one-shot flag: recompute the next wanted LODs without path-dependent hysteresis. */
   #coldLOD = false;
@@ -73,9 +74,13 @@ export class TerrainStream {
     return new TerrainStream(parseManifest(await response.json()), new URL(response.url || url.href), material, options);
   }
 
-  async preloadSlice(bounds: Bounds) {
+  async preloadSlice(bounds: Bounds, extraBounds: readonly Bounds[] = []) {
     this.#slice = bounds;
+    this.#extraSlices = [...extraBounds];
     await this.preloadHeights(bounds);
+    for (const extra of this.#extraSlices) {
+      await this.preloadHeights(extra);
+    }
   }
 
   async preloadHeights(bounds: Bounds, fetchLimit = FETCH_LIMIT) {
@@ -164,10 +169,7 @@ export class TerrainStream {
       for (const { coords, distance } of candidates.slice(0, this.#slice ? 256 : ACTIVE_LIMIT)) {
         const key = tileKey(coords);
         const tile = this.#active.get(key) ?? { coords, attempts: 0, retryAt: 0, wantedLOD: 0, data: this.#pinned.get(key) };
-        const inSlice = this.#slice && coords.x * this.manifest.tileSize + this.manifest.originX < this.#slice.maxX &&
-          (coords.x + 1) * this.manifest.tileSize + this.manifest.originX > this.#slice.minX &&
-          coords.z * this.manifest.tileSize + this.manifest.originZ < this.#slice.maxZ &&
-          (coords.z + 1) * this.manifest.tileSize + this.manifest.originZ > this.#slice.minZ;
+        const inSlice = this.#tileIntersectsSlice(coords);
         const chosenLOD = chooseLOD(distance, coldLOD ? undefined : tile.lod);
         tile.distanceM = distance;
         tile.baseLOD = this.#slice && !inSlice
@@ -285,10 +287,12 @@ export class TerrainStream {
   #tileIntersectsSlice(coords: TileCoords) {
     if (!this.#slice) return false;
     const m = this.manifest;
-    return coords.x * m.tileSize + m.originX < this.#slice.maxX &&
-      (coords.x + 1) * m.tileSize + m.originX > this.#slice.minX &&
-      coords.z * m.tileSize + m.originZ < this.#slice.maxZ &&
-      (coords.z + 1) * m.tileSize + m.originZ > this.#slice.minZ;
+    const tx0 = coords.x * m.tileSize + m.originX;
+    const tx1 = (coords.x + 1) * m.tileSize + m.originX;
+    const tz0 = coords.z * m.tileSize + m.originZ;
+    const tz1 = (coords.z + 1) * m.tileSize + m.originZ;
+    const hits = (b: Bounds) => tx0 < b.maxX && tx1 > b.minX && tz0 < b.maxZ && tz1 > b.minZ;
+    return hits(this.#slice) || this.#extraSlices.some(hits);
   }
 
   #canPrewarmRtin(tile: Tile) {

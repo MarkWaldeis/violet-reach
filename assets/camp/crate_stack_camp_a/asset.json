@@ -1,0 +1,55 @@
+{
+  "id": "crate_stack_camp_a",
+  "category": "camp",
+  "title": "Kistenstapel Lager A",
+  "description": "Vormontierter Verbund aus drei verwitterten Expeditionskisten mit dunklen Beschlägen.",
+  "target_size_m": [
+    1.2,
+    0.8,
+    0.9
+  ],
+  "lod_triangles": [
+    7000,
+    2400,
+    750
+  ],
+  "texture_size": 1024,
+  "meshy_class": "B",
+  "texture_format": "ktx2",
+  "status": "exported",
+  "builder": "agy-builder-statue-valley",
+  "review": {
+    "reviewer": "agy-gate-rev-statue-valley",
+    "scores": {
+      "silhouette": 9,
+      "form_detail": 9,
+      "material": 9,
+      "scale": 9,
+      "style": 9,
+      "defects": 10
+    },
+    "notes": "Compound cluster of two large crates behind a front-clasped chest facing -Y; crisp iron straps and wood planks, zero defects.",
+    "round": 1,
+    "source_sha256": "e033091336353befa5172952a8fe620a3ee6fa38fd1f3f571adb17903dcf080a",
+    "sheet_sha256": "d44fd04ea96669512636843c54cf5ca4976926833aee51062fe814a4052d1434"
+  },
+  "review_rounds": 1,
+  "size_m": [
+    1.768,
+    1.387,
+    0.968
+  ],
+  "export": {
+    "file": "export/crate_stack_camp_a.glb",
+    "bytes": 1013512,
+    "sha256": "d10b841a19105a70ec4840d7449567a999906e38a17b9d60b99de62b5b5f7872",
+    "source_sha256": "e033091336353befa5172952a8fe620a3ee6fa38fd1f3f571adb17903dcf080a",
+    "sheet_sha256": "d44fd04ea96669512636843c54cf5ca4976926833aee51062fe814a4052d1434",
+    "lod_triangles": [
+      7000,
+      2400,
+      750
+    ],
+    "texture_size": 1024
+  }
+}

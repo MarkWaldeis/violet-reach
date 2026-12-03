@@ -92,6 +92,7 @@ class FarvegEnvironment:
     paths: list[dict] = field(default_factory=list)
     exclusion_circles: tuple[tuple[float, float, float], ...] = ()
     slope_override: Grid2D | None = None
+    extra_slice_bounds: tuple[dict[str, float], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -228,11 +229,15 @@ def slice_density_factor(
     bounds: dict[str, float],
     transition_m: float,
     noise_m: float = 0.0,
+    extra_bounds: tuple[dict[str, float], ...] = (),
 ) -> np.ndarray:
     inside = rect_inside_mask(x, z, bounds)
+    distance = rect_outside_distance(x, z, bounds)
+    for eb in extra_bounds:
+        inside = inside | rect_inside_mask(x, z, eb)
+        distance = np.minimum(distance, rect_outside_distance(x, z, eb))
     if transition_m <= 0.0:
         return np.where(inside, 0.0, 1.0).astype(np.float32)
-    distance = rect_outside_distance(x, z, bounds)
     if noise_m > 0.0:
         # Smooth low-frequency deformation breaks the otherwise exact rounded-rectangle
         # density iso-lines without ever letting far vegetation enter the hard core.
@@ -483,11 +488,14 @@ def hard_valid_points(env: FarvegEnvironment, params: FarvegParams, x: np.ndarra
     water_dist = sample_grid_bilinear(env.water_dist, x, z).astype(np.float32)
     above_water = (terrain_y - sample_grid_bilinear(env.water_level, x, z)).astype(np.float32)
     altitude = 1.0 - macro.smoothstep(float(params.tree_line_start_m), float(params.tree_line_end_m), terrain_y)
+    inside_any_slice = rect_inside_mask(x, z, env.slice_bounds)
+    for eb in env.extra_slice_bounds:
+        inside_any_slice = inside_any_slice | rect_inside_mask(x, z, eb)
     valid = (
         (slope_deg < float(params.hard_slope_deg))
         & (above_water >= float(params.min_above_water_m))
         & (water_dist >= float(params.water_edge_buffer_m))
-        & (~rect_inside_mask(x, z, env.slice_bounds))
+        & (~inside_any_slice)
         & (path_edge_distance_points(x, z, env.paths) >= float(params.path_clearance_m))
         & (exclusion_circle_edge_distance(x, z, env.exclusion_circles) >= float(params.monument_clearance_m))
         & (altitude > 0.05)
@@ -642,6 +650,8 @@ def generate_instances(
     above_water = (terrain_y - water_y).astype(np.float32)
 
     inside_slice = rect_inside_mask(x, z, env.slice_bounds)
+    for eb in env.extra_slice_bounds:
+        inside_slice = inside_slice | rect_inside_mask(x, z, eb)
     path_dist = path_edge_distance_points(x, z, env.paths)
     monument_dist = exclusion_circle_edge_distance(x, z, env.exclusion_circles)
 
@@ -650,7 +660,7 @@ def generate_instances(
         & (above_water >= float(params.min_above_water_m))
         & (water_dist >= float(params.water_edge_buffer_m))
         & (~inside_slice)
-        & (path_dist >= float(params.path_clearance_m))
+        & (path_edge_distance_points(x, z, env.paths) >= float(params.path_clearance_m))
         & (monument_dist >= float(params.monument_clearance_m))
     )
 
@@ -684,7 +694,7 @@ def generate_instances(
     # must gate the floor as well as the dense-forest term.
     density = density * altitude_factor
     density = density * slice_density_factor(
-        x, z, env.slice_bounds, params.slice_transition_m, params.slice_noise_m
+        x, z, env.slice_bounds, params.slice_transition_m, params.slice_noise_m, env.extra_slice_bounds
     )
     density = np.clip(density, 0.0, 1.0).astype(np.float32)
     # Grove/clearing modulation: density and minimum spacing both follow the grove
@@ -873,6 +883,16 @@ def build_environment(world_dir: Path = WORLD_DIR, runtime_dir: Path = RUNTIME_D
         "maxX": float(slice_data.get("bounds", {}).get("maxX", 900.0)),
         "maxZ": float(slice_data.get("bounds", {}).get("maxZ", 2100.0)),
     }
+    extra_slice_bounds = tuple(
+        {
+            "minX": float(z["bounds"]["minX"]),
+            "minZ": float(z["bounds"]["minZ"]),
+            "maxX": float(z["bounds"]["maxX"]),
+            "maxZ": float(z["bounds"]["maxZ"]),
+        }
+        for z in slice_data.get("zones", [])
+        if isinstance(z, dict) and isinstance(z.get("bounds"), dict)
+    )
 
     paths_list = list(slice_data.get("paths", []))
     extra_paths_file = world_dir / "paths" / "paths.json"
@@ -890,6 +910,7 @@ def build_environment(world_dir: Path = WORLD_DIR, runtime_dir: Path = RUNTIME_D
         slice_bounds=slice_bounds,
         paths=paths_list,
         exclusion_circles=circles,
+        extra_slice_bounds=extra_slice_bounds,
     )
 
 

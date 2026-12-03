@@ -1,0 +1,28 @@
+{
+  "triangles": 25306,
+  "size_m": [
+    2.204,
+    2.02,
+    1.635
+  ],
+  "objects": 1,
+  "samples": 16,
+  "render_seconds": 93.5,
+  "blender": "5.2.2 LTS",
+  "tiles": [
+    "turn_020",
+    "turn_065",
+    "turn_110",
+    "turn_155",
+    "turn_200",
+    "turn_245",
+    "turn_290",
+    "turn_335",
+    "closeup_upper",
+    "closeup_base",
+    "wire",
+    "clay"
+  ],
+  "source_sha256": "1b3b285f93fe4fcf09ee89193e563365d41dfdcd7f122a2580d0e7f19bb7a370",
+  "sheet_sha256": "399d4235a9d721e0772bc1403ede43ade28453f23a700a497c79046ebcd5f1dc"
+}

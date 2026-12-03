@@ -1,0 +1,19 @@
+{
+  "asset": "skyship_saucer_large_a",
+  "class": "A",
+  "image": {
+    "file": "statue_valley/skyship_saucer_large_a/image/chosen.png",
+    "sha256": "fd710912a991466ead3d33a315af0167fbebaa3fbcd49dfb01df8a2031ef13db"
+  },
+  "model": {
+    "task_id": "01a23c50-cef0-75ea-9304-5360c6ebe955",
+    "resource": "image-to-3d",
+    "model_type": "standard",
+    "texture_model": "meshy-7",
+    "enable_pbr": true,
+    "texture_resolution": "4k",
+    "credits": 30,
+    "file": "statue_valley/skyship_saucer_large_a/model/A-v1/model.glb",
+    "sha256": "feda5803e9474392407dce936276516cb41d0382dc619bcefd26ae12ed20f028"
+  }
+}

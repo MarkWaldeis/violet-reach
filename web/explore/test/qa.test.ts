@@ -373,15 +373,21 @@ test("ablation planner preserves repeated placement keys and rejects ineffective
   assert.equal(new URLSearchParams(argv[extraAt]).getAll("qaPlacement").length, 3);
 });
 
-test("bookmarks: 13 fixed views inside the slice, existing references, sequences and routes", () => {
+test("bookmarks: 13 Spiegelsee views inside primary slice plus 3 Statue Valley views inside zones, references, sequences and routes", () => {
   const doc = JSON.parse(readFileSync(new URL("../../../world/bookmarks.json", import.meta.url), "utf8"));
   const slice = JSON.parse(readFileSync(new URL("../../../world/slice.json", import.meta.url), "utf8"));
   const b = slice.bounds;
+  const allBounds = [b, ...(slice.zones ?? []).map((z: { bounds: typeof b }) => z.bounds)];
   assert.equal(doc.version, 1);
-  assert.deepEqual(doc.bookmarks.map((m: { id: string }) => m.id), ["G1", "G2", "G3", "G4", "G5", "G6", "G7", "F1", "F2", "F3", "F4", "H1", "H2"]);
+  assert.deepEqual(doc.bookmarks.map((m: { id: string }) => m.id), ["G1", "G2", "G3", "G4", "G5", "G6", "G7", "F1", "F2", "F3", "F4", "H1", "H2", "DG1", "DG2", "DG3"]);
   for (const m of doc.bookmarks) {
-    assert.ok(m.x >= b.minX && m.x <= b.maxX && m.z >= b.minZ && m.z <= b.maxZ, m.id);
-    assert.ok(["walk", "fly"].includes(m.mode) && m.agl > 0 && Math.abs(m.pitch) <= 1.42 && m.fov === 57, m.id);
+    if (m.id.startsWith("DG")) {
+      assert.ok(allBounds.some((zb) => m.x >= zb.minX && m.x <= zb.maxX && m.z >= zb.minZ && m.z <= zb.maxZ), m.id);
+      assert.ok(["walk", "fly"].includes(m.mode) && m.agl > 0 && Math.abs(m.pitch) <= 1.42 && m.fov >= 50 && m.fov <= 57, m.id);
+    } else {
+      assert.ok(m.x >= b.minX && m.x <= b.maxX && m.z >= b.minZ && m.z <= b.maxZ, m.id);
+      assert.ok(["walk", "fly"].includes(m.mode) && m.agl > 0 && Math.abs(m.pitch) <= 1.42 && m.fov === 57, m.id);
+    }
     assert.ok(Array.isArray(m.references) && m.focus.length > 10, m.id);
     for (const r of m.references) assert.ok(existsSync(new URL(`../../../${r}`, import.meta.url)), r);
   }

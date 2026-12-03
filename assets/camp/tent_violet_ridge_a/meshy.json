@@ -1,0 +1,19 @@
+{
+  "asset": "tent_violet_ridge_a",
+  "class": "B",
+  "image": {
+    "file": "statue_valley/tent_violet_ridge_a/image/chosen.png",
+    "sha256": "bb60cfc9d8a288a0d48c3251cadd205c955be362b4e434683a20ad0dc2fcdbe1"
+  },
+  "model": {
+    "task_id": "01a23c50-ef89-705e-a1ff-773474d66c79",
+    "resource": "image-to-3d",
+    "model_type": "smart-topology",
+    "texture_model": "meshy-7",
+    "enable_pbr": true,
+    "texture_resolution": "4k",
+    "credits": 15,
+    "file": "statue_valley/tent_violet_ridge_a/model/B-v1/model.glb",
+    "sha256": "040a029144aa40104551ef586e593e79630a95dafc642a16177cad67429f5b71"
+  }
+}

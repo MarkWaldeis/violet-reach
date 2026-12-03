@@ -1,0 +1,19 @@
+{
+  "asset": "brazier_crystal_pedestal_a",
+  "class": "B",
+  "image": {
+    "file": "statue_valley/brazier_crystal_pedestal_a/image/chosen.png",
+    "sha256": "30a620f8c9cf3e9f26ab22e3458fd9d711c1e1b30b3ddee3e16c63d82c1e1cb5"
+  },
+  "model": {
+    "task_id": "01a23c53-5e14-759a-a582-4bd490fb6126",
+    "resource": "image-to-3d",
+    "model_type": "smart-topology",
+    "texture_model": "meshy-7",
+    "enable_pbr": true,
+    "texture_resolution": "4k",
+    "credits": 15,
+    "file": "statue_valley/brazier_crystal_pedestal_a/model/B-v1/model.glb",
+    "sha256": "f7235b6a7b74ea8b459d54902f79905a0eb6a4a764b5da4d6780d87ed9ca8ceb"
+  }
+}

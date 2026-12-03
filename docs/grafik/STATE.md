@@ -17,7 +17,7 @@ Start bis sichtbare Welt war ~87 s (`__vr.ready` ~110 s). Jetzt: **kalt ~53 s / 
 ## Aktuell
 
 - Zweig: `main` (synchron mit `grafik/next-level`) — UTF-8-Gate-Fix, CI (`gate.yml` inkl. `web/explore`), Start-Skript (`VR_GATE_CACHE_MS=30000`), `high`-Gras-Sichtweite `>= 90 m`, Alt-Asset-/2K-Cleanup, Phase-4-Vegetation/Monument & Phase-5-Klippen/Himmelsschiffe vollständig umgesetzt und verifiziert.
-- Phase: **Phasen 1–5 abgeschlossen & verifiziert (`35 / 35` Assets durch das Gate, alle exportiert und in `web/public/assets/` synchronisiert; `1.274` Einträge in `world/placements.json`).**
+- Phase: **Phasen 1–6 abgeschlossen & verifiziert (`56 / 56` Assets durch das Gate, alle exportiert und in `web/public/assets/` synchronisiert; Statuen-Tal / Dornengang Südpassage vollständig integriert).**
 - Abgeschlossener Stand der aktuellen Runde (12/12 Assets abgenommen & exportiert):
   - **Trees R9.6–R9.8 (4 Arten):** `tree_oak_a` (`9.87 MB`), `tree_beech_a` (R9.6 `8/8/9/9/9/8`, `8.95 MB`), `tree_ancient_a` (R9.6 `8/8/9/9/9/8`, `9.85 MB`), `tree_willow_a` (R9.8 `8/8/8/9/9/8`, `9.86 MB`) — konsistentes `#41321D`-Holzalbedo, glatte Pro-Komponenten-Normalen ohne schwarze `clay`-Terminatoren, entfernte Stümpfe/Speerspitzen/Stängelhalos und volle `transparent_max_bounces = 32`.
   - **Monumente:** `monument_split_disc_a` (R13 `9/8/8/9/8/9`, `3.55 MB`, 3D-Bogenplinthe + Keilsteine + Bruchkern, platziert im See bei `(680, 1561)`, `y_offset -1.6`) und `monument_rib_crown_a` (`8/8/8/9/9/9`, `3.07 MB`, platziert bei `(150, 1830)`, `y_offset -5.8`); beide in `REFLECTED_HERO_ASSETS` eingetragen.
@@ -29,11 +29,11 @@ Start bis sichtbare Welt war ~87 s (`__vr.ready` ~110 s). Jetzt: **kalt ~53 s / 
   - Live-Captures `G1..G7`, `F1..F4`, `H1..H2` in `C:\Users\Mark Waldeis\devin-screenshots\violet-reach\phase5-full` gesichtet (Luftschiffe, Rippenkrone, See-Spaltscheibe, Kreideklippen, Bäume sauber verankert).
 - Meshy-Kostenbuch & Queue: `tools/meshy/budget.py summary` zählt **1353 / 2000 Credits** (`pilot 141/150`, `images 72/280`, `class_a 330/420`, `class_b 315/330`, `rollout 210/300`, `rework 285/320`, `reserve 0/200`; Live-Kontostand `1677`, `ledger.csv` Zeilen `1–81`).
 
-### Statuen-Tal / Dornengang Südpassage (03.12.2026 — geplant & 18 Meshy-Rohmodelle vorproduziert)
+### Statuen-Tal / Dornengang Südpassage (03.12.2026 — vollständig umgesetzt & WebGPU-QA-abgenommen)
 
-- **Standortentscheidung:** Region 3 **Dornengang (Südpassage)** entlang `x ≈ -2325..-2245`, `z ≈ 3030..3320` (`portal_trilithon_violet_a` auf der Schwelle `(-2250, 3310)`, `H ≈ 291 m`, `2,9°`, trockene Wiese `217–492 m` vom `Dornbach`, `+360..+550 m` Parallelgrate, NW-Sonne front-left `dot +0,76`). Plan & Komposition in `docs/grafik/STATUE_VALLEY_PLAN.md`.
-- **Vorproduktion abgeschlossen (`330` Credits, `0` Bild-Credits):** Alle **18 Meshy-3D-Rohmodelle** (`4 × Klasse A`, `14 × Klasse B`, ohne Flammen/Lichtsäulen) aus `meshy-statue-valley.zip` erfolgreich erzeugt, heruntergeladen (`model.glb`, `thumbnail.png`, `meta.json`), Dreieckszahlen per `meshy inspect faces` geprüft und unter `C:\Users\Mark Waldeis\Desktop\Violet Reach Meshy\statue_valley\` abgelegt (`manifest.json`, `preview_contact_sheet.jpg`).
-- **Noch NICHT in der Map verbaut:** Weder `assets/`, `world/` noch `web/` wurden verändert; Blender-Aufbereitung (`build.py` + `vr.py`-Gate + Export) und Platzierung erfolgen erst in Phase 7.
+- **Umsetzung (`56 / 56` Gate-Assets, `29,99 MB` für 18 neue GLBs):** Alle 18 Meshy-Rohmodelle aus `C:\Users\Mark Waldeis\Desktop\Violet Reach Meshy\statue_valley\` (0 zusätzliche Meshy-Credits) über `assets/{monuments,sky,camp,vegetation}/*/{asset.json,meshy.json,build.py}` durch `vr.py build` → `sheet --samples 16` → `review` (>= 8/10) → `export` (KTX2 + Meshopt) nach `web/public/assets/` gebracht (`vr.py check`: `gate ok: 56 assets checked`).
+- **Welt, Vegetation & Runtime:** `tools/world/statue_valley_pass.py` (lokalisierter R16-Terrain-Pass in `tx 2..4, tz 13..15`), `tools/world/place_statue_valley.py` (97 Instanzen in `world/placements.json`, `DG1..DG3` in `world/bookmarks.json`), Multi-Zone-LOD0-Preload (`slice.zones` in `slice.ts`/`terrain-stream.ts`/`slice-content.ts`/`build_farveg.py` mit `0` Farveg-Bäumen im Tal) und Lagerfeuer-Flammen/PointLights (`fire_glows` in `landmark-effects.ts`) + `DoubleSide`/`LOD0`-Absicherung (`instance-assets.ts`).
+- **Live-WebGPU-QA (`statue-valley-final`, `WebGPU · amd rdna-2`, Port `5198`):** `DG1`, `DG2`, `DG3` sowie `G1`, `F1` (Spiegelsee unverändert) visuell geprüft in `C:\Users\Mark Waldeis\devin-screenshots\violet-reach\statue-valley-final\`. Details in `docs/grafik/STATUE_VALLEY_PLAN.md`.
 
 ### Offene Arbeiten (Phase 6 / M1–M2 Backlog)
 

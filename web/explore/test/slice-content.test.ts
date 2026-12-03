@@ -132,3 +132,17 @@ test("slice bounds are not relaxed: out-of-bounds QA singles drop like document 
   const instances = slicePlacementEntries([], slice.bounds, qaParams("tree_willow_a,420,1220,0.4,1.2,-0.35"));
   assert.throws(() => expandSlicePlacements(instances, slice, missing, hydrology), /Missing placement terrain: tree_willow_a/);
 });
+
+test("slice zones expand placements inside secondary authored zones while dropping unzoned points", () => {
+  const zonedSlice: Slice = {
+    ...slice,
+    zones: [{ id: "dornengang", bounds: { minX: -2600, minZ: 2950, maxX: -1850, maxZ: 3650 } }],
+  };
+  const entries: Placement[] = [
+    { asset: "crystal_spire_a", x: -2252, z: 3310, yaw: 0, scale: 1 },
+    { asset: "crystal_spire_a", x: -3000, z: 3310, yaw: 0, scale: 1 },
+  ];
+  const expanded = expandSlicePlacements(entries, zonedSlice, terrain, hydrology);
+  assert.equal(expanded.length, 1);
+  assert.equal(expanded[0].x, -2252);
+});

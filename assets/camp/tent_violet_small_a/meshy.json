@@ -1,0 +1,19 @@
+{
+  "asset": "tent_violet_small_a",
+  "class": "B",
+  "image": {
+    "file": "statue_valley/tent_violet_small_a/image/chosen.png",
+    "sha256": "69fdcb37ac23db90fafaf1f96853013f8482bbcaeea6015eef11bca000b968db"
+  },
+  "model": {
+    "task_id": "01a23c51-0a01-7657-a094-1b938de5d688",
+    "resource": "image-to-3d",
+    "model_type": "smart-topology",
+    "texture_model": "meshy-7",
+    "enable_pbr": true,
+    "texture_resolution": "4k",
+    "credits": 15,
+    "file": "statue_valley/tent_violet_small_a/model/B-v1/model.glb",
+    "sha256": "5648b34bf5a8aeb109fb3cbca8302b5d954d9463676adbb55efb3e942ebd709a"
+  }
+}

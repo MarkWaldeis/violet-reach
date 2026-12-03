@@ -234,3 +234,20 @@ test("maxHeightInRect finds pinned full-resolution maxima and refuses incomplete
   assert.equal(terrain.maxHeightInRect(0, 0, 200, 64), undefined, "fehlende Nachbarkachel ist nicht konservativ genug");
   terrain.dispose(); material.dispose();
 });
+
+test("preloadSlice supports extra zone bounds and streams them at close LOD", async (t) => {
+  const m = { version: 1 as const, tilesX: 4, tilesZ: 1, tileSize: 512, samples: 65, originX: 0, originZ: 0, minHeight: 0, maxHeight: 100 };
+  const requested: string[] = [];
+  t.mock.method(globalThis, "fetch", async (url: URL) => {
+    requested.push(url.pathname);
+    return new Response(new Uint16Array(m.samples ** 2).buffer);
+  });
+  const material = new MeshBasicMaterial(), terrain = new TerrainStream(m, new URL("https://terrain.test/manifest.json"), material);
+  await terrain.preloadSlice({ minX: 0, minZ: 0, maxX: 200, maxZ: 200 }, [{ minX: 1536, minZ: 0, maxX: 1800, maxZ: 200 }]);
+  assert.deepEqual(requested.sort(), ["/0_0.r16", "/3_0.r16"]);
+  terrain.update(1600, 100, 0);
+  const zoneTile = terrain.group.children.find((child) => child.position.x === 1536 && child.castShadow) as Mesh | undefined;
+  assert.ok(zoneTile, "extra zone tile is active");
+  assert.ok(zoneTile.geometry.name.endsWith("LOD0"), `extra zone tile near camera uses LOD0, got ${zoneTile.geometry.name}`);
+  terrain.dispose(); material.dispose();
+});

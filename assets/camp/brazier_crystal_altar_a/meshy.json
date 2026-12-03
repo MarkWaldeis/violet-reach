@@ -1,0 +1,19 @@
+{
+  "asset": "brazier_crystal_altar_a",
+  "class": "B",
+  "image": {
+    "file": "statue_valley/brazier_crystal_altar_a/image/chosen.png",
+    "sha256": "4de5572cbf471960cc19e7811edda12378591ee26c888ccaf0a7ca57b79601bc"
+  },
+  "model": {
+    "task_id": "01a23c53-7c5f-720e-b056-9699d613e57e",
+    "resource": "image-to-3d",
+    "model_type": "smart-topology",
+    "texture_model": "meshy-7",
+    "enable_pbr": true,
+    "texture_resolution": "4k",
+    "credits": 15,
+    "file": "statue_valley/brazier_crystal_altar_a/model/B-v1/model.glb",
+    "sha256": "cee2fe16a1e6c90042c58664f0c5991787f206bc2902bfaa1c7357f35ea888e5"
+  }
+}

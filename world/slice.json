@@ -348,6 +348,79 @@
           1722
         ]
       ]
+    },
+    {
+      "width": 2.4,
+      "polyline": [
+        [
+          -2292.55,
+          3146.51
+        ],
+        [
+          -2290.02,
+          3160.32
+        ],
+        [
+          -2287.19,
+          3174.05
+        ],
+        [
+          -2285.86,
+          3184.03
+        ],
+        [
+          -2282.58,
+          3193.51
+        ],
+        [
+          -2278.34,
+          3202.75
+        ],
+        [
+          -2275.26,
+          3212.28
+        ],
+        [
+          -2274.02,
+          3222.29
+        ],
+        [
+          -2272.86,
+          3234.38
+        ],
+        [
+          -2269.57,
+          3245.93
+        ],
+        [
+          -2264.73,
+          3257.07
+        ],
+        [
+          -2260.55,
+          3270.45
+        ],
+        [
+          -2257.92,
+          3284.23
+        ],
+        [
+          -2255.0,
+          3297.94
+        ],
+        [
+          -2252.0,
+          3309.55
+        ],
+        [
+          -2248.19,
+          3325.1
+        ],
+        [
+          -2244.27,
+          3342.67
+        ]
+      ]
     }
   ],
   "spawn": {
@@ -523,6 +596,97 @@
     "island_shoal_a": {
       "maxDistance": 1400,
       "shadowLODs": 1
+    },
+    "portal_trilithon_violet_a": {
+      "maxDistance": 1800,
+      "shadowLODs": 1
+    },
+    "skyship_saucer_large_a": {
+      "maxDistance": 2200,
+      "shadowLODs": 0
+    },
+    "skyship_saucer_small_a": {
+      "maxDistance": 1800,
+      "lodScale": 1.8,
+      "shadowLODs": 0
+    },
+    "statue_hooded_standing_a": {
+      "maxDistance": 900,
+      "lodScale": 1.35,
+      "shadowLODs": 1
+    },
+    "statue_hooded_praying_a": {
+      "maxDistance": 650,
+      "lodScale": 1.8,
+      "shadowLODs": 1
+    },
+    "plinth_stepped_white_a": {
+      "maxDistance": 550,
+      "lodScale": 1.4,
+      "shadowLODs": 1
+    },
+    "marker_stone_white_a": {
+      "maxDistance": 220,
+      "lodScale": 1.8,
+      "shadowLODs": 1
+    },
+    "tent_violet_ridge_a": {
+      "maxDistance": 480,
+      "lodScale": 1.4,
+      "shadowLODs": 1
+    },
+    "tent_violet_small_a": {
+      "maxDistance": 420,
+      "lodScale": 1.8,
+      "shadowLODs": 1
+    },
+    "banner_pole_violet_sigil_a": {
+      "maxDistance": 450,
+      "lodScale": 1.8,
+      "shadowLODs": 1
+    },
+    "brazier_crystal_pedestal_a": {
+      "maxDistance": 360,
+      "lodScale": 1.8,
+      "shadowLODs": 1
+    },
+    "brazier_crystal_altar_a": {
+      "maxDistance": 360,
+      "lodScale": 1.8,
+      "shadowLODs": 1
+    },
+    "brazier_crystal_crate_a": {
+      "maxDistance": 360,
+      "lodScale": 1.8,
+      "shadowLODs": 1
+    },
+    "campfire_stone_pit_a": {
+      "maxDistance": 320,
+      "lodScale": 1.8,
+      "shadowLODs": 1
+    },
+    "crate_wood_weathered_a": {
+      "maxDistance": 240,
+      "lodScale": 1.8,
+      "shadowLODs": 1
+    },
+    "chest_wood_camp_a": {
+      "maxDistance": 240,
+      "lodScale": 1.8,
+      "shadowLODs": 1
+    },
+    "crate_stack_camp_a": {
+      "maxDistance": 280,
+      "lodScale": 1.8,
+      "shadowLODs": 1
+    },
+    "bush_lavender_bloom_a": {
+      "maxDistance": 220,
+      "lodScale": 3.5,
+      "lodRatio": 3,
+      "maxLOD": 0,
+      "shadowLODs": 0,
+      "tintVariation": 0.08
     }
   },
   "effects": {
@@ -536,6 +700,16 @@
         "radius": 2.4,
         "intensity": 1.15,
         "violet": 0.42
+      },
+      {
+        "id": "dornengang_portal_beam",
+        "x": -2252.0,
+        "z": 3310.0,
+        "y_offset": 0.0,
+        "height": 190.0,
+        "radius": 2.4,
+        "intensity": 1.45,
+        "violet": 0.86
       }
     ],
     "crystal_glows": [
@@ -592,7 +766,138 @@
         "intensity": 0.3,
         "violet": 0.9,
         "light": false
+      },
+      {
+        "id": "dg_altar_left",
+        "x": -2277.83,
+        "z": 3186.3,
+        "y_offset": 1.05,
+        "radius": 1.35,
+        "intensity": 0.55,
+        "violet": 0.95,
+        "light": true,
+        "light_radius": 11.0,
+        "light_intensity": 1.65
+      },
+      {
+        "id": "dg_crate_brazier_right",
+        "x": -2289.7,
+        "z": 3188.33,
+        "y_offset": 1.08,
+        "radius": 1.35,
+        "intensity": 0.55,
+        "violet": 0.95,
+        "light": true,
+        "light_radius": 11.0,
+        "light_intensity": 1.65
+      },
+      {
+        "id": "dg_pedestal_left_fg",
+        "x": -2277.49,
+        "z": 3193.23,
+        "y_offset": 1.375,
+        "radius": 1.4300000000000002,
+        "intensity": 0.44,
+        "violet": 0.95,
+        "light": false
+      },
+      {
+        "id": "dg_pedestal_right_fg",
+        "x": -2284.98,
+        "z": 3197.03,
+        "y_offset": 1.375,
+        "radius": 1.4300000000000002,
+        "intensity": 0.44,
+        "violet": 0.95,
+        "light": false
+      },
+      {
+        "id": "dg_pedestal_left_mid",
+        "x": -2269.0,
+        "z": 3218.93,
+        "y_offset": 1.35,
+        "radius": 1.4040000000000001,
+        "intensity": 0.44,
+        "violet": 0.95,
+        "light": false
+      },
+      {
+        "id": "dg_pedestal_left_far",
+        "x": -2265.91,
+        "z": 3235.69,
+        "y_offset": 1.3125,
+        "radius": 1.3650000000000002,
+        "intensity": 0.44,
+        "violet": 0.95,
+        "light": false
+      },
+      {
+        "id": "dg_pedestal_right_far",
+        "x": -2273.03,
+        "z": 3248.89,
+        "y_offset": 1.3125,
+        "radius": 1.3650000000000002,
+        "intensity": 0.44,
+        "violet": 0.95,
+        "light": false
+      },
+      {
+        "id": "dg_pedestal_left_portal",
+        "x": -2260.74,
+        "z": 3258.11,
+        "y_offset": 1.275,
+        "radius": 1.326,
+        "intensity": 0.44,
+        "violet": 0.95,
+        "light": false
+      },
+      {
+        "id": "dg_praying_crystal",
+        "x": -2279.94,
+        "z": 3234.14,
+        "y_offset": 4.2,
+        "radius": 1.8,
+        "intensity": 0.42,
+        "violet": 0.96,
+        "light": false
+      }
+    ],
+    "fire_glows": [
+      {
+        "id": "dg_fire_left",
+        "x": -2276.0,
+        "z": 3185.41,
+        "y_offset": 0.42,
+        "radius": 0.65,
+        "height": 0.95,
+        "intensity": 1.35,
+        "light": true,
+        "light_radius": 11.0,
+        "light_intensity": 2.4
+      },
+      {
+        "id": "dg_fire_right",
+        "x": -2291.68,
+        "z": 3189.46,
+        "y_offset": 0.42,
+        "radius": 0.65,
+        "height": 0.95,
+        "intensity": 1.35,
+        "light": true,
+        "light_radius": 11.0,
+        "light_intensity": 2.4
       }
     ]
-  }
+  },
+  "zones": [
+    {
+      "id": "dornengang_statue_valley",
+      "bounds": {
+        "minX": -2650,
+        "minZ": 2960,
+        "maxX": -1850,
+        "maxZ": 3650
+      }
+    }
+  ]
 }

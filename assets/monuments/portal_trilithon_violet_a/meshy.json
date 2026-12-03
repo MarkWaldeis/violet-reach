@@ -1,0 +1,19 @@
+{
+  "asset": "portal_trilithon_violet_a",
+  "class": "A",
+  "image": {
+    "file": "statue_valley/portal_trilithon_violet_a/image/chosen.png",
+    "sha256": "4617c9efed52297c5e267b371b8a1054d0caad13025d690c6fcac67ccac91bb7"
+  },
+  "model": {
+    "task_id": "01a23c4e-8174-7189-8ab9-1ab88cf8cf80",
+    "resource": "image-to-3d",
+    "model_type": "standard",
+    "texture_model": "meshy-7",
+    "enable_pbr": true,
+    "texture_resolution": "4k",
+    "credits": 30,
+    "file": "statue_valley/portal_trilithon_violet_a/model/A-v1/model.glb",
+    "sha256": "f8747589826c838d94d474b70cb523ff6f82b8148326447993457b9b6c3bb923"
+  }
+}

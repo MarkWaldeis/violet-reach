@@ -1,0 +1,56 @@
+{
+  "id": "skyship_saucer_small_a",
+  "category": "sky",
+  "title": "Untertassen-Luftschiff B (Klein)",
+  "description": "Kleineres schwebendes Steinschiff in rauer Untertassenform (~12 × 9 × 3,5 m) als Begleitfahrzeug am Himmel.",
+  "target_size_m": [
+    12.0,
+    9.0,
+    3.5
+  ],
+  "lod_triangles": [
+    10000,
+    3500,
+    1000
+  ],
+  "texture_size": 1024,
+  "meshy_class": "B",
+  "material_class": "stone_white",
+  "texture_format": "ktx2",
+  "status": "exported",
+  "builder": "agy-builder-statue-valley",
+  "review": {
+    "reviewer": "agy-gate-rev-statue-valley",
+    "scores": {
+      "silhouette": 8,
+      "form_detail": 8,
+      "material": 9,
+      "scale": 8,
+      "style": 9,
+      "defects": 8
+    },
+    "notes": "Distant pale bone-white chitin saucer carapace with layered plates and lower keel; minor underside crease edge, suitable for distant sky flight.",
+    "round": 1,
+    "source_sha256": "b2344eb1b212448f1662c187fe0c42e005b4935bb74fe8b8b3fd35737e503abb",
+    "sheet_sha256": "dab512a541959e776e0fbe8ade66097aa53ded62f4395e1232f23d7da35bbc0e"
+  },
+  "review_rounds": 1,
+  "size_m": [
+    11.286,
+    5.2,
+    6.04
+  ],
+  "export": {
+    "file": "export/skyship_saucer_small_a.glb",
+    "bytes": 1329892,
+    "sha256": "f7426ce63bea4c131c319578acf0ea1455c264a281f3b1aa2c76faab7a1a7c4b",
+    "source_sha256": "b2344eb1b212448f1662c187fe0c42e005b4935bb74fe8b8b3fd35737e503abb",
+    "sheet_sha256": "dab512a541959e776e0fbe8ade66097aa53ded62f4395e1232f23d7da35bbc0e",
+    "lod_triangles": [
+      10000,
+      3500,
+      1000
+    ],
+    "texture_size": 1024
+  }
+}

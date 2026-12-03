@@ -1,0 +1,56 @@
+{
+  "id": "plinth_stepped_white_a",
+  "category": "monuments",
+  "title": "Stufensockel Kalkstein A",
+  "description": "Leerer dreistufiger Quadersockel aus verwittertem elfenbeinweißem Kalkstein als Weg- und Statuenfundament.",
+  "target_size_m": [
+    2.2,
+    2.2,
+    1.2
+  ],
+  "lod_triangles": [
+    4500,
+    1600,
+    500
+  ],
+  "texture_size": 1024,
+  "meshy_class": "B",
+  "material_class": "stone_white",
+  "texture_format": "ktx2",
+  "status": "exported",
+  "builder": "agy-builder-statue-valley",
+  "review": {
+    "reviewer": "agy-gate-rev-statue-valley",
+    "scores": {
+      "silhouette": 9,
+      "form_detail": 9,
+      "material": 9,
+      "scale": 9,
+      "style": 9,
+      "defects": 10
+    },
+    "notes": "Crisp ivory three-step square plinth with subtle surface weathering and recessed mortar joints; watertight with zero defects.",
+    "round": 1,
+    "source_sha256": "ce7867dc76b40a5d391a61e1bcfab626998ae62e2e6c061783f63690c048be77",
+    "sheet_sha256": "92998a6fc37b5ccfcfb440e2b0b2f219fd2db9a1092420adab43782efa796a60"
+  },
+  "review_rounds": 1,
+  "size_m": [
+    2.702,
+    2.698,
+    1.454
+  ],
+  "export": {
+    "file": "export/plinth_stepped_white_a.glb",
+    "bytes": 991044,
+    "sha256": "14a217973c74ba6f98eedf97759256b58e05022271af2c58b84e52dbaf823922",
+    "source_sha256": "ce7867dc76b40a5d391a61e1bcfab626998ae62e2e6c061783f63690c048be77",
+    "sheet_sha256": "92998a6fc37b5ccfcfb440e2b0b2f219fd2db9a1092420adab43782efa796a60",
+    "lod_triangles": [
+      4500,
+      1600,
+      500
+    ],
+    "texture_size": 1024
+  }
+}

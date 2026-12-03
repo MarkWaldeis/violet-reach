@@ -1222,8 +1222,8 @@ export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContact
     const trailSuppress = pathFill.mul(0.92).max(pathShoulder.mul(0.48)).oneMinus();
     wGrass = wGrass.mul(trailSuppress);
     wMoss = wMoss.mul(trailSuppress);
-    mosaicGuard = mix(float(1), pathShoulder.max(pathCore).oneMinus().mul(clearVeg).mul(riverBank.oneMinus())
-      .mul(waterGuard.mul(0.9).oneMinus()), inside);
+    mosaicGuard = pathShoulder.max(pathCore).oneMinus()
+      .mul(mix(float(1), clearVeg.mul(riverBank.oneMinus()).mul(waterGuard.mul(0.9).oneMinus()), inside));
   }
 
   const mosaicWeightMask = mosaicGuard.mul(screeVegFade);

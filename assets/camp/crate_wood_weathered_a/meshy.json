@@ -1,0 +1,19 @@
+{
+  "asset": "crate_wood_weathered_a",
+  "class": "B",
+  "image": {
+    "file": "statue_valley/crate_wood_weathered_a/image/chosen.png",
+    "sha256": "f875b2a803322aebb31c0b25c40a5f5a751ef5250d1d5f569a084a572dc942df"
+  },
+  "model": {
+    "task_id": "01a23c53-cb86-7700-b3b8-5ef41deb7907",
+    "resource": "image-to-3d",
+    "model_type": "smart-topology",
+    "texture_model": "meshy-7",
+    "enable_pbr": true,
+    "texture_resolution": "4k",
+    "credits": 15,
+    "file": "statue_valley/crate_wood_weathered_a/model/B-v1/model.glb",
+    "sha256": "c853db428867881480afb3ff5305771c3ddfc75efbed9c17ac20974fe0e95b20"
+  }
+}

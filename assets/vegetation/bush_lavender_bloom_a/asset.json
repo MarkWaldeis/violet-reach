@@ -1,0 +1,56 @@
+{
+  "id": "bush_lavender_bloom_a",
+  "category": "vegetation",
+  "title": "Lavendelbusch Blühend A",
+  "description": "Üppiger blühender Lavendelbusch mit dichten violetten Blütenähren und grünem Laubansatz.",
+  "target_size_m": [
+    1.4,
+    1.2,
+    0.7
+  ],
+  "lod_triangles": [
+    8500,
+    3000,
+    950
+  ],
+  "texture_size": 1024,
+  "meshy_class": "B",
+  "material_class": "foliage",
+  "texture_format": "ktx2",
+  "status": "exported",
+  "builder": "agy-builder-statue-valley",
+  "review": {
+    "reviewer": "agy-gate-rev-statue-valley",
+    "scores": {
+      "silhouette": 9,
+      "form_detail": 9,
+      "material": 9,
+      "scale": 9,
+      "style": 9,
+      "defects": 10
+    },
+    "notes": "Lush multi-stalk sage-green foliage tuft tipped with rich violet lavender flower spikes; dense rounded clump, zero defects.",
+    "round": 1,
+    "source_sha256": "aa407444a860e876370e3ddcc0fcc34963de5d61e3cc32b906994c1c915a4355",
+    "sheet_sha256": "07097d7284ded608d7ce173287538f28c066b2a8260bdb599669a6ddc1b40ae2"
+  },
+  "review_rounds": 1,
+  "size_m": [
+    0.871,
+    0.876,
+    0.744
+  ],
+  "export": {
+    "file": "export/bush_lavender_bloom_a.glb",
+    "bytes": 2591252,
+    "sha256": "590928f3a80310ff5a4cfba1442e517dda5b41a20b8fb43848f3e6f52df12498",
+    "source_sha256": "aa407444a860e876370e3ddcc0fcc34963de5d61e3cc32b906994c1c915a4355",
+    "sheet_sha256": "07097d7284ded608d7ce173287538f28c066b2a8260bdb599669a6ddc1b40ae2",
+    "lod_triangles": [
+      8500,
+      3000,
+      950
+    ],
+    "texture_size": 1024
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "asset": "statue_hooded_praying_a",
+  "class": "A",
+  "image": {
+    "file": "statue_valley/statue_hooded_praying_a/image/chosen.png",
+    "sha256": "b245f3336849d7a4b9d0532204b7598944d10dc4ef41a4e2a214a7582ab660a5"
+  },
+  "model": {
+    "task_id": "01a23c50-aef7-73c0-a33e-e88838bf3340",
+    "resource": "image-to-3d",
+    "model_type": "standard",
+    "texture_model": "meshy-7",
+    "enable_pbr": true,
+    "texture_resolution": "4k",
+    "credits": 30,
+    "file": "statue_valley/statue_hooded_praying_a/model/A-v1/model.glb",
+    "sha256": "1821bd11eb9a22c63d33aa87d1d00d45f4cfa02a02663b108164f9e5d4be2e60"
+  }
+}

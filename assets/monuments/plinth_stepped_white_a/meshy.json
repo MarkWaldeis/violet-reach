@@ -1,0 +1,19 @@
+{
+  "asset": "plinth_stepped_white_a",
+  "class": "B",
+  "image": {
+    "file": "statue_valley/plinth_stepped_white_a/image/chosen.png",
+    "sha256": "767e6c288e5bf701034e7259bc6cade49345fd63518de14a645bbadbd91cca60"
+  },
+  "model": {
+    "task_id": "01a23c56-3ee9-75f4-bfa9-0e0d9cbdf25d",
+    "resource": "image-to-3d",
+    "model_type": "smart-topology",
+    "texture_model": "meshy-7",
+    "enable_pbr": true,
+    "texture_resolution": "4k",
+    "credits": 15,
+    "file": "statue_valley/plinth_stepped_white_a/model/B-v1/model.glb",
+    "sha256": "3e0e2ba28ff28066bd46e18bb11c824a0ff68a57298f77c417ced35695a0f6e0"
+  }
+}

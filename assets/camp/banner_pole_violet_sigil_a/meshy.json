@@ -1,0 +1,19 @@
+{
+  "asset": "banner_pole_violet_sigil_a",
+  "class": "B",
+  "image": {
+    "file": "statue_valley/banner_pole_violet_sigil_a/image/chosen.png",
+    "sha256": "a958adbd51faafb0518b6fb98a95ef5d53858e756741af93c2c17b4e356db3e3"
+  },
+  "model": {
+    "task_id": "01a23c53-4516-7406-9175-8d2ef8a6a3fc",
+    "resource": "image-to-3d",
+    "model_type": "smart-topology",
+    "texture_model": "meshy-7",
+    "enable_pbr": true,
+    "texture_resolution": "4k",
+    "credits": 15,
+    "file": "statue_valley/banner_pole_violet_sigil_a/model/B-v1/model.glb",
+    "sha256": "9a3ccb23b47541ca0f885aca19a259b03f18ae8c2bf1d0aad0477c28c3205293"
+  }
+}

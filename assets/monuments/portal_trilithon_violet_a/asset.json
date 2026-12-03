@@ -1,0 +1,56 @@
+{
+  "id": "portal_trilithon_violet_a",
+  "category": "monuments",
+  "title": "Violettes Trilithon-Portal A",
+  "description": "Monumentales 24-m-Trilithon-Steintor aus verwittertem elfenbeinweißem Kalkstein mit leuchtenden violetten Kristallrinnen in den inneren Torpfeilern.",
+  "target_size_m": [
+    20.0,
+    7.0,
+    24.0
+  ],
+  "lod_triangles": [
+    28000,
+    9000,
+    2800
+  ],
+  "texture_size": 2048,
+  "meshy_class": "A",
+  "material_class": "stone_white",
+  "texture_format": "ktx2",
+  "status": "exported",
+  "builder": "agy-builder-statue-valley",
+  "review": {
+    "reviewer": "agy-gate-rev-statue-valley",
+    "scores": {
+      "silhouette": 9,
+      "form_detail": 9,
+      "material": 9,
+      "scale": 9,
+      "style": 9,
+      "defects": 10
+    },
+    "notes": "Monumental ivory stone trilithon arch with vertical glowing violet crystal jambs on -Y front; clean bevels and zero mesh defects.",
+    "round": 1,
+    "source_sha256": "9ca6b04c40eb68087e837dc230ccdb4c711adb77e2d92a4eb52c511debed8c24",
+    "sheet_sha256": "6cdc7565f232757397e5d21515af6ac13782751dc648e8f879efca9665600fbc"
+  },
+  "review_rounds": 1,
+  "size_m": [
+    21.207,
+    8.172,
+    24.3
+  ],
+  "export": {
+    "file": "export/portal_trilithon_violet_a.glb",
+    "bytes": 4690808,
+    "sha256": "b6da851ae0afa283292414db1428ad4cddd4202f842da40b3581ad994c1a0e02",
+    "source_sha256": "9ca6b04c40eb68087e837dc230ccdb4c711adb77e2d92a4eb52c511debed8c24",
+    "sheet_sha256": "6cdc7565f232757397e5d21515af6ac13782751dc648e8f879efca9665600fbc",
+    "lod_triangles": [
+      28000,
+      9000,
+      2800
+    ],
+    "texture_size": 2048
+  }
+}

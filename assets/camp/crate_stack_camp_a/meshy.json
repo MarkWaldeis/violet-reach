@@ -1,0 +1,19 @@
+{
+  "asset": "crate_stack_camp_a",
+  "class": "B",
+  "image": {
+    "file": "statue_valley/crate_stack_camp_a/image/chosen.png",
+    "sha256": "f4d7ed6acdd68b329a7568339065091d1f589fd182b300580988c0e6f9b1b89b"
+  },
+  "model": {
+    "task_id": "01a23c55-ed32-760c-a7e7-b446bbe99858",
+    "resource": "image-to-3d",
+    "model_type": "smart-topology",
+    "texture_model": "meshy-7",
+    "enable_pbr": true,
+    "texture_resolution": "4k",
+    "credits": 15,
+    "file": "statue_valley/crate_stack_camp_a/model/B-v1/model.glb",
+    "sha256": "f980911e5cce213c14044178ddacf070cd596f96d32471d2c651cea8ce7b3553"
+  }
+}

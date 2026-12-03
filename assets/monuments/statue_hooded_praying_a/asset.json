@@ -1,0 +1,56 @@
+{
+  "id": "statue_hooded_praying_a",
+  "category": "monuments",
+  "title": "Kapuzenstatue Kniend A",
+  "description": "Kniende Wächterfigur aus hellem Kalkstein, die einen leuchtenden violetten Kristall ehrfürchtig in den Händen hält (~2,8 m).",
+  "target_size_m": [
+    1.8,
+    1.6,
+    2.8
+  ],
+  "lod_triangles": [
+    16000,
+    5000,
+    1500
+  ],
+  "texture_size": 1024,
+  "meshy_class": "A",
+  "material_class": "stone_white",
+  "texture_format": "ktx2",
+  "status": "exported",
+  "builder": "agy-builder-statue-valley",
+  "review": {
+    "reviewer": "agy-gate-rev-statue-valley",
+    "scores": {
+      "silhouette": 9,
+      "form_detail": 9,
+      "material": 9,
+      "scale": 9,
+      "style": 9,
+      "defects": 10
+    },
+    "notes": "Kneeling robed figure cupping an emissive violet crystal facing -Y; clean drape silhouette, stepped base, zero defects.",
+    "round": 1,
+    "source_sha256": "bb11462f2a6e9accb3bab1db9f724b6ee1be07b4f11387daba06b492d8accc99",
+    "sheet_sha256": "114ca625124f9a4bad2926eb02c90b2029004a4a740b345d02e3462ee75f64f4"
+  },
+  "review_rounds": 1,
+  "size_m": [
+    1.961,
+    1.961,
+    2.926
+  ],
+  "export": {
+    "file": "export/statue_hooded_praying_a.glb",
+    "bytes": 1555496,
+    "sha256": "dc11b77fb891af1063ce9b9d70487bcce3cc6794f2387374380ac372db91ae3a",
+    "source_sha256": "bb11462f2a6e9accb3bab1db9f724b6ee1be07b4f11387daba06b492d8accc99",
+    "sheet_sha256": "114ca625124f9a4bad2926eb02c90b2029004a4a740b345d02e3462ee75f64f4",
+    "lod_triangles": [
+      16000,
+      5000,
+      1500
+    ],
+    "texture_size": 1024
+  }
+}

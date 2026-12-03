@@ -1,0 +1,19 @@
+{
+  "asset": "marker_stone_white_a",
+  "class": "B",
+  "image": {
+    "file": "statue_valley/marker_stone_white_a/image/chosen.png",
+    "sha256": "b587c7e42455e3cf5f75438fd0069bdc0bb8df1812af6418c8a72831c9f30c32"
+  },
+  "model": {
+    "task_id": "01a23c56-20ee-72ab-be64-ea1fae3ed470",
+    "resource": "image-to-3d",
+    "model_type": "smart-topology",
+    "texture_model": "meshy-7",
+    "enable_pbr": true,
+    "texture_resolution": "4k",
+    "credits": 15,
+    "file": "statue_valley/marker_stone_white_a/model/B-v1/model.glb",
+    "sha256": "0a630d3a45299414ededc4975db099a72a26f07ff7abee316c02490ee43cac7c"
+  }
+}

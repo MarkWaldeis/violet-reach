@@ -6,7 +6,7 @@ import { createPostProcessing, resolveToneMapping } from "./post-processing.ts";
 import { terrainMaterial, terrainReflectionMaterial, waitForGroundTextures } from "./ground-material.ts";
 import { Navigation } from "./navigation.ts";
 import { TerrainStream } from "./terrain-stream.ts";
-import { readJSON, type Slice } from "./slice.ts";
+import { readJSON, sliceBoundsList, type Slice } from "./slice.ts";
 import { sliceAssets } from "./slice-content.ts";
 import { selectWater, type Hydrology } from "./hydrology.ts";
 import { surfaceData } from "./surface-data.ts";
@@ -87,7 +87,8 @@ async function main() {
     if (response.ok) slice = await response.json() as Slice;
     else if (response.status !== 404) throw new Error(`slice.json: HTTP ${response.status}`);
   }
-  const effectConfig = slice?.effects === undefined ? undefined : validateSliceEffects(slice.effects, slice.bounds);
+  const effectBounds = slice ? sliceBoundsList(slice) : undefined;
+  const effectConfig = slice?.effects === undefined ? undefined : validateSliceEffects(slice.effects, effectBounds);
   const manifest = params.get("terrain") ?? (slice ? "./terrain/manifest.json" : "./demo-terrain/manifest.json");
   terrainLabel.textContent = slice ? "Spiegelsee · Phase-2-Ausschnitt" : params.has("terrain") ? "Höhenkartenvorschau" : "Testlandschaft";
   document.querySelector("#phase")!.textContent = slice ? "PHASE 2 · SPIEGELSEE-AUSSCHNITT" : params.has("terrain") ? "GELÄNDEVORSCHAU" : "DEMO · TESTLANDSCHAFT";
@@ -126,7 +127,7 @@ async function main() {
     hydrologyPromise.catch(() => {});
     const placementsPromise = readJSON<{ placements: Array<{ asset: string; x?: number; z?: number; yaw?: number; scale?: number }> }>("./placements.json");
     placementsPromise.catch(() => {});
-    await terrain.preloadSlice(slice.bounds);
+    await terrain.preloadSlice(slice.bounds, slice.zones?.map((z) => z.bounds));
     const [hydrology, placementDocument] = await Promise.all([hydrologyPromise, placementsPromise]);
     mark("sliceData");
     const region = selectWater(hydrology, slice.bounds);
@@ -160,12 +161,13 @@ async function main() {
     ? {
       light_columns: params.has("nolightcolumns") ? [] : effectConfig.light_columns,
       crystal_glows: params.has("nocrystalglows") ? [] : effectConfig.crystal_glows,
+      ...(effectConfig.fire_glows !== undefined ? { fire_glows: params.has("nofireglows") ? [] : effectConfig.fire_glows } : {}),
     }
     : undefined;
   const landmarkEffects = slice && runtimeEffectConfig && !params.has("noeffects") && hasLandmarkEffects(runtimeEffectConfig)
     ? createLandmarkEffects(runtimeEffectConfig, {
       quality,
-      bounds: slice.bounds,
+      bounds: effectBounds,
       heightAt: (x, z) => terrain.fullHeightAt(x, z),
     })
     : undefined;
