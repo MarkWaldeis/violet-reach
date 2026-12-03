@@ -189,3 +189,20 @@ Alle Meshy-Rohmodelle werden in `assets/<kategorie>/<id>/build.py` deterministis
 - **Roh-QA `model_qa/B-v4`:** 837 406 Dreiecke, wasserdicht (`0` Randkanten, `0` nicht-mannigfaltige Kanten), kein `flat_disc`, kein `aspect_mismatch`. Entscheidend: `Tiefe/Breite = 0,939` statt v3 `0,469`; die Krone ist jetzt volumetrisch-radial. Der Wert liegt über dem idealen Soll `0,778`, aber innerhalb der bestehenden 1,30-Aspekt-Toleranz. Das hohe Dreiecksaufkommen ist für `standard` erwartet; die Spiel-LODs entstehen erst später durch `export_asset.py`.
 - **Bekannter Rohdefekt:** ein kleines, vollständig getrenntes Kronenfragment mit 18 698 Dreiecken (`2,233 %`) erzeugte `many_loose_parts`/`floating_parts`. Es wird in `build.py` durch `drop_loose(min_fraction=0.03)` entfernt. Das ist bewusst höher als der übliche 2-%-Wert und nur für diesen nachgewiesenen Schwebeteil zulässig.
 - **Gebautes Prüfblatt:** `assets/vegetation/trunk_baobab_a/review/sheet.jpg` wurde manuell mit 16 Cycles-Samples gerendert, ohne `vr.py sheet` und daher **ohne** Status- oder Reviewstatus-Änderung. Built-Maße laut Render-Receipt: `9,025 × 8,479 × 12,125 m` inklusive 0,5 m Eingrabe-Sockel (sichtbarer Bereich bis z = 0, darüber ca. 11,625 m). Die verbleibende Kronentiefe von ca. 8,48 m ist das wichtigste Restrisiko gegenüber dem Idealmass 7–8 m.
+
+---
+
+## 6. Nachtrag 2026-12-03: Statuen-Tal-Batch (Dornengang Südpassage, 18 Assets aus Referenzbildern)
+
+Für die geplante Südpassage im **Dornengang** (`docs/grafik/STATUE_VALLEY_PLAN.md`) wurden alle 18 eigenständigen Props aus den gelieferten 1024×1024-RGBA-Quellbildern (`meshy-statue-valley.zip`) als Meshy-Rohmodelle vorproduziert und außerhalb des Repos in `C:\Users\Mark Waldeis\Desktop\Violet Reach Meshy\statue_valley\` abgelegt (**noch nicht in Blender aufbereitet / noch nicht in der Map verbaut**).
+
+- **Ausführung & Kosten (`ledger.csv` Zeilen `64–81`, `0` Bild-Credits):**
+  - **4 × Klasse A (`standard` + `meshy-7` PBR 4K, je `30` Credits = `120` Cr, Posten `class_a`):** `portal_trilithon_violet_a` (`241.618` Tris, `01a23c4e-8174-7189-8ab9-1ab88cf8cf80`), `statue_hooded_standing_a` (`469.430`, `01a23c50-9076-7404-84bb-b2f053782d30`), `statue_hooded_praying_a` (`405.492`, `01a23c50-aef7-73c0-a33e-e88838bf3340`), `skyship_saucer_large_a` (`735.944`, `01a23c50-cef0-75ea-9304-5360c6ebe955`).
+  - **14 × Klasse B (`smart-topology`, `meshy-t2.5`, `--target-polycount 30000`, `meshy-7` PBR 4K, je `15` Credits = `210` Cr; `10 × class_b` + `4 × rollout`):** `skyship_saucer_small_a` (`31.663`), `tent_violet_ridge_a` (`29.494`), `tent_violet_small_a` (`30.107`), `banner_pole_violet_sigil_a` (`28.238`), `brazier_crystal_pedestal_a` (`31.631`), `brazier_crystal_altar_a` (`30.817`), `brazier_crystal_crate_a` (`29.606`), `campfire_stone_pit_a` (`31.374`), `crate_wood_weathered_a` (`27.840`), `chest_wood_camp_a` (`30.382`), `crate_stack_camp_a` (`30.449`), `bush_lavender_bloom_a` (`23.160`), `marker_stone_white_a` (`31.519`), `plinth_stepped_white_a` (`31.606`). Exakte Task-IDs und SHA-256-Summen stehen in `statue_valley\manifest.json` und `docs/grafik/STATUE_VALLEY_PLAN.md`.
+  - **Gesamtkosten & Stand:** **`330` Credits** (`1353 / 2000` im Ledger, Kontostand danach `1677`).
+- **Vorschau-Befund & verbindliche Blender-Hinweise (Phase 7):**
+  - Alle 18 Meshes sind ohne Flammen, Glut oder Lichtsäulen erzeugt (diese folgen erst zur Laufzeit als VFX).
+  - `portal_trilithon_violet_a` besitzt eine sauber offene rechteckige Durchgangsöffnung; in `build.py` Elfenbein-Palette warm graden (`#E8DABE`) und Innenseiten-Delight prüfen.
+  - `skyship_saucer_large_a` / `small_a`: Mittelpunkt-Pivot statt Boden-Pivot verwenden; bei `small_a` eine einzelne dünne lose Kante unten rechts per `drop_loose`/Cleanup entfernen.
+  - `tent_violet_ridge_a` (`2` kleine Tuchschlitze + Saumstellen) und `tent_violet_small_a` (`1` winziges Loch oben links) vor dem Export in Blender schließen/verstärken.
+  - `bush_lavender_bloom_a` (`23k` Tris) und `marker_stone_white_a` (`31,5k` Tris) in Blender konsequent auf Prop-/Vegetations-LOD-Budgets dezimieren.

@@ -99,6 +99,7 @@ Chargen in Phase 3:
 | Portale und Landmarken | 8 | 2 |
 | Schwebende Inseln und Himmelskörper | 8 | 1 |
 | Wasserfälle, Uferstücke, Seeobjekte | 10 | 1 |
+| Statuen-Tal (Dornengang Südpassage: Trilithon-Portal, Statuen, Camp, Lavendel, Untertassen) | 18 | vorproduziert (Phase 7) |
 
 ## 7. Risiken
 
@@ -109,7 +110,7 @@ Chargen in Phase 3:
 | Stil driftet zwischen 30 Bau-Sessions | Ein Stilhandbuch, eine Materialbibliothek, ein Prüfer-Maßstab |
 | Speicherplatz für große Dateien bei GitHub | `.blend` neu erzeugbar halten, nur Exporte und Prüfblätter speichern |
 
-## 8. Offene Punkte für Waldeis
+## 8. Entscheidungen und offene Punkte für Waldeis
 
-1. Reine Blender-Modellierung ist der Standard. Erlaubt wäre auch: KI-generierte Rohformen (wie in den älteren Projekten) als Ausgangspunkt, die dann in Blender ausgearbeitet werden. Ohne Antwort bleibt es bei reinem Blender.
+1. **Entschieden (03.12.2026):** Für die Region **Dornengang (Südpassage „Statuen-Tal / Wächterpass“)** ist der 18-teilige Ausbauplan samt vorproduzierter Meshy-3D-Rohmodelle in `docs/grafik/STATUE_VALLEY_PLAN.md` hinterlegt (`Violet Reach Meshy\statue_valley\`, noch nicht in der Map verbaut).
 2. Nur Erkunden (Fliegen und Gehen) oder auch Spielmechanik? Ohne Antwort: nur Erkunden.

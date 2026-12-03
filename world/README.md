@@ -27,7 +27,7 @@ Begrenzungsrechtecke, Charakter und geplante Landmarken stehen in
 
 1. **Lyrenschlucht** — eingesenkte, klippenumschlossene Schlucht mit 44 steilen Felspfeilern und zerklüfteten Plateaukappen.
 2. **Aschgrat-Canyon** — breiter, tief gewundener Einschnitt mit gestuften Kalkwänden im nördlichen Plateau.
-3. **Dornengang** — schmaler Pass zwischen steilen Parallelgraten.
+3. **Dornengang** — schmaler Pass zwischen steilen Parallelgraten. In der trockenen Südpassage (`x ≈ -2325..-2245`, `z ≈ 3030..3320`, südlich des Dornbach-Knicks) ist das **Statuen-Tal / Wächterpass** (`docs/grafik/STATUE_VALLEY_PLAN.md`) geplant *(aktuell reiner Planungsstand, 18 Meshy-Rohmodelle vorproduziert, noch keine Änderungen an Gelände oder `placements.json`)*.
 4. **Weißwall** — rund 490 m hohe, durchgehende Abbruchkante eines breiten westlichen Hochlands mit Weißfall-Übergang.
 5. **Mondsichel** — sichelförmiger Grat um ein geschütztes Tal.
 6. **Spiegelsee** — unregelmäßiges Seebecken mit eingeschnittenen Buchten, Landzungen, Strand- und Schilfzonen, Wiesen und sanftem Wanderstart.

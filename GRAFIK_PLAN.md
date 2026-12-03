@@ -251,6 +251,8 @@ Jedes Asset bekommt in `asset.json` eine Materialklasse (`stone_white`, `rock_ch
 | Eiserne Reserve, nur nach Rückfrage bei Mark | 200 |
 | **Summe** | **2000** |
 
+**Budget-Update 03.12.2026:** Nach Abschluss des 18-Asset-Statuen-Tal-Batches (`330 Credits`: `4 × 30` Klasse A unter `class_a`, `10 × 15` Klasse B unter `class_b`, `4 × 15` Klasse B unter `rollout`; `0` Bild-Credits durch gelieferte RGBA-Quellen) zählt `tools/meshy/budget.py summary` **`1353 / 2000` Credits** (`pilot 141/150`, `images 72/280`, `class_a 330/420`, `class_b 315/330`, `rollout 210/300`, `rework 285/320`, `reserve 0/200`; Live-Kontostand `1677`).
+
 `ledger.csv`: Datum, Asset, Schritt, Meshy-Ressource, Task-ID, Modell, erwartete Credits, tatsächliche Credits, Kontostand danach, Urteil. Vor jedem bezahlten Aufruf rechnet `tools/meshy/budget.py`: bisherige Summe plus Schätzung muss unter der Posten-Grenze und unter 1800 liegen, sonst Abbruch. Weicht ein tatsächlicher Preis von der Preisliste (`https://docs.meshy.ai/api/pricing.md`, gelesen am 22.11.2026) ab, sofort die Tabelle neu rechnen und notieren.
 
 Geht ein Posten zur Neige, wird die Asset-Liste gekürzt (von unten in Abschnitt 9), nicht die Reserve angezapft.
@@ -272,6 +274,8 @@ Geht ein Posten zur Neige, wird die Asset-Liste gekürzt (von unten in Abschnitt
 | Himmel | `skyship_pod_b`, `floating_rock_b` | B |
 
 Die acht Hero-Objekte für M2 legt die Session nach der M1-Auswertung fest, eines bis zwei je Region laut `world/regions/regions.json` (zum Beispiel Wächtertor im Dornengang, Wasserfalltor am Weißwall, Grat-Tempel an der Mondsichel, Pfeilertor in der Lyrenschlucht).
+
+**Vorproduktion Statuen-Tal (Dornengang Südpassage, 03.12.2026):** Für die trockene, zwillingsgrat-flankierte Südpassage des Dornengangs (`x ≈ -2325..-2245`, `z ≈ 3030..3320`) wurden außerhalb des Repos unter `Violet Reach Meshy\statue_valley\` alle **18 Meshy-3D-Rohmodelle** aus den gelieferten Referenzbildern vorproduziert (`portal_trilithon_violet_a`, `statue_hooded_standing_a`, `statue_hooded_praying_a`, `skyship_saucer_large_a/small_a`, `tent_violet_ridge_a/small_a`, `banner_pole_violet_sigil_a`, `brazier_crystal_pedestal/altar/crate_a`, `campfire_stone_pit_a`, `crate_wood_weathered_a`, `chest_wood_camp_a`, `crate_stack_camp_a`, `bush_lavender_bloom_a`, `marker_stone_white_a`, `plinth_stepped_white_a`). Details in `docs/grafik/STATUE_VALLEY_PLAN.md`; **noch nicht in Blender aufbereitet oder in die Map eingebaut.**
 
 ### 9.2 Blender, ohne Credits
 
@@ -381,6 +385,7 @@ Fertig, wenn: alle Assets aus 9.1 exportiert oder mit Begründung gestrichen sin
 1. **Platzierung kachelweise:** Regeln je 512-m-Kachel aus einer Biomkarte für die ganze Welt, Auflösung der Regeln in einem Web Worker, Laden und Entladen zusammen mit den Geländekacheln. Die eine große `placements.json` bleibt für handgesetzte Einzelobjekte.
 2. **Fernsicht:** Bäume als Fernbilder bis mindestens 2,5 km, dahinter Waldfarbe und Kronenschatten in der Makrokarte; große Bauten und Klippen mit eigener grober Stufe bis zum Horizont.
 3. **Regionen** nach `world/regions/regions.json`, je Region ein eigenes Gesicht aus dem vorhandenen Baukasten plus ein bis zwei Hero-Objekten: Schluchten mit Klippenbausatz und Felsnadeln, Viadukt und Sandsteinbogen im Canyon, Wasserfall an der Steilstufe, Rippenkronen und Tore als Fernziele. Geländeumbau, wo Schluchtwände zu flach sind.
+   - **Dornengang (Südpassage „Statuen-Tal“, `x ≈ -2325..-2245`, `z ≈ 3030..3320`):** Einbau der 18 vorproduzierten Assets (`docs/grafik/STATUE_VALLEY_PLAN.md`, Blender-Aufbereitung + Gate + Platzierung entlang der ~280-m-Allee zum `portal_trilithon_violet_a` bei `(-2250, 3310)`, M2-Lesezeichen `DG1`/`DG2`, optionaler Sattelkerben- & Trampelpfad-Feinschliff sowie spätere Portal-Lichtsäule- & Feuer-/Kristallfeuer-VFX).
 4. **Lesezeichen je Region** aufnehmen und die Schleife fahren, Region für Region.
 5. **Überflugstrecke** quer über die Welt als zweite Messstrecke; kein Ruckeln beim Nachladen (längstes Einzelbild unter 50 ms).
 6. **M2-Bericht** wie bei M1.
