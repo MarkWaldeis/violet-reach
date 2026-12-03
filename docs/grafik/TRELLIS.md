@@ -55,6 +55,10 @@ Meshy bleibt erlaubt, aber nur mit dokumentierter Trellis-Prüfung:
 
 Nicht erlaubt sind neue Meshy-Credits für kleinere Varianten von bereits vorhandenen Felsen, Ruinenstücken, Baumstämmen, Logs, Snags, Kristallen, Floating Rocks oder Ship-Parts. Für diese Fälle sind Trellis, Blender-Kitbash oder bestehende Assets zu verwenden.
 
+### Dokumentierte Ausnahme 2026-12-03: Statuen-Tal (Dornengang Südpassage, 18 Assets)
+
+Für die geplante Passage **Statuen-Tal / Wächterpass** (`docs/grafik/STATUE_VALLEY_PLAN.md`) im **Dornengang** wurde der vollständige 96-Asset-Katalog (`trellis_asset_catalog.csv`) geprüft: **0 von 18** Motiven (Trilithon-Portal mit violetter Rinne, stehende/kniende Kapuzenstatuen, Untertassen-Luftschiffe, violette Camp-Zelte, Siegel-Banner, Kristallfeuer-Schalen, Lagerfeuer, Camp-Kisten/-Truhen, Lavendelstrauch, Markierungsstein, leerer Stufensockel) sind in Trellis vorhanden. Gemäß Ausnahmebedingung #1 wurden daher am 03.12.2026 alle 18 Meshy-3D-Rohmodelle (`330` Credits, `0` Bild-Credits, Ledger `1353/2000`) außerhalb des Repos unter `C:\Users\Mark Waldeis\Desktop\Violet Reach Meshy\statue_valley\` vorproduziert. Sie werden erst in Phase 7 in Blender aufbereitet, gegated und platziert.
+
 ## 4. Verbindliche Blender-Ingestion- und Nachbearbeitungspipeline
 
 Die Original-GLBs bleiben unverändert in der externen Rohablage. Konvertierte Zwischendateien werden **niemals ins Repo oder in die Rohablage** kopiert.

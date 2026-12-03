@@ -99,6 +99,7 @@ Chargen in Phase 3:
 | Portale und Landmarken | 8 | 2 |
 | Schwebende Inseln und Himmelskörper | 8 | 1 |
 | Wasserfälle, Uferstücke, Seeobjekte | 10 | 1 |
+| Statuen-Tal (Dornengang Südpassage: Trilithon-Portal, Statuen, Camp, Lavendel, Untertassen) | 18 | vorproduziert (Phase 7) |
 
 ## 7. Risiken
 
@@ -112,4 +113,5 @@ Chargen in Phase 3:
 ## 8. Entscheidungen und offene Punkte für Waldeis
 
 1. **Entschieden am 02.12.2026:** KI-generierte Rohformen sind erlaubt, aber nicht als fertige Spielassets. Für die aktuelle Produktionswelle gilt Trellis-first: geeignete Trellis-2-Rohformen werden bevorzugt wiederverwendet und immer in Blender nachbearbeitet; Meshy ist nur noch die dokumentierte Ausnahme für Lücken oder nachgewiesenes Trellis-Versagen. Verbindlich: `docs/grafik/TRELLIS.md` und `GRAFIK_PLAN.md`.
-2. Nur Erkunden (Fliegen und Gehen) oder auch Spielmechanik? Ohne Antwort: nur Erkunden.
+2. **Entschieden am 03.12.2026:** Für die Region **Dornengang (Südpassage „Statuen-Tal / Wächterpass“)** gilt der Ausbauplan `docs/grafik/STATUE_VALLEY_PLAN.md`. Da keines der 18 Motive in der Trellis-Bibliothek existiert, wurden alle 18 Meshy-Rohmodelle vorproduziert (`Violet Reach Meshy\statue_valley\`, noch nicht in der Map verbaut).
+3. Nur Erkunden (Fliegen und Gehen) oder auch Spielmechanik? Ohne Antwort: nur Erkunden.
