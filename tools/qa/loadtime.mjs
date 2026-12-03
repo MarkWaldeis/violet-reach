@@ -28,7 +28,7 @@ console.log(`server ready ${Date.now() - t0} ms`);
 
 const { chromium } = createRequire(join(EXPLORE, "package.json"))("playwright");
 const launchArgs = {
-  channel: "chrome", headless: false,
+  ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: "chrome" }), headless: false,
   args: [`--window-size=${VIEWPORT.width},${VIEWPORT.height}`, "--enable-unsafe-webgpu", "--ignore-gpu-blocklist", "--force-device-scale-factor=1",
     "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows"],
 };

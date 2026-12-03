@@ -141,7 +141,7 @@ export async function ensureServer(log = console.log) {
 export async function launchChrome() {
   const { chromium } = createRequire(join(EXPLORE, "package.json"))("playwright");
   const browser = await chromium.launch({
-    channel: "chrome",
+    ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: "chrome" }),
     headless: false,
     args: [
       `--window-size=${VIEWPORT.width},${VIEWPORT.height}`, "--window-position=0,0",
@@ -190,7 +190,7 @@ export async function waitReady(page, timeout = 180_000, label = "") {
   }
 }
 
-/** A run is only valid on WebGPU with an AMD adapter, unless it was explicitly started as a WebGL2 run. */
+/** A run is only valid on WebGPU with the expected GPU (AMD by default), unless explicitly started as WebGL2. */
 export function validateBackend(stats, webgl) {
   const a = stats.adapter ?? {};
   const text = `${a.vendor} ${a.architecture} ${a.device} ${a.description}`.toLowerCase();
@@ -199,7 +199,8 @@ export function validateBackend(stats, webgl) {
     return { valid: true, label: "WebGL2 (explizit, nicht vergleichbar mit WebGPU-Messungen)" };
   }
   if (stats.backend !== "WebGPU") return { valid: false, reason: `Backend ist ${stats.backend}, nicht WebGPU` };
-  if (!/amd|ati|radeon|rdna/.test(text)) return { valid: false, reason: `Adapter ist nicht die AMD-GPU: ${JSON.stringify(a)}` };
+  const adapterPattern = process.env.VR_QA_ADAPTER_REGEX ?? "amd|ati|radeon|rdna";
+  if (!new RegExp(adapterPattern).test(text)) return { valid: false, reason: `Adapter passt nicht zu /${adapterPattern}/: ${JSON.stringify(a)}` };
   return { valid: true, label: `WebGPU · ${a.vendor} ${a.architecture} ${a.description}`.trim() };
 }
 
