@@ -3,6 +3,76 @@
 This directory contains the GPU capture harness (`capture.mjs`, `bench.mjs`, `shot.mjs`) and the
 offline analysis layer added for reset-reuse validation and high-throughput ablation work.
 
+## Startup load-time measurement
+
+`loadtime.mjs` is the objective harness for the <15 s startup target. It starts its own Vite server
+on port 5197 (`VR_GATE_CACHE_MS=30000`), launches real headed Chrome, and never waits for Playwright's
+late `waitUntil: "load"` promise before observing the app. Navigation returns at `commit`; the status,
+ready, load-state, CDP and browser-probe measurements all run concurrently with module loading.
+
+```sh
+# Standard measurement, two page runs in one server/browser process
+node tools/qa/loadtime.mjs --runs 2 --outdir "$USERPROFILE/devin-screenshots/violet-reach/loadtime"
+
+# Fast iteration without waiting for the much later __vr.ready signal
+node tools/qa/loadtime.mjs --runs 1 --no-ready --outdir /tmp/vr-loadtime
+
+# Warm shader-cache profile: use the same directory in two independent tool processes
+node tools/qa/loadtime.mjs --runs 1 --userdir /tmp/vr-chrome-load-profile --outdir /tmp/vr-loadtime
+
+# Measure against an already running warm Vite server on the selected port
+node tools/qa/loadtime.mjs --reuse-server --port 5197
+```
+
+Useful options: `--query "quality=high"` passes app parameters, `--timeout <s>` controls milestone
+timeouts, `--profile cpu.json` writes an optional Chrome CPU sampling profile (it can distort timings),
+`--dump wgsl` writes shader text, `--no-critical-path` skips the post-run transformed-module fetch, and
+`--server-timeout <s>` controls Vite/world-gate startup. Relative `--profile`/`--dump` paths are placed
+inside `--outdir`; use `{run}` in multi-run artifact names when desired.
+
+The harness writes `loadtime-<timestamp>-<pid>.json` plus `latest.json` in `--outdir`
+(schema `violet-reach.loadtime/v1`). If `--outdir` is omitted the default is
+`%USERPROFILE%\devin-screenshots\violet-reach\loadtime`. The JSON is the canonical result; console
+output is only a summary.
+
+### Timing semantics in `violet-reach.loadtime/v1`
+
+The most important fields are deliberately separate rather than one ambiguous “visible” number:
+
+- `server.startupMs` — Vite child-process spawn until the real `/slice.json` world-gate path answers.
+- `browser.launchMs` — Chrome launch cost. It is reported separately because server-start totals include it.
+- `run.wallMs.statusHidden` — external wall clock from immediately before `page.goto` to the synchronous
+  `status.hidden = true` property setter. The init probe hooks the reflected browser accessor, so this is
+  not delayed by a blocked first render task.
+- `run.wallMs.statusHiddenObserved` — when the MutationObserver is actually delivered. A large delta to
+  `statusHidden` means the first render/frame task blocked the main thread after the overlay was hidden.
+- `run.wallMs.statusHiddenNextFrame` — first later animation frame that can observe the hidden status;
+  use this as the conservative “pixels may actually be visible” proxy.
+- `run.wallMs.ready` — external wall clock until the probe first observes `__vr.ready === true` (rAF-based, therefore frame granular rather than setter exact).
+- `run.wallMs.serverStartTo*` — the same milestones from Vite-server spawn, including server, gate,
+  browser-launch and page time. Use the component fields before comparing these totals.
+- `run.internalLoad.visibleTotalMs` — unmodified runtime value from `__vr.stats().load.visibleTotal`,
+  relative to the start of `src/main.ts` evaluation. It excludes HTML, Vite module loading, browser and server.
+- `run.pageMs.inferredMainModuleStart` — `statusHidden(page time) - visibleTotal`. Together with
+  `run.decomposition` it checks the clock identity
+  `external statusHidden ≈ navigation offset + pre-main-module time + visibleTotal`.
+- `run.vite.criticalPath` — slowest static dependency branch of the transformed Vite module graph,
+  reconstructed after the measured run from the same dev server plus ResourceTiming. It is a module/network
+  critical path, not a JavaScript execution profile.
+- `run.resources` — count/bytes/end-time summaries by class (`vite-module`, `world-data`, `terrain-tile`,
+  `asset-glb`, `texture`, …), plus slowest/latest resources and `criticalPaths`: greedy temporal resource
+  chains to status-hidden, next-frame and ready. Those chains expose serial waterfalls but only prove
+  temporal precedence, not causal dependency.
+- `run.mainThread` — PerformanceObserver long tasks clipped exactly to milestone intervals, plus CDP
+  `TaskDuration`/`ScriptDuration` deltas. `waitingOrNonMainThreadMs` is wall time minus CDP task time and
+  therefore contains network/GPU/IPC/browser work and short tasks; it is not proof of idle time.
+  CDP samples cannot be boundary-exact while the renderer main thread is inside one blocked frame.
+
+Cold/warm comparisons must state their cache mode. A fresh non-persistent browser measures browser-warm
+Vite but cold Chrome GPU shader cache; `--userdir` preserves the Chrome shader cache only across separate
+tool processes. `--reuse-server` removes server startup and Vite warm-up from the experiment but then
+`serverStartTo*` is intentionally null.
+
 ## Fresh-vs-reuse validation
 
 Run both capture modes serially and compare every selected bookmark exactly:
