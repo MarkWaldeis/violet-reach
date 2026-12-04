@@ -95,9 +95,15 @@ export async function compileSceneLayerTarget(
   targetCamera.layers.set(layer);
   targetCamera.updateMatrixWorld(true);
   const saved = overrideForWarmup(scene);
+  const previous = renderer._renderTarget;
+  renderer._renderTarget = renderTarget;
   try {
-    await compileWithTarget(renderer, scene, targetCamera, undefined, renderTarget);
+    // Pipelines alone are not enough here: reflection-only terrain/proxy geometry is otherwise
+    // uploaded on its first visible mirrored draw, which produces the long flight-frame stalls.
+    await renderer.compileAsync(scene, targetCamera, undefined);
+    renderer.render(scene, targetCamera);
   } finally {
+    renderer._renderTarget = previous;
     restoreWarmup(saved);
   }
 }
