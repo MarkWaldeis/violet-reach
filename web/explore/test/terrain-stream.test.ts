@@ -177,6 +177,19 @@ test("RTIN LOD and reflection meshes share cached geometry and dispose it once",
   reflectionMaterial.dispose();
 });
 
+test("RTIN prewarm queue drains through indexed compaction without losing work", async (t) => {
+  const m = { version: 1 as const, tilesX: 24, tilesZ: 1, tileSize: 64, samples: 17, originX: 0, originZ: 0, minHeight: 0, maxHeight: 10 };
+  t.mock.method(globalThis, "fetch", async () => new Response(new ArrayBuffer(m.samples ** 2 * 2)));
+  const material = new MeshBasicMaterial(), terrain = new TerrainStream(m, new URL("https://terrain.test/manifest.json"), material);
+  await terrain.preloadHeights({ minX: 0, minZ: 0, maxX: m.tilesX * m.tileSize - 1, maxZ: m.tileSize - 1 });
+  terrain.update(768, 32, 0);
+  assert.ok(terrain.rtinPrewarmStats.pending >= 64, `enough queued builds to compact: ${terrain.rtinPrewarmStats.pending}`);
+  await terrain.prewarmRtin();
+  assert.equal(terrain.rtinPrewarmStats.pending, 0);
+  assert.ok(terrain.rtinPrewarmStats.builds > 0, "valid queued builds were retained while stale entries were skipped");
+  terrain.dispose(); material.dispose();
+});
+
 test("resetStreamingState forgets terrain LOD hysteresis for order-independent captures", async (t) => {
   const m = { version: 1 as const, tilesX: 8, tilesZ: 1, tileSize: 256, samples: 17, originX: 0, originZ: 0, minHeight: 0, maxHeight: 10 };
   t.mock.method(globalThis, "fetch", async () => new Response(new ArrayBuffer(m.samples ** 2 * 2)));
