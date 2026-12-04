@@ -115,14 +115,13 @@ async function main() {
   compileQueue.add(atmosphere.clouds, "sky");
   const groundMaterial = terrainMaterial(undefined, undefined, { shoreSubmergedFade: qa.shoreWetFade });
   const reflTerrainMaterial = terrainReflectionMaterial();
-  const terrain = await TerrainStream.open(new URL(manifest, location.href), groundMaterial, { reliefRefine: qa.reliefRefine, terrainMesh: qa.terrainMesh });
+  const terrain = await TerrainStream.open(new URL(manifest, location.href), groundMaterial, { reliefRefine: qa.reliefRefine, terrainMesh: qa.terrainMesh, reflectionMaterial: reflTerrainMaterial });
   mark("terrainOpen");
   scene.add(terrain.group);
   compileQueue.add(terrain.group, "terrain");
   const reflectionStats = { passes: 0, triangles: 0, drawCalls: 0 };
   let reflectionSample: { triangles: number; drawCalls: number } | null = null;
   const observeReflectionPass = (active: boolean) => {
-    terrain.setReflectionMaterial(active ? reflTerrainMaterial : null);
     if (active) {
       reflectionSample = { triangles: renderer.info.render.triangles, drawCalls: renderer.info.render.drawCalls };
       return;

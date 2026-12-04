@@ -18,6 +18,8 @@ export interface TerrainStreamOptions {
   reliefRefine?: boolean;
   /** Adaptive RTIN coarse meshes by default; `?terrainmesh=grid` restores fixed-stride grids. */
   terrainMesh?: "rtin" | "grid";
+  /** Permanent material for reflection-only terrain proxies; defaults to the main terrain material. */
+  reflectionMaterial?: Material;
 }
 
 interface Tile {
@@ -29,7 +31,6 @@ interface Tile {
   reliefTargetErrorM?: number;
   rtinErrors?: Float32Array;
   rtinGeometries?: Map<number, BufferGeometry>;
-  rtinReflectionGeometries?: Map<number, BufferGeometry>;
   lod?: number;
   reflected?: boolean;
   data?: HeightTile;
@@ -45,6 +46,7 @@ export class TerrainStream {
   readonly manifest: TerrainManifest;
   #url: URL;
   #material: Material;
+  #reflectionMaterial: Material;
   #active = new Map<string, Tile>();
   #inFlight = 0;
   #last = { x: Infinity, z: Infinity };
@@ -64,6 +66,7 @@ export class TerrainStream {
     this.manifest = manifest;
     this.#url = url;
     this.#material = material;
+    this.#reflectionMaterial = options.reflectionMaterial ?? material;
     this.#reliefRefine = options.reliefRefine ?? true;
     this.#terrainMesh = options.terrainMesh ?? "rtin";
   }
@@ -229,15 +232,6 @@ export class TerrainStream {
     return { lods, total: this.#active.size, failed, pending };
   }
 
-  setReflectionMaterial(material: Material | null) {
-    const target = material ?? this.#material;
-    for (const tile of this.#active.values()) {
-      if (tile.reflectionMesh && tile.reflectionMesh.material !== target) {
-        tile.reflectionMesh.material = target;
-      }
-    }
-  }
-
   dispose() {
     for (const tile of this.#active.values()) this.#remove(tile);
     this.#active.clear();
@@ -266,10 +260,7 @@ export class TerrainStream {
 
   #remove(tile: Tile) {
     tile.pending?.abort();
-    const cached = new Set<BufferGeometry>([
-      ...tile.rtinGeometries?.values() ?? [],
-      ...tile.rtinReflectionGeometries?.values() ?? [],
-    ]);
+    const cached = new Set<BufferGeometry>(tile.rtinGeometries?.values() ?? []);
     if (tile.mesh) {
       this.group.remove(tile.mesh);
       tile.mesh.dispose();
@@ -281,7 +272,6 @@ export class TerrainStream {
     }
     for (const geometry of cached) geometry.dispose();
     tile.rtinGeometries?.clear();
-    tile.rtinReflectionGeometries?.clear();
   }
 
   #tileIntersectsSlice(coords: TileCoords) {
@@ -318,7 +308,7 @@ export class TerrainStream {
       this.#rtinPrewarmQueued.delete(id);
       if (this.#active.get(tileKey(tile.coords)) !== tile || !tile.data || tile.rtinGeometries?.has(lod) || !this.#canPrewarmRtin(tile)) continue;
       const started = performance.now();
-      this.#rtinGeometry(tile, lod, false);
+      this.#rtinGeometry(tile, lod);
       this.#rtinPrewarmMs += performance.now() - started;
       this.#rtinPrewarmBuilds++;
       return true;
@@ -326,10 +316,8 @@ export class TerrainStream {
     return false;
   }
 
-  #rtinGeometry(tile: Tile, lod: number, reflection: boolean) {
-    const cache = reflection
-      ? tile.rtinReflectionGeometries ??= new Map()
-      : tile.rtinGeometries ??= new Map();
+  #rtinGeometry(tile: Tile, lod: number) {
+    const cache = tile.rtinGeometries ??= new Map();
     let geometry = cache.get(lod);
     if (!geometry) {
       tile.rtinErrors ??= rtinErrors(tile.data!, this.manifest.samples);
@@ -341,7 +329,6 @@ export class TerrainStream {
 
   #isCachedRtinGeometry(tile: Tile, geometry: BufferGeometry) {
     for (const cached of tile.rtinGeometries?.values() ?? []) if (cached === geometry) return true;
-    for (const cached of tile.rtinReflectionGeometries?.values() ?? []) if (cached === geometry) return true;
     return false;
   }
 
@@ -353,7 +340,7 @@ export class TerrainStream {
     tile.wantedLOD = this.#withReliefRefine(tile);
     const rtin = this.#terrainMesh === "rtin" && tile.wantedLOD >= 1;
     const geometry = rtin
-      ? this.#rtinGeometry(tile, tile.wantedLOD, false)
+      ? this.#rtinGeometry(tile, tile.wantedLOD)
       : buildTerrainMesh(m, tile.coords, tile.data!, tile.wantedLOD);
     if (tile.mesh) {
       const oldGeometry = tile.mesh.geometry;
@@ -370,9 +357,9 @@ export class TerrainStream {
         const reflectionLOD = this.#slice ? reflectionTileLOD(m, tile.coords, tile.data!) : 3;
         const reflectionRtin = this.#terrainMesh === "rtin";
         const reflectionGeometry = reflectionRtin
-          ? this.#rtinGeometry(tile, reflectionLOD, true)
+          ? this.#rtinGeometry(tile, reflectionLOD)
           : buildTerrainMesh(m, tile.coords, tile.data!, reflectionLOD);
-        tile.reflectionMesh = new Mesh(reflectionGeometry, this.#material);
+        tile.reflectionMesh = new Mesh(reflectionGeometry, this.#reflectionMaterial);
         tile.reflectionMesh.castShadow = tile.reflectionMesh.receiveShadow = false;
         tile.reflectionMesh.layers.set(REFLECTION_LAYER);
         tile.reflectionMesh.position.copy(tile.mesh.position);
