@@ -13,7 +13,7 @@ import { surfaceData } from "./surface-data.ts";
 import { waitForWaterTextures, waterSurface } from "./water.ts";
 import { bakeTerrainContacts } from "./terrain-contacts.ts";
 import { HorizontalMirrorFrustum } from "./planar-mirror.ts";
-import { warmQueue, warmScene } from "./scene-warmup.ts";
+import { compileSceneLayerTarget, warmQueue, warmScene } from "./scene-warmup.ts";
 import { parseQAParams, qaFlag } from "./qa-params.ts";
 import { FLY_CLEARANCE } from "./navigation.ts";
 import { adapterInfo, FrameHistory, FrameStability, STABLE_FRAMES, trackTextures, type FrameRecord, type VRProbe } from "./qa-probe.ts";
@@ -22,6 +22,7 @@ import { GrassMacroSampler } from "./grass-macro.ts";
 import { GRASS_QUALITY, GrassSystem, grassSectorSlotUpperBound } from "./grass-system.ts";
 import { FarVegetation, parseFarvegPayload, resolveFarvegOptions } from "./far-vegetation.ts";
 import { createLandmarkEffects, hasLandmarkEffects, validateSliceEffects } from "./landmark-effects.ts";
+import { REFLECTION_LAYER } from "./quality.ts";
 import { shareInstancedPipelines } from "./pipeline-sharing.ts";
 
 const stage = document.querySelector<HTMLElement>("#stage")!;
@@ -47,6 +48,19 @@ const loadStart = performance.now();
 const loadStages: Record<string, number> = {};
 let loadMark = loadStart;
 const mark = (name: string) => { const now = performance.now(); loadStages[name] = Math.round(now - loadMark); loadMark = now; };
+
+
+type ReflectionBaseNode = {
+  getVirtualCamera: (camera: PerspectiveCamera) => PerspectiveCamera;
+  getRenderTarget: (camera: PerspectiveCamera) => unknown;
+};
+
+function waterReflectionRenderTarget(water: { userData: Record<string, unknown> } | undefined, camera: PerspectiveCamera) {
+  const reflection = water?.userData.reflector as { reflector?: ReflectionBaseNode } | undefined;
+  const base = reflection?.reflector;
+  if (!base) return undefined;
+  return base.getRenderTarget(base.getVirtualCamera(camera));
+}
 
 async function main() {
   const qa = parseQAParams(params);
@@ -121,6 +135,7 @@ async function main() {
     }
   };
   let reflectionPlaneY: number | undefined;
+  let waterGroup: Awaited<ReturnType<typeof waterSurface>> | undefined;
   let assetsPromise: ReturnType<typeof sliceAssets> | undefined;
   let farvegPayloadPromise: Promise<unknown> | undefined;
   let grassSamplerPromise: ReturnType<typeof GrassMacroSampler.load> | undefined;
@@ -156,6 +171,7 @@ async function main() {
         reflectionFloor: qa.reflectionFloor,
         reflectionPrefilter: qa.reflectionPrefilter,
       });
+      waterGroup = water;
       scene.add(water);
       compileQueue.add(water, "water");
     }
@@ -321,6 +337,12 @@ async function main() {
       await worldSystemsPromise;
       await compileQueue.idle();
       mark("compileQueue");
+      const reflectionTarget = waterReflectionRenderTarget(waterGroup, camera);
+      if (reflectionTarget) {
+        const reflectionStart = performance.now();
+        await compileSceneLayerTarget(renderer, scene, camera, reflectionTarget, REFLECTION_LAYER);
+        loadStages["compile:reflection"] = Math.round(performance.now() - reflectionStart);
+      }
       await warmScene(renderer, scene, camera, () => {
         post.render();
         advanceFrame();

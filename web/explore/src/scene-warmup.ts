@@ -83,6 +83,25 @@ export async function warmScene(
   }
 }
 
+/** Compiles exactly one render layer against a specific render target without drawing it. */
+export async function compileSceneLayerTarget(
+  renderer: CompileRenderer,
+  scene: Scene,
+  camera: Camera,
+  renderTarget: unknown,
+  layer: number,
+) {
+  const targetCamera = camera.clone();
+  targetCamera.layers.set(layer);
+  targetCamera.updateMatrixWorld(true);
+  const saved = overrideForWarmup(scene);
+  try {
+    await compileWithTarget(renderer, scene, targetCamera, undefined, renderTarget);
+  } finally {
+    restoreWarmup(saved);
+  }
+}
+
 /** Serially precompiles newly loaded subtrees while asset/data loading continues on the main thread. */
 export function warmQueue(
   renderer: Pick<WebGPURenderer, "compileAsync">,
@@ -93,6 +112,7 @@ export function warmQueue(
 ) {
   const compileRenderer = renderer as CompileRenderer;
   const warmCamera = camera.clone();
+  warmCamera.layers.enableAll();
   warmCamera.position.set(500, 260, 1500);
   warmCamera.lookAt(900, 180, 1900);
   warmCamera.updateMatrixWorld(true);
