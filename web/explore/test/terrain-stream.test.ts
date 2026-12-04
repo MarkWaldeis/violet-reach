@@ -23,7 +23,7 @@ test("tiles use the redirected manifest directory, throttle requests, and dispos
   });
   const terrain = await TerrainStream.open(manifestUrl, material);
   terrain.update(200, 200, performance.now());
-  assert.equal(requested.length, 4);
+  assert.equal(requested.length, 12);
   assert.ok(terrain.stats.pending > 0);
   assert.equal(requested[0], "https://cdn.terrain.test/world/v1/0_0.r16");
   await setImmediate();

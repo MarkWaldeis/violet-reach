@@ -161,6 +161,7 @@ export function createPostProcessing(
       config,
       enabled: false,
       render: () => { renderer.render(scene, camera); },
+      renderTarget: undefined,
       dispose: () => {},
     };
   }
@@ -294,6 +295,7 @@ export function createPostProcessing(
   return {
     config,
     enabled: true,
+    renderTarget: (scenePass as unknown as { renderTarget?: unknown }).renderTarget,
     render: () => {
       updateSunUniforms();
       pipeline.render();

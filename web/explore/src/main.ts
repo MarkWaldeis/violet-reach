@@ -2,7 +2,7 @@ import "./style.css";
 import { PCFShadowMap, PerspectiveCamera, Scene, SRGBColorSpace, WebGPUCoordinateSystem, WebGPURenderer } from "three/webgpu";
 import { setupAtmosphere } from "./atmosphere.ts";
 import { waitForCloudAtlas } from "./sky-bodies.ts";
-import { createPostProcessing, resolveToneMapping } from "./post-processing.ts";
+import { createPostProcessing, resolvePostConfig, resolveToneMapping } from "./post-processing.ts";
 import { terrainMaterial, terrainReflectionMaterial, waitForGroundTextures } from "./ground-material.ts";
 import { Navigation } from "./navigation.ts";
 import { TerrainStream } from "./terrain-stream.ts";
@@ -53,13 +53,15 @@ async function main() {
   const { quality } = qa;
   if (!qa.hud) document.documentElement.dataset.hud = "off";
   if (qa.freeze) freezeWorldTime();
+  const postWillRun = resolvePostConfig(quality, params).enabled;
   const renderer = new WebGPURenderer({
-    antialias: true,
+    antialias: !postWillRun,
     forceWebGL: params.has("webgl"),
   });
   const textures = trackTextures(renderer.info);
   await renderer.init();
   shareInstancedPipelines(renderer);
+  (window as unknown as { __renderer?: unknown }).__renderer = renderer;
   mark("rendererInit");
 
   const backend = renderer.coordinateSystem === WebGPUCoordinateSystem ? "WebGPU" : "WebGL2";
@@ -80,6 +82,7 @@ async function main() {
   const scene = new Scene();
   const atmosphere = setupAtmosphere(scene, quality, qa.atmosphere);
   const camera = new PerspectiveCamera(qa.fov, 1, 0.25, 10000);
+  const post = createPostProcessing(renderer, scene, camera, quality, params);
   const compileQueue = warmQueue(renderer, scene, camera, (name, ms) => { loadStages[`compile:${name}`] = ms; });
   let slice: Slice | undefined;
   if (!params.has("demo") && !params.has("terrain")) {
@@ -101,6 +104,7 @@ async function main() {
   const terrain = await TerrainStream.open(new URL(manifest, location.href), groundMaterial, { reliefRefine: qa.reliefRefine, terrainMesh: qa.terrainMesh });
   mark("terrainOpen");
   scene.add(terrain.group);
+  compileQueue.add(terrain.group, "terrain");
   const reflectionStats = { passes: 0, triangles: 0, drawCalls: 0 };
   let reflectionSample: { triangles: number; drawCalls: number } | null = null;
   const observeReflectionPass = (active: boolean) => {
@@ -288,40 +292,47 @@ async function main() {
   });
   document.addEventListener("pointerlockerror", () => { lockLabel.textContent = "Ziehen oder Pfeiltasten"; });
 
-  status.textContent = "Materialien werden vorbereitet …";
-  terrain.update(position.x, position.z, performance.now());
-  status.textContent = "Adaptive Gelände-Detailstufen werden vorbereitet …";
-  await terrain.prewarmRtin();
-  mark("rtinPrewarm");
-  const post = createPostProcessing(renderer, scene, camera, quality, params);
-  mark("post");
-  await waitForCloudAtlas();
-  mark("cloudAtlas");
-  const warmPos = camera.position.clone();
-  const warmQuat = camera.quaternion.clone();
-  camera.position.set(500, 260, 1500);
-  camera.lookAt(900, 180, 1900);
-  camera.updateMatrixWorld(true);
-  atmosphere.update(camera);
-  const advanceFrame = () => (renderer as unknown as { _nodes?: { nodeFrame?: { update?: () => void } } })._nodes?.nodeFrame?.update?.();
-  await compileQueue.idle();
-  mark("compileQueue");
-  await warmScene(renderer, scene, camera, () => {
-    post.render();
-    advanceFrame();
-    post.render();
-  });
-  mark("warmup");
-  camera.position.copy(warmPos);
-  camera.quaternion.copy(warmQuat);
-  camera.updateMatrixWorld(true);
-  atmosphere.update(camera);
+  const finishStage2 = async () => {
+    try {
+      terrain.update(position.x, position.z, performance.now());
+      await terrain.prewarmRtin();
+      loadStages["bg:rtinPrewarm"] = Math.round(performance.now() - loadStart);
+      await waitForCloudAtlas();
+      loadStages["bg:cloudAtlas"] = Math.round(performance.now() - loadStart);
+      const warmPos = camera.position.clone();
+      const warmQuat = camera.quaternion.clone();
+      camera.position.set(500, 260, 1500);
+      camera.lookAt(900, 180, 1900);
+      camera.updateMatrixWorld(true);
+      atmosphere.update(camera);
+      const advanceFrame = () => (renderer as unknown as { _nodes?: { nodeFrame?: { update?: () => void } } })._nodes?.nodeFrame?.update?.();
+      await compileQueue.idle();
+      mark("compileQueue");
+      await warmScene(renderer, scene, camera, () => {
+        post.render();
+        advanceFrame();
+        post.render();
+      }, { skipDirectRender: post.enabled });
+      mark("warmup");
+      camera.position.copy(warmPos);
+      camera.quaternion.copy(warmQuat);
+      camera.updateMatrixWorld(true);
+      atmosphere.update(camera);
+      stage2Complete = true;
+      loadStages.stage2Complete = Math.round(performance.now() - loadStart);
+    } catch (error) {
+      console.error("Hintergrund-Kompilierung fehlgeschlagen", error);
+    }
+  };
+  if (params.has("eager")) await finishStage2();
+  else void finishStage2();
   let last = performance.now();
   let hudAt = last;
   let frames = 0;
   const history = new FrameHistory();
   const stability = new FrameStability();
   let probeReady = false;
+  let stage2Complete = false;
   let frameId = 0;
   let driver: ((now: number, last: FrameRecord | undefined) => void) | undefined;
   let waiting: ((record: FrameRecord) => void)[] = [];
@@ -423,7 +434,7 @@ async function main() {
       f?.visibleInstances, f?.contentSignature, occlusion?.revision, occlusion?.pendingBatches, occlusion?.building,
       p.x, p.y, p.z, nav.yaw, nav.pitch, camera.fov,
     ].join("|");
-    probeReady = ready && t.complete && grassPending === 0 && farvegSettled && stability.observe(signature) >= STABLE_FRAMES;
+    probeReady = ready && stage2Complete && t.complete && grassPending === 0 && farvegSettled && stability.observe(signature) >= STABLE_FRAMES;
     const record = {
       now, frameMs, cpuMs: performance.now() - cpuStart, triangles: renderer.info.render.triangles, drawCalls: renderer.info.render.drawCalls,
       terrainMs: grassStart - terrainStart, grassMs: grassDone - grassStart, farvegMs, assetsMs: renderStart - assetsStart, renderMs: renderDone - renderStart,

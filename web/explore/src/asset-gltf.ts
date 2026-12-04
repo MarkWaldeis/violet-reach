@@ -12,7 +12,8 @@ const ktx2Loaders = new WeakMap<WebGPURenderer, KTX2Loader>();
 function sharedKTX2Loader(renderer: WebGPURenderer) {
   let loader = ktx2Loaders.get(renderer);
   if (!loader) {
-    loader = new KTX2Loader().setTranscoderPath(new URL("./basis/", location.href).href).detectSupport(renderer);
+    loader = new KTX2Loader().setWorkerLimit(Math.min(8, Math.max(4, navigator.hardwareConcurrency || 4)))
+    .setTranscoderPath(new URL("./basis/", location.href).href).detectSupport(renderer);
     ktx2Loaders.set(renderer, loader);
   }
   return loader;

@@ -14,6 +14,19 @@ Start bis sichtbare Welt war ~87 s (`__vr.ready` ~110 s). Jetzt: **kalt ~53 s / 
 - Rest-Kosten kalt: GPU-Shaderkompilierung (Himmel-Hintergrund ~10 s wegen 28 `mx_noise_float`-Aufrufen, Wasser, ~50 Asset-Fragmentshader à ~250 ms). Warm: three-TSL-Nodebau auf dem Main-Thread (~10 s finaler Warmup).
 - Bench `loadperf-bench4` (high): ground 59.86 / 1 %-Low 52.91, flight 59.94 / 59.39 — Budget eingehalten. G1-Capture pixelgleich zu main (0,2 % Pixel >16, nur Farveg-LOD-Timing).
 
+## Instant-Load-Arbeitsstand (30.11.2026, Branch `team/instant-load`) — AKTUELL
+
+Messbasis vorher in dieser Arbeitslinie: kalt `visible` **62,4 s** / `ready` **71,4 s**, warm mit persistentem Chrome-Profil `visible` **26,0 s** / `ready` **33,0 s**. Nach den bisherigen Paketen P6 + Teilen von P1/P2/P3/P4/P5:
+
+- **Kalt:** `visible` **19,2 s** / `ready` **45,5 s**; internes `visibleTotal` **8,9 s**; keine `GPUValidationError`/`pageerror` im Lauf.
+- **Warm (zweiter Prozess, gleiches `--userdir`):** `visible` **19,8 s** / `ready` **36,0 s**; internes `visibleTotal` **13,4 s**; Shader-Dump jetzt möglich (`window.__renderer`): **145 Pipelines, 71 Vertex-, 83 Fragmentprogramme**.
+- **Himmel:** `compile:sky` von ~12,2 s kalt auf **~1,1–1,9 s** reduziert. Die 29 inline-`mx_noise_float`-Auswertungen in Himmel/Cirrus sind durch eine deterministische, gekachelte 128×128-RGB-`DataTexture` + zwei 2D-Samples (`skyNoise3` in `sky-bodies.ts`) ersetzt. Das ist Variante B aus dem Instant-Load-Plan, nicht der geplante Offline-Atlas; Himmelsdetails müssen deshalb noch pixelvisuell gegen F1/F2/F3/G1/G3/H2 abgenommen werden.
+- **P6 committed:** Dev-Server streamt Dateien asynchron, gzip für JSON/R16, ETag/`304 Not Modified` für unveränderte GLBs/Kacheln, nicht-blockierendes Gate-Caching; Launcher installiert nur noch bei Bedarf und pollt den Port statt blind 6 s zu warten.
+- **P1/P4 teilweise:** MSAA Canvas entfällt bei aktivem Postprocessing; `warmScene` rendert nicht mehr zusätzlich direkt ins ungenutzte Canvas; Gras-Warmup nutzt nur repräsentative Slots; RTIN-Prewarm/CloudAtlas/finale Kompilierung laufen als strikter Hintergrund-Stage-2-Pfad und `__vr.ready` bleibt erst nach `stage2Complete` plus allen bisherigen Stabilitätsbedingungen true. Wichtig: Das vollständige progressive Asset-/Wasser-/Gras-Streaming aus P4 ist noch nicht umgesetzt; Assets/Farveg/Gras blockieren weiterhin den initialen Bootpfad.
+- **P2 teilweise:** `contactBelow` ist eine fest benannte Uniform statt eines WGSL-Literals. Das reicht noch nicht: Der Dump zeigt weiterhin 83 einzigartige Fragmentprogramme, weil three/TSL für viele andere Texturen/Uniforms weiter `nodeUniform<N>`-Namensvariationen erzeugt. Für die ≤15-Shader-Zielvorgabe müssen die Detail-Materialgraphen strukturell konsolidiert und/oder alle relevanten Uniforms/Texturen deterministisch benannt werden.
+- **P5 minimal:** Terrain-Fetchlimit 4→12, KTX2-Workerlimit 4–8 je nach CPU. KTX2-Bodenarrays, `farveg.bin`, RTIN-/Canopy-Worker und Macro-Decode-Sharing sind noch offen.
+- Verifikation bisher: `node --test test/*.test.ts` 292/293 initial, nach Anpassung des Terrain-Fetchlimit-Tests grün; `npm run build` grün; `python tools/vr.py check` grün (`38 assets`); `python tools/world/test_world.py` grün. Bench/Captures noch nicht nach diesem Lauf ausgeführt.
+
 ## Aktuell
 
 - Zweig: `main` (synchron mit `grafik/next-level`) — UTF-8-Gate-Fix, CI (`gate.yml` inkl. `web/explore`), Start-Skript (`VR_GATE_CACHE_MS=30000`), `high`-Gras-Sichtweite `>= 90 m`, Alt-Asset-/2K-Cleanup, Phase-4-Vegetation/Monument & Phase-5-Klippen/Himmelsschiffe vollständig umgesetzt und verifiziert.

@@ -362,6 +362,9 @@ export class GrassSystem {
     this.#scatterOrder = cellScatterOrder(this.#scatterCapacity, 113.17);
     for (let i = 0; i < this.#opts.preallocateSlots; i++) {
       const slot = this.#createSlot(true);
+      // The pooled slots share one material and three geometry shapes. Warm three representatives
+      // (near/far/aerial are switched on one mesh) and skip the remaining duplicates during compile warmup.
+      if (i >= 1) slot.mesh.userData.skipWarmup = true;
       slot.mesh.visible = false;
       this.group.add(slot.mesh);
       this.#freeSlots.push(slot);
