@@ -142,6 +142,39 @@ test("manual LOD selection has hysteresis at every boundary including culling", 
   assert.equal(instanceLOD(0, d, 3), 0);
   assert.equal(instanceLOD(0, []), 0);
 });
+test("lazy per-instance LOD scaling exactly matches materialized scaled distances", () => {
+  const referenceInstanceLOD = (distance: number, distances: number[], previous = -1) => {
+    let lod = previous < 0 ? 0 : Math.min(previous, distances.length);
+    const margin = previous < 0 ? 0 : 0.12;
+    while (lod < distances.length && distance > distances[lod] * (1 + margin)) lod++;
+    while (lod > 0 && distance < distances[lod - 1] * (1 - margin)) lod--;
+    return lod;
+  };
+  let state = 0x12345678;
+  const random = () => (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 0x100000000;
+  for (let iteration = 0; iteration < 500; iteration++) {
+    const levels = 1 + Math.floor(random() * 4);
+    const maxDistance = 100 + random() * 900;
+    const distances: number[] = [];
+    let d = 10 + random() * 30;
+    for (let level = 0; level < levels - 1; level++) {
+      distances.push(iteration % 7 === 0 && level === levels - 2 ? maxDistance : Math.min(maxDistance, d));
+      d *= 2 + random() * 2;
+    }
+    distances.push(maxDistance);
+    const lodSizeScale = 0.55 + random() * 1.2;
+    const lodDistanceFactor = 0.85 + random() * 0.3;
+    const distance = random() * maxDistance * 1.3;
+    const previous = -1 + Math.floor(random() * (levels + 2));
+    const materialized = distances.map((d0) => (d0 === maxDistance ? d0 : Math.min(maxDistance, d0 * lodSizeScale)) * lodDistanceFactor);
+    assert.equal(
+      instanceLOD(distance, distances, previous, lodSizeScale, lodDistanceFactor, maxDistance),
+      referenceInstanceLOD(distance, materialized, previous),
+      `iteration ${iteration}: d=${distance}, distances=${distances}, scale=${lodSizeScale}, jitter=${lodDistanceFactor}, previous=${previous}`,
+    );
+  }
+});
+
 test("chunk bounds include vertical relief, scale padding and negative cells", () => {
   const points = [{ x: -1, y: 0, z: 0 }, { x: 0, y: 100, z: 0 }, { x: 63, y: 0, z: 63 }, { x: 64, y: 0, z: 64 }];
   const chunks = spatialChunks(points, () => 10);

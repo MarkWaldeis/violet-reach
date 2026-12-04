@@ -408,8 +408,7 @@ export class InstanceAssets {
         visibleChunks++;
         for (const instance of chunk.items) {
           const distance = Math.hypot(instance.x - camera.position.x, instance.y - camera.position.y, instance.z - camera.position.z);
-          const scaledDistances = distances.map((d) => (d === batch.maxDistance ? d : Math.min(batch.maxDistance, d * instance.lodSizeScale)) * instance.lodDistanceFactor);
-          const lod = instance.lod = instanceLOD(distance, scaledDistances, instance.lod);
+          const lod = instance.lod = instanceLOD(distance, distances, instance.lod, instance.lodSizeScale, instance.lodDistanceFactor, batch.maxDistance);
           if (lod === batch.parts.length) continue;
           const castsShadow = batch.shadowIndex >= 0 ? lod < batch.shadowLODs : batch.parts[lod].some((part) => part.mesh.castShadow);
           const inCamera = mainChunkVisible && chunkVisible(instance.sphere, camera.position, planes, Infinity);

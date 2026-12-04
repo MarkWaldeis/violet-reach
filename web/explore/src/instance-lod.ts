@@ -78,12 +78,34 @@ export function instanceLODDistanceFactor(x: number, z: number, jitter = INSTANC
   return 1 - jitter + 2 * jitter * u;
 }
 
-/** levels.length means culled. Distances grow/shrink by 12% before switching. */
-export function instanceLOD(distance: number, distances: number[], previous = -1) {
+/**
+ * levels.length means culled. Distances grow/shrink by 12% before switching.
+ * The optional per-instance scale and jitter are applied lazily so hot callers do not have to
+ * materialise a scaled copy of the shared distance table for every instance. Entries exactly at
+ * maxDistance are the culling sentinel and remain unscaled, matching the historic materialised form.
+ */
+export function instanceLOD(
+  distance: number,
+  distances: number[],
+  previous = -1,
+  lodSizeScale = 1,
+  lodDistanceFactor = 1,
+  maxDistance = Infinity,
+) {
   let lod = previous < 0 ? 0 : Math.min(previous, distances.length);
   const margin = previous < 0 ? 0 : 0.12;
-  while (lod < distances.length && distance > distances[lod] * (1 + margin)) lod++;
-  while (lod > 0 && distance < distances[lod - 1] * (1 - margin)) lod--;
+  while (lod < distances.length) {
+    const d = distances[lod];
+    const scaled = (d === maxDistance ? d : Math.min(maxDistance, d * lodSizeScale)) * lodDistanceFactor;
+    if (!(distance > scaled * (1 + margin))) break;
+    lod++;
+  }
+  while (lod > 0) {
+    const d = distances[lod - 1];
+    const scaled = (d === maxDistance ? d : Math.min(maxDistance, d * lodSizeScale)) * lodDistanceFactor;
+    if (!(distance < scaled * (1 - margin))) break;
+    lod--;
+  }
   return lod;
 }
 
