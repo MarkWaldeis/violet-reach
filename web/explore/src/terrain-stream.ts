@@ -8,7 +8,7 @@ import { buildRtinTerrainMesh, rtinErrors, TERRAIN_RTIN_TOLERANCE_M } from "./te
 import { REFLECTION_LAYER } from "./quality.ts";
 import { type Bounds } from "./slice.ts";
 
-const FETCH_LIMIT = 4;
+const FETCH_LIMIT = 12;
 const ACTIVE_LIMIT = 180;
 const BUILD_LIMIT = 2;
 const RETRIES = 2;
@@ -18,9 +18,12 @@ export interface TerrainStreamOptions {
   reliefRefine?: boolean;
   /** Adaptive RTIN coarse meshes by default; `?terrainmesh=grid` restores fixed-stride grids. */
   terrainMesh?: "rtin" | "grid";
+  /** Permanent material for reflection-only terrain proxies; defaults to the main terrain material. */
+  reflectionMaterial?: Material;
 }
 
 interface Tile {
+  key: string;
   coords: TileCoords;
   wantedLOD: number;
   baseLOD?: number;
@@ -29,7 +32,6 @@ interface Tile {
   reliefTargetErrorM?: number;
   rtinErrors?: Float32Array;
   rtinGeometries?: Map<number, BufferGeometry>;
-  rtinReflectionGeometries?: Map<number, BufferGeometry>;
   lod?: number;
   reflected?: boolean;
   data?: HeightTile;
@@ -45,6 +47,7 @@ export class TerrainStream {
   readonly manifest: TerrainManifest;
   #url: URL;
   #material: Material;
+  #reflectionMaterial: Material;
   #active = new Map<string, Tile>();
   #inFlight = 0;
   #last = { x: Infinity, z: Infinity };
@@ -55,7 +58,9 @@ export class TerrainStream {
   #coldLOD = false;
   #reliefRefine: boolean;
   #terrainMesh: "rtin" | "grid";
+  #tileKeys = new Map<number, Map<number, string>>();
   #rtinPrewarmQueue: { tile: Tile; lod: number; id: string }[] = [];
+  #rtinPrewarmQueueStart = 0;
   #rtinPrewarmQueued = new Set<string>();
   #rtinPrewarmBuilds = 0;
   #rtinPrewarmMs = 0;
@@ -64,6 +69,7 @@ export class TerrainStream {
     this.manifest = manifest;
     this.#url = url;
     this.#material = material;
+    this.#reflectionMaterial = options.reflectionMaterial ?? material;
     this.#reliefRefine = options.reliefRefine ?? true;
     this.#terrainMesh = options.terrainMesh ?? "rtin";
   }
@@ -72,6 +78,20 @@ export class TerrainStream {
     const response = await fetch(url);
     if (!response.ok) throw new Error(`Gelände-Manifest: HTTP ${response.status}`);
     return new TerrainStream(parseManifest(await response.json()), new URL(response.url || url.href), material, options);
+  }
+
+  #keyFor(x: number, z: number) {
+    let column = this.#tileKeys.get(x);
+    if (!column) {
+      column = new Map();
+      this.#tileKeys.set(x, column);
+    }
+    let key = column.get(z);
+    if (key === undefined) {
+      key = tileKey({ x, z });
+      column.set(z, key);
+    }
+    return key;
   }
 
   async preloadSlice(bounds: Bounds, extraBounds: readonly Bounds[] = []) {
@@ -90,7 +110,7 @@ export class TerrainStream {
     for (let z = from.z; z <= to.z; z++) for (let x = from.x; x <= to.x; x++) pending.push({ x, z });
     await Promise.all(Array.from({ length: Math.min(fetchLimit, pending.length) }, async () => {
       for (let coords = pending.shift(); coords; coords = pending.shift()) {
-        const key = tileKey(coords);
+        const key = this.#keyFor(coords.x, coords.z);
         if (this.#pinned.has(key)) continue;
         const response = await fetch(new URL(`${key}.r16`, this.#url));
         if (!response.ok) throw new Error(`Slice-Kachel ${key}: HTTP ${response.status}`);
@@ -101,7 +121,7 @@ export class TerrainStream {
 
   fullHeightAt(x: number, z: number): number | undefined {
     const m = this.manifest;
-    const coords = worldTile(m, x, z), key = tileKey(coords);
+    const coords = worldTile(m, x, z), key = this.#keyFor(coords.x, coords.z);
     const data = this.#pinned.get(key) ?? this.#active.get(key)?.data;
     if (!data) return undefined;
     return sampleTile(data, m.samples, 1, (x - m.originX) / m.tileSize - coords.x, (z - m.originZ) / m.tileSize - coords.z);
@@ -112,7 +132,7 @@ export class TerrainStream {
     const from = worldTile(m, minX, minZ), to = worldTile(m, maxX, maxZ);
     let max = -Infinity, missing = false, found = false;
     for (let tz = from.z; tz <= to.z; tz++) for (let tx = from.x; tx <= to.x; tx++) {
-      const key = tileKey({ x: tx, z: tz });
+      const key = this.#keyFor(tx, tz);
       const data = this.#pinned.get(key) ?? this.#active.get(key)?.data;
       if (!data) { missing = true; continue; }
       const x0 = m.originX + tx * m.tileSize, z0 = m.originZ + tz * m.tileSize;
@@ -135,12 +155,12 @@ export class TerrainStream {
   }
 
   get rtinPrewarmStats() {
-    return { builds: this.#rtinPrewarmBuilds, milliseconds: this.#rtinPrewarmMs, pending: this.#rtinPrewarmQueue.length };
+    return { builds: this.#rtinPrewarmBuilds, milliseconds: this.#rtinPrewarmMs, pending: this.#rtinPrewarmQueue.length - this.#rtinPrewarmQueueStart };
   }
 
   /** Drain all queued adaptive-terrain geometry builds before interactive startup or QA captures. */
   async prewarmRtin() {
-    while (this.#rtinPrewarmQueue.length) {
+    while (this.#rtinPrewarmQueue.length - this.#rtinPrewarmQueueStart > 0) {
       if (this.#buildNextRtinPrewarm()) await new Promise<void>((resolve) => setTimeout(resolve, 0));
     }
   }
@@ -160,15 +180,15 @@ export class TerrainStream {
       const wanted = new Map<string, Tile>();
       const candidates = selectTiles(this.manifest, x, z, this.#slice ? 8000 : undefined);
       for (const key of this.#pinned.keys()) {
-        if (!candidates.some((t) => tileKey(t.coords) === key)) {
+        if (!candidates.some((t) => this.#keyFor(t.coords.x, t.coords.z) === key)) {
           const [tx, tz] = key.split("_").map(Number);
           candidates.push({ coords: { x: tx, z: tz }, distance: Math.hypot(tx * this.manifest.tileSize + this.manifest.originX - x, tz * this.manifest.tileSize + this.manifest.originZ - z) });
         }
       }
-      candidates.sort((a, b) => Number(this.#pinned.has(tileKey(b.coords))) - Number(this.#pinned.has(tileKey(a.coords))) || a.distance - b.distance);
+      candidates.sort((a, b) => Number(this.#pinned.has(this.#keyFor(b.coords.x, b.coords.z))) - Number(this.#pinned.has(this.#keyFor(a.coords.x, a.coords.z))) || a.distance - b.distance);
       for (const { coords, distance } of candidates.slice(0, this.#slice ? 256 : ACTIVE_LIMIT)) {
-        const key = tileKey(coords);
-        const tile = this.#active.get(key) ?? { coords, attempts: 0, retryAt: 0, wantedLOD: 0, data: this.#pinned.get(key) };
+        const key = this.#keyFor(coords.x, coords.z);
+        const tile = this.#active.get(key) ?? { key, coords, attempts: 0, retryAt: 0, wantedLOD: 0, data: this.#pinned.get(key) };
         const inSlice = this.#tileIntersectsSlice(coords);
         const chosenLOD = chooseLOD(distance, coldLOD ? undefined : tile.lod);
         tile.distanceM = distance;
@@ -202,7 +222,7 @@ export class TerrainStream {
   heightAt(x: number, z: number): number | undefined {
     const m = this.manifest;
     const coords = worldTile(m, x, z);
-    const tile = this.#active.get(tileKey(coords));
+    const tile = this.#active.get(this.#keyFor(coords.x, coords.z));
     if (!tile?.data || tile.lod === undefined) return undefined;
     const u = (x - m.originX) / m.tileSize - coords.x, v = (z - m.originZ) / m.tileSize - coords.z;
     if (tile.mesh) {
@@ -214,7 +234,8 @@ export class TerrainStream {
   }
 
   failedAt(x: number, z: number) {
-    const tile = this.#active.get(tileKey(worldTile(this.manifest, x, z)));
+    const coords = worldTile(this.manifest, x, z);
+    const tile = this.#active.get(this.#keyFor(coords.x, coords.z));
     return !!tile && !tile.data && !tile.pending && tile.attempts > RETRIES;
   }
 
@@ -229,21 +250,14 @@ export class TerrainStream {
     return { lods, total: this.#active.size, failed, pending };
   }
 
-  setReflectionMaterial(material: Material | null) {
-    const target = material ?? this.#material;
-    for (const tile of this.#active.values()) {
-      if (tile.reflectionMesh && tile.reflectionMesh.material !== target) {
-        tile.reflectionMesh.material = target;
-      }
-    }
-  }
-
   dispose() {
     for (const tile of this.#active.values()) this.#remove(tile);
     this.#active.clear();
     this.#pinned.clear();
     this.#rtinPrewarmQueue.length = 0;
+    this.#rtinPrewarmQueueStart = 0;
     this.#rtinPrewarmQueued.clear();
+    this.#tileKeys.clear();
     this.#last = { x: Infinity, z: Infinity };
   }
 
@@ -266,10 +280,7 @@ export class TerrainStream {
 
   #remove(tile: Tile) {
     tile.pending?.abort();
-    const cached = new Set<BufferGeometry>([
-      ...tile.rtinGeometries?.values() ?? [],
-      ...tile.rtinReflectionGeometries?.values() ?? [],
-    ]);
+    const cached = new Set<BufferGeometry>(tile.rtinGeometries?.values() ?? []);
     if (tile.mesh) {
       this.group.remove(tile.mesh);
       tile.mesh.dispose();
@@ -281,7 +292,6 @@ export class TerrainStream {
     }
     for (const geometry of cached) geometry.dispose();
     tile.rtinGeometries?.clear();
-    tile.rtinReflectionGeometries?.clear();
   }
 
   #tileIntersectsSlice(coords: TileCoords) {
@@ -298,38 +308,54 @@ export class TerrainStream {
   #canPrewarmRtin(tile: Tile) {
     if (this.#terrainMesh !== "rtin") return false;
     if (!this.#slice) return true;
-    return this.#pinned.has(tileKey(tile.coords)) || this.#tileIntersectsSlice(tile.coords);
+    return this.#pinned.has(tile.key) || this.#tileIntersectsSlice(tile.coords);
   }
 
   #scheduleRtinPrewarm(tile: Tile) {
     if (!tile.data || !this.#canPrewarmRtin(tile)) return;
     for (let lod = 1; lod <= 3; lod++) {
       if (tile.rtinGeometries?.has(lod)) continue;
-      const id = `${tileKey(tile.coords)}:${lod}`;
+      const id = `${tile.key}:${lod}`;
       if (this.#rtinPrewarmQueued.has(id)) continue;
       this.#rtinPrewarmQueued.add(id);
       this.#rtinPrewarmQueue.push({ tile, lod, id });
     }
   }
 
+  #compactRtinPrewarmQueue() {
+    const start = this.#rtinPrewarmQueueStart;
+    if (!start) return;
+    const queue = this.#rtinPrewarmQueue;
+    if (start === queue.length) {
+      queue.length = 0;
+      this.#rtinPrewarmQueueStart = 0;
+      return;
+    }
+    if (start >= 64 && start * 2 >= queue.length) {
+      queue.copyWithin(0, start);
+      queue.length -= start;
+      this.#rtinPrewarmQueueStart = 0;
+    }
+  }
+
   #buildNextRtinPrewarm() {
-    while (this.#rtinPrewarmQueue.length) {
-      const { tile, lod, id } = this.#rtinPrewarmQueue.shift()!;
+    while (this.#rtinPrewarmQueueStart < this.#rtinPrewarmQueue.length) {
+      const { tile, lod, id } = this.#rtinPrewarmQueue[this.#rtinPrewarmQueueStart++];
       this.#rtinPrewarmQueued.delete(id);
-      if (this.#active.get(tileKey(tile.coords)) !== tile || !tile.data || tile.rtinGeometries?.has(lod) || !this.#canPrewarmRtin(tile)) continue;
+      if (this.#active.get(tile.key) !== tile || !tile.data || tile.rtinGeometries?.has(lod) || !this.#canPrewarmRtin(tile)) continue;
       const started = performance.now();
-      this.#rtinGeometry(tile, lod, false);
+      this.#rtinGeometry(tile, lod);
       this.#rtinPrewarmMs += performance.now() - started;
       this.#rtinPrewarmBuilds++;
+      this.#compactRtinPrewarmQueue();
       return true;
     }
+    this.#compactRtinPrewarmQueue();
     return false;
   }
 
-  #rtinGeometry(tile: Tile, lod: number, reflection: boolean) {
-    const cache = reflection
-      ? tile.rtinReflectionGeometries ??= new Map()
-      : tile.rtinGeometries ??= new Map();
+  #rtinGeometry(tile: Tile, lod: number) {
+    const cache = tile.rtinGeometries ??= new Map();
     let geometry = cache.get(lod);
     if (!geometry) {
       tile.rtinErrors ??= rtinErrors(tile.data!, this.manifest.samples);
@@ -341,7 +367,6 @@ export class TerrainStream {
 
   #isCachedRtinGeometry(tile: Tile, geometry: BufferGeometry) {
     for (const cached of tile.rtinGeometries?.values() ?? []) if (cached === geometry) return true;
-    for (const cached of tile.rtinReflectionGeometries?.values() ?? []) if (cached === geometry) return true;
     return false;
   }
 
@@ -353,7 +378,7 @@ export class TerrainStream {
     tile.wantedLOD = this.#withReliefRefine(tile);
     const rtin = this.#terrainMesh === "rtin" && tile.wantedLOD >= 1;
     const geometry = rtin
-      ? this.#rtinGeometry(tile, tile.wantedLOD, false)
+      ? this.#rtinGeometry(tile, tile.wantedLOD)
       : buildTerrainMesh(m, tile.coords, tile.data!, tile.wantedLOD);
     if (tile.mesh) {
       const oldGeometry = tile.mesh.geometry;
@@ -370,9 +395,9 @@ export class TerrainStream {
         const reflectionLOD = this.#slice ? reflectionTileLOD(m, tile.coords, tile.data!) : 3;
         const reflectionRtin = this.#terrainMesh === "rtin";
         const reflectionGeometry = reflectionRtin
-          ? this.#rtinGeometry(tile, reflectionLOD, true)
+          ? this.#rtinGeometry(tile, reflectionLOD)
           : buildTerrainMesh(m, tile.coords, tile.data!, reflectionLOD);
-        tile.reflectionMesh = new Mesh(reflectionGeometry, this.#material);
+        tile.reflectionMesh = new Mesh(reflectionGeometry, this.#reflectionMaterial);
         tile.reflectionMesh.castShadow = tile.reflectionMesh.receiveShadow = false;
         tile.reflectionMesh.layers.set(REFLECTION_LAYER);
         tile.reflectionMesh.position.copy(tile.mesh.position);
@@ -388,7 +413,7 @@ export class TerrainStream {
     this.#inFlight++;
     tile.attempts++;
     try {
-      const response = await fetch(new URL(`${tileKey(tile.coords)}.r16`, this.#url), { signal: controller.signal });
+      const response = await fetch(new URL(`${tile.key}.r16`, this.#url), { signal: controller.signal });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const buffer = await response.arrayBuffer();
       if (!controller.signal.aborted) {
@@ -398,7 +423,7 @@ export class TerrainStream {
     } catch (error) {
       if (!controller.signal.aborted) {
         tile.retryAt = performance.now() + 1500 * tile.attempts;
-        if (tile.attempts > RETRIES) console.warn(`Geländekachel ${tileKey(tile.coords)}:`, error);
+        if (tile.attempts > RETRIES) console.warn(`Geländekachel ${tile.key}:`, error);
       }
     } finally {
       tile.pending = undefined;

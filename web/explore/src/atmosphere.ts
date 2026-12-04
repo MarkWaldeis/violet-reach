@@ -4,12 +4,12 @@ import {
 import { CSMShadowNode } from "three/addons/csm/CSMShadowNode.js";
 import {
   Fn, cameraPosition, cameraProjectionMatrixInverse, cameraWorldMatrix, color, dot, float, mix,
-  mx_noise_float, output, positionWorld, screenUV, smoothstep, vec2, vec3, vec4,
+  output, positionWorld, screenUV, smoothstep, vec2, vec3, vec4,
 } from "three/tsl";
 import { worldTime as time } from "./world-time.ts";
 import { swatch } from "./palette.ts";
 import {
-  buildCelestialBodiesNode, createCloudBillboards, createSkyEnvironmentTexture,
+  buildCelestialBodiesNode, createCloudBillboards, createSkyEnvironmentTexture, skyNoise3,
 } from "./sky-bodies.ts";
 import { REFLECTION_LAYER, SHADOW_PROXY_LAYER } from "./quality.ts";
 
@@ -249,10 +249,10 @@ export function setupAtmosphere(
   const drift2 = vec2(time.mul(0.0020), time.mul(0.0007));
   const shellDenom = direction.y.max(0.04).add(0.16);
   const shellUV = direction.xz.div(shellDenom);
-  const cirrusPatch = smoothstep(0.05, 0.65, mx_noise_float(vec3(shellUV.mul(0.85).add(drift2), 0.7)));
+  const cirrusPatch = smoothstep(0.05, 0.65, skyNoise3(vec3(shellUV.mul(0.85).add(drift2), 0.7)));
   const cirrusCoord = vec2(shellUV.x.mul(1.65), shellUV.y.mul(2.95));
-  const c1 = mx_noise_float(vec3(cirrusCoord.add(drift2), 2.3));
-  const c2 = mx_noise_float(vec3(cirrusCoord.mul(2.4).add(drift2.mul(1.3)), 5.1)).mul(0.55);
+  const c1 = skyNoise3(vec3(cirrusCoord.add(drift2), 2.3));
+  const c2 = skyNoise3(vec3(cirrusCoord.mul(2.4).add(drift2.mul(1.3)), 5.1)).mul(0.55);
   const cirrus = smoothstep(0.32, 0.88, c1.add(c2))
     .mul(cirrusPatch)
     .mul(smoothstep(0.10, 0.34, direction.y))

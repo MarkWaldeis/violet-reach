@@ -2,9 +2,22 @@
 
 Diese Datei reicht, damit eine neue Session nahtlos weitermacht. Nach jedem Arbeitspaket aktualisieren.
 
+## T5-Startladezeit (04.12.2026, Branch `integration/t5-load`) — NEUESTE MESSUNG
+
+Ausgang auf aktuellem `main` vor T5 war deutlich schlechter als der ältere Loadperf-Stand: frisches Chrome-Profil `visible` **85,8 s** / `ready` **114,5 s**, warme Prozesswiederholungen **63–90 s** / `ready` **98–119 s**. Nach Integration des Instant-Load-Stands, progressivem Boot und Vite-/Launcher-Entzerrung auf `integration/t5-load`:
+
+- **Kalt, frisches Profil:** `visible` **3,36 s** / `ready` **42,7 s**; intern `visibleTotal` **2,47 s**.
+- **Warm, zweiter Prozess mit gleichem Profil:** `visible` **2,87 s** / `ready` **24,4 s**; intern `visibleTotal` **2,06 s**.
+- Die Welt startet jetzt bewusst progressiv: Terrain/Himmel/Navigation werden so früh wie möglich gerendert; Assets, Farveg und Gras werden nachträglich eingefügt. `__vr.ready` bleibt strikt und wartet zusätzlich auf vollständige Weltsysteme plus Stage 2. Die erste sichtbare Welt ist daher nicht mehr als vollständig finales Asset-Bild zu interpretieren.
+- Vite `server.warmup` transformiert den eigenen Modulgraphen vor; der Launcher pollt nur noch die ungated Server-Root und startet Vite direkt statt über npm/predev.
+- `scene-warmup` überspringt Warmup-Duplikate mit identischem Material-/Geometrie-Layout und stellt Sichtbarkeit/Instanzzählung korrekt wieder her.
+- Verifikation: `node --test test/*.test.ts` **321/321**, `npm run build`, `python tools/vr.py check` (**56 Assets**) und `python tools/world/test_world.py` grün. Finale Referenzcaptures `G1,G2,G3,F2,H2` unterscheiden sich visuell nicht erkennbar vom Main-Baseline-Lauf (`t5-quality-baseline-main` vs `t5-quality-progressive`).
+- **Wichtige Warnung:** Das naheliegende Übergeben des Postprocessing-RenderTargets an die Compile-Queue wurde getestet und wieder verworfen, weil es massenhaft WebGPU-Validierungsfehler (`output`/`depth` writable usage) erzeugt. Nicht erneut ohne echtes three.js-RenderTarget-Verständnis übernehmen.
+- Verbleibende Arbeit: `ready` ist weiterhin deutlich über 15 s, getrieben v. a. durch Asset-/TSL-NodeBuilder-Kompilierung und RTIN-Prewarm. Die drei-Schritt-Richtung bleibt: strukturelle Shader-Rezepte/InstancedMesh-Cache-Keys, priorisierte/partielle Asset-Einfügung, spawnorientiertes Terrain-Streaming. Der separate Progressive-Branch `team/t5-progressive-start` enthält eine umfangreichere StartupProgress-/Terrain-Priorisierungsimplementierung, die beim T5-Merge noch nicht integriert wurde.
+
 ## Ladezeit-Paket (29.11.2026, Branch `team/loadperf` → `main`) — BITTE LESEN
 
-Start bis sichtbare Welt war ~87 s (`__vr.ready` ~110 s). Jetzt: **kalt ~53 s / ready ~57 s, warm (Chrome-Shadercache gefüllt) ~21 s / ready ~24 s.** Messung: `node tools/qa/loadtime.mjs [--runs 1] [--userdir <profil>]` (eigener Vite auf :5197, Stage-Zeiten in `__vr.stats().load`). Warm-Messung braucht zwei getrennte Prozesse mit demselben `--userdir`.
+Start bis sichtbare Welt war ~87 s (`__vr.ready` ~110 s). Jetzt: **kalt ~53 s / ready ~57 s, warm (Chrome-Shadercache gefüllt) ~21 s / ready ~24 s.** Messung: `node tools/qa/loadtime.mjs [--runs 1] [--userdir <profil>] [--outdir <dir>]` (eigener Vite auf :5197, JSON `violet-reach.loadtime/v1`, Stage-Zeiten in `__vr.stats().load`). Warm-Messung braucht zwei getrennte Prozesse mit demselben `--userdir`. Seit `team/t5-qa-metrics` unterscheidet die JSON exakt `wallMs.statusHidden` (synchroner Setter), `statusHiddenObserved`/`statusHiddenNextFrame` (nach blockierender Erstframe; den alten „visible“-Werten am nächsten), internes `internalLoad.visibleTotalMs`, Server-/Browserstart, Vite-Kritikalpfad und Longtasks — siehe `tools/qa/README.md`.
 
 - **Pipeline-Sharing (`src/pipeline-sharing.ts`)**: three r186 legte für jedes InstancedMesh einen Uniform-Buffer `NodeBuffer_<nodeId>` an → 488 Pipelines/472 Vertexshader, jede Ladung neuer WGSL-Text, Dawn-Diskcache wirkungslos. Jetzt Instanzmatrizen per Vertex-Attribut (152 Pipelines/59 VS), Platzhalter-Matrizen (Gras-Slots, Landmark-Effekte, 1-Matrix-Puffer + positionNode) behalten den Uniform-Pfad mit festem Namen. **Neue InstancedMeshes mit 1-Matrix-Platzhalter, die mehr Instanzen zeichnen, funktionieren weiter; ein Attributpfad-Mesh mit zu kleinem `instanceMatrix` ergibt WebGPU-Validierungsfehler → komplett schwarzes Bild.** Bei schwarzen Captures zuerst die Konsole auf `GPUValidationError` prüfen.
 - **Deterministischer Shadertext ist jetzt Ladezeit-relevant**: keine node-id-/zufallsabhängigen Namen oder Konstanten in TSL einbauen, sonst entfällt der Chrome-Shadercache (warm 21 s → kalt 53 s).
@@ -13,6 +26,19 @@ Start bis sichtbare Welt war ~87 s (`__vr.ready` ~110 s). Jetzt: **kalt ~53 s / 
 - Serielle Kompilier-Queue (`warmQueue` in `scene-warmup.ts`): Himmel, Wasser, Landmarken, Assets, Farveg, Gras werden kompiliert, sobald sie existieren, parallel zum Laden; der finale `warmScene` bleibt.
 - Rest-Kosten kalt: GPU-Shaderkompilierung (Himmel-Hintergrund ~10 s wegen 28 `mx_noise_float`-Aufrufen, Wasser, ~50 Asset-Fragmentshader à ~250 ms). Warm: three-TSL-Nodebau auf dem Main-Thread (~10 s finaler Warmup).
 - Bench `loadperf-bench4` (high): ground 59.86 / 1 %-Low 52.91, flight 59.94 / 59.39 — Budget eingehalten. G1-Capture pixelgleich zu main (0,2 % Pixel >16, nur Farveg-LOD-Timing).
+
+## Instant-Load-Arbeitsstand (30.11.2026, Branch `team/instant-load`) — AKTUELL
+
+Messbasis vorher in dieser Arbeitslinie: kalt `visible` **62,4 s** / `ready` **71,4 s**, warm mit persistentem Chrome-Profil `visible` **26,0 s** / `ready` **33,0 s**. Nach den bisherigen Paketen P6 + Teilen von P1/P2/P3/P4/P5:
+
+- **Kalt:** `visible` **19,2 s** / `ready` **45,5 s**; internes `visibleTotal` **8,9 s**; keine `GPUValidationError`/`pageerror` im Lauf.
+- **Warm (zweiter Prozess, gleiches `--userdir`):** `visible` **19,8 s** / `ready` **36,0 s**; internes `visibleTotal` **13,4 s**; Shader-Dump jetzt möglich (`window.__renderer`): **145 Pipelines, 71 Vertex-, 83 Fragmentprogramme**.
+- **Himmel:** `compile:sky` von ~12,2 s kalt auf **~1,1–1,9 s** reduziert. Die 29 inline-`mx_noise_float`-Auswertungen in Himmel/Cirrus sind durch eine deterministische, gekachelte 128×128-RGB-`DataTexture` + zwei 2D-Samples (`skyNoise3` in `sky-bodies.ts`) ersetzt. Das ist Variante B aus dem Instant-Load-Plan, nicht der geplante Offline-Atlas; Himmelsdetails müssen deshalb noch pixelvisuell gegen F1/F2/F3/G1/G3/H2 abgenommen werden.
+- **P6 committed:** Dev-Server streamt Dateien asynchron, gzip für JSON/R16, ETag/`304 Not Modified` für unveränderte GLBs/Kacheln, nicht-blockierendes Gate-Caching; Launcher installiert nur noch bei Bedarf und pollt den Port statt blind 6 s zu warten.
+- **P1/P4 teilweise:** MSAA Canvas entfällt bei aktivem Postprocessing; `warmScene` rendert nicht mehr zusätzlich direkt ins ungenutzte Canvas; Gras-Warmup nutzt nur repräsentative Slots; RTIN-Prewarm/CloudAtlas/finale Kompilierung laufen als strikter Hintergrund-Stage-2-Pfad und `__vr.ready` bleibt erst nach `stage2Complete` plus allen bisherigen Stabilitätsbedingungen true. Wichtig: Das vollständige progressive Asset-/Wasser-/Gras-Streaming aus P4 ist noch nicht umgesetzt; Assets/Farveg/Gras blockieren weiterhin den initialen Bootpfad.
+- **P2 teilweise:** `contactBelow` ist eine fest benannte Uniform statt eines WGSL-Literals. Das reicht noch nicht: Der Dump zeigt weiterhin 83 einzigartige Fragmentprogramme, weil three/TSL für viele andere Texturen/Uniforms weiter `nodeUniform<N>`-Namensvariationen erzeugt. Für die ≤15-Shader-Zielvorgabe müssen die Detail-Materialgraphen strukturell konsolidiert und/oder alle relevanten Uniforms/Texturen deterministisch benannt werden.
+- **P5 minimal:** Terrain-Fetchlimit 4→12, KTX2-Workerlimit 4–8 je nach CPU. KTX2-Bodenarrays, `farveg.bin`, RTIN-/Canopy-Worker und Macro-Decode-Sharing sind noch offen.
+- Verifikation bisher: `node --test test/*.test.ts` 292/293 initial, nach Anpassung des Terrain-Fetchlimit-Tests grün; `npm run build` grün; `python tools/vr.py check` grün (`38 assets`); `python tools/world/test_world.py` grün. Bench/Captures noch nicht nach diesem Lauf ausgeführt.
 
 ## Aktuell
 

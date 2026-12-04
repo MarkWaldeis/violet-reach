@@ -2,7 +2,7 @@ import "./style.css";
 import { PCFShadowMap, PerspectiveCamera, Scene, SRGBColorSpace, WebGPUCoordinateSystem, WebGPURenderer } from "three/webgpu";
 import { setupAtmosphere } from "./atmosphere.ts";
 import { waitForCloudAtlas } from "./sky-bodies.ts";
-import { createPostProcessing, resolveToneMapping } from "./post-processing.ts";
+import { createPostProcessing, resolvePostConfig, resolveToneMapping } from "./post-processing.ts";
 import { terrainMaterial, terrainReflectionMaterial, waitForGroundTextures } from "./ground-material.ts";
 import { Navigation } from "./navigation.ts";
 import { TerrainStream } from "./terrain-stream.ts";
@@ -13,7 +13,7 @@ import { surfaceData } from "./surface-data.ts";
 import { waitForWaterTextures, waterSurface } from "./water.ts";
 import { bakeTerrainContacts } from "./terrain-contacts.ts";
 import { HorizontalMirrorFrustum } from "./planar-mirror.ts";
-import { warmQueue, warmScene } from "./scene-warmup.ts";
+import { compileSceneLayerTarget, warmQueue, warmScene } from "./scene-warmup.ts";
 import { parseQAParams, qaFlag } from "./qa-params.ts";
 import { FLY_CLEARANCE } from "./navigation.ts";
 import { adapterInfo, FrameHistory, FrameStability, STABLE_FRAMES, trackTextures, type FrameRecord, type VRProbe } from "./qa-probe.ts";
@@ -22,6 +22,7 @@ import { GrassMacroSampler } from "./grass-macro.ts";
 import { GRASS_QUALITY, GrassSystem, grassSectorSlotUpperBound } from "./grass-system.ts";
 import { FarVegetation, parseFarvegPayload, resolveFarvegOptions } from "./far-vegetation.ts";
 import { createLandmarkEffects, hasLandmarkEffects, validateSliceEffects } from "./landmark-effects.ts";
+import { REFLECTION_LAYER } from "./quality.ts";
 import { shareInstancedPipelines } from "./pipeline-sharing.ts";
 
 const stage = document.querySelector<HTMLElement>("#stage")!;
@@ -48,18 +49,33 @@ const loadStages: Record<string, number> = {};
 let loadMark = loadStart;
 const mark = (name: string) => { const now = performance.now(); loadStages[name] = Math.round(now - loadMark); loadMark = now; };
 
+
+type ReflectionBaseNode = {
+  getVirtualCamera: (camera: PerspectiveCamera) => PerspectiveCamera;
+  getRenderTarget: (camera: PerspectiveCamera) => unknown;
+};
+
+function waterReflectionRenderTarget(water: { userData: Record<string, unknown> } | undefined, camera: PerspectiveCamera) {
+  const reflection = water?.userData.reflector as { reflector?: ReflectionBaseNode } | undefined;
+  const base = reflection?.reflector;
+  if (!base) return undefined;
+  return base.getRenderTarget(base.getVirtualCamera(camera));
+}
+
 async function main() {
   const qa = parseQAParams(params);
   const { quality } = qa;
   if (!qa.hud) document.documentElement.dataset.hud = "off";
   if (qa.freeze) freezeWorldTime();
+  const postWillRun = resolvePostConfig(quality, params).enabled;
   const renderer = new WebGPURenderer({
-    antialias: true,
+    antialias: !postWillRun,
     forceWebGL: params.has("webgl"),
   });
   const textures = trackTextures(renderer.info);
   await renderer.init();
   shareInstancedPipelines(renderer);
+  (window as unknown as { __renderer?: unknown }).__renderer = renderer;
   mark("rendererInit");
 
   const backend = renderer.coordinateSystem === WebGPUCoordinateSystem ? "WebGPU" : "WebGL2";
@@ -80,6 +96,7 @@ async function main() {
   const scene = new Scene();
   const atmosphere = setupAtmosphere(scene, quality, qa.atmosphere);
   const camera = new PerspectiveCamera(qa.fov, 1, 0.25, 10000);
+  const post = createPostProcessing(renderer, scene, camera, quality, params);
   const compileQueue = warmQueue(renderer, scene, camera, (name, ms) => { loadStages[`compile:${name}`] = ms; });
   let slice: Slice | undefined;
   if (!params.has("demo") && !params.has("terrain")) {
@@ -98,13 +115,13 @@ async function main() {
   compileQueue.add(atmosphere.clouds, "sky");
   const groundMaterial = terrainMaterial(undefined, undefined, { shoreSubmergedFade: qa.shoreWetFade });
   const reflTerrainMaterial = terrainReflectionMaterial();
-  const terrain = await TerrainStream.open(new URL(manifest, location.href), groundMaterial, { reliefRefine: qa.reliefRefine, terrainMesh: qa.terrainMesh });
+  const terrain = await TerrainStream.open(new URL(manifest, location.href), groundMaterial, { reliefRefine: qa.reliefRefine, terrainMesh: qa.terrainMesh, reflectionMaterial: reflTerrainMaterial });
   mark("terrainOpen");
   scene.add(terrain.group);
+  compileQueue.add(terrain.group, "terrain");
   const reflectionStats = { passes: 0, triangles: 0, drawCalls: 0 };
   let reflectionSample: { triangles: number; drawCalls: number } | null = null;
   const observeReflectionPass = (active: boolean) => {
-    terrain.setReflectionMaterial(active ? reflTerrainMaterial : null);
     if (active) {
       reflectionSample = { triangles: renderer.info.render.triangles, drawCalls: renderer.info.render.drawCalls };
       return;
@@ -117,6 +134,7 @@ async function main() {
     }
   };
   let reflectionPlaneY: number | undefined;
+  let waterGroup: Awaited<ReturnType<typeof waterSurface>> | undefined;
   let assetsPromise: ReturnType<typeof sliceAssets> | undefined;
   let farvegPayloadPromise: Promise<unknown> | undefined;
   let grassSamplerPromise: ReturnType<typeof GrassMacroSampler.load> | undefined;
@@ -152,6 +170,7 @@ async function main() {
         reflectionFloor: qa.reflectionFloor,
         reflectionPrefilter: qa.reflectionPrefilter,
       });
+      waterGroup = water;
       scene.add(water);
       compileQueue.add(water, "water");
     }
@@ -175,32 +194,44 @@ async function main() {
     scene.add(landmarkEffects.group);
     compileQueue.add(landmarkEffects.group, "landmarks");
   }
-  const assets = assetsPromise ? await assetsPromise : undefined;
-  if (assets) {
-    scene.add(assets.group);
-    compileQueue.add(assets.group, "assets");
-  }
-  mark("assets");
+  let assets: Awaited<ReturnType<typeof sliceAssets>> | undefined;
   let farveg: FarVegetation | undefined;
-  if (slice && !params.has("nofarveg")) {
-    status.textContent = "Fernvegetation wird geladen …";
-    const payload = parseFarvegPayload(await farvegPayloadPromise!);
-    farveg = await FarVegetation.load(payload, resolveFarvegOptions(quality.assetDistanceScale), renderer);
-    if (!params.has("nofarvegocclusion")) farveg.setHeightSampler((x, z) => terrain.heightAt(x, z));
-    scene.add(farveg.group);
-    compileQueue.add(farveg.group, "farveg");
-    mark("farveg");
-  }
   let grass: GrassSystem | undefined;
-  if (slice && !params.has("nograss")) {
-    status.textContent = "Gras-Makrokarten werden geladen …";
-    const sampler = await grassSamplerPromise!;
-    const gq = GRASS_QUALITY[quality.name] ?? GRASS_QUALITY.high;
-    grass = new GrassSystem(sampler, (x, z) => terrain.fullHeightAt(x, z) ?? terrain.heightAt(x, z), { ...gq, preallocateSlots: grassSectorSlotUpperBound(gq.viewDistance) }, (minX, minZ, maxX, maxZ) => terrain.maxHeightInRect(minX, minZ, maxX, maxZ));
-    scene.add(grass.group);
-    compileQueue.add(grass.group, "grass");
-    mark("grass");
-  }
+  let worldSystemsComplete = false;
+  const worldSystemsPromise = (async () => {
+    const loadedAssets = assetsPromise ? await assetsPromise : undefined;
+    if (loadedAssets) {
+      assets = loadedAssets;
+      scene.add(assets.group);
+      compileQueue.add(assets.group, "assets");
+    }
+    mark("assets");
+    if (slice && !params.has("nofarveg")) {
+      status.textContent = "Fernvegetation wird geladen …";
+      const payload = parseFarvegPayload(await farvegPayloadPromise!);
+      farveg = await FarVegetation.load(payload, resolveFarvegOptions(quality.assetDistanceScale), renderer);
+      if (!params.has("nofarvegocclusion")) farveg.setHeightSampler((x, z) => terrain.heightAt(x, z));
+      scene.add(farveg.group);
+      compileQueue.add(farveg.group, "farveg");
+      mark("farveg");
+    }
+    if (slice && !params.has("nograss")) {
+      status.textContent = "Gras-Makrokarten werden geladen …";
+      const sampler = await grassSamplerPromise!;
+      const gq = GRASS_QUALITY[quality.name] ?? GRASS_QUALITY.high;
+      grass = new GrassSystem(sampler, (x, z) => terrain.fullHeightAt(x, z) ?? terrain.heightAt(x, z), { ...gq, preallocateSlots: grassSectorSlotUpperBound(gq.viewDistance) }, (minX, minZ, maxX, maxZ) => terrain.maxHeightInRect(minX, minZ, maxX, maxZ));
+      scene.add(grass.group);
+      compileQueue.add(grass.group, "grass");
+      mark("grass");
+    }
+    worldSystemsComplete = true;
+  })();
+  worldSystemsPromise.catch((error) => {
+    failed = true;
+    status.hidden = false;
+    status.textContent = `Weltobjekte konnten nicht geladen werden: ${error instanceof Error ? error.message : error}`;
+    console.error("Weltsysteme konnten nicht geladen werden", error);
+  });
   const mirrorFrustum = reflectionPlaneY !== undefined && !params.has("nowater") && !qaFlag(params.get("noreflection")) ? new HorizontalMirrorFrustum() : undefined;
   const nav = new Navigation(camera, terrain.manifest, (x, z) => terrain.heightAt(x, z));
   const { position } = camera;
@@ -288,34 +319,48 @@ async function main() {
   });
   document.addEventListener("pointerlockerror", () => { lockLabel.textContent = "Ziehen oder Pfeiltasten"; });
 
-  status.textContent = "Materialien werden vorbereitet …";
-  terrain.update(position.x, position.z, performance.now());
-  status.textContent = "Adaptive Gelände-Detailstufen werden vorbereitet …";
-  await terrain.prewarmRtin();
-  mark("rtinPrewarm");
-  const post = createPostProcessing(renderer, scene, camera, quality, params);
-  mark("post");
-  await waitForCloudAtlas();
-  mark("cloudAtlas");
-  const warmPos = camera.position.clone();
-  const warmQuat = camera.quaternion.clone();
-  camera.position.set(500, 260, 1500);
-  camera.lookAt(900, 180, 1900);
-  camera.updateMatrixWorld(true);
-  atmosphere.update(camera);
-  const advanceFrame = () => (renderer as unknown as { _nodes?: { nodeFrame?: { update?: () => void } } })._nodes?.nodeFrame?.update?.();
-  await compileQueue.idle();
-  mark("compileQueue");
-  await warmScene(renderer, scene, camera, () => {
-    post.render();
-    advanceFrame();
-    post.render();
-  });
-  mark("warmup");
-  camera.position.copy(warmPos);
-  camera.quaternion.copy(warmQuat);
-  camera.updateMatrixWorld(true);
-  atmosphere.update(camera);
+  const finishStage2 = async () => {
+    try {
+      terrain.update(position.x, position.z, performance.now());
+      await terrain.prewarmRtin();
+      loadStages["bg:rtinPrewarm"] = Math.round(performance.now() - loadStart);
+      await waitForCloudAtlas();
+      loadStages["bg:cloudAtlas"] = Math.round(performance.now() - loadStart);
+      const warmPos = camera.position.clone();
+      const warmQuat = camera.quaternion.clone();
+      camera.position.set(500, 260, 1500);
+      camera.lookAt(900, 180, 1900);
+      camera.updateMatrixWorld(true);
+      atmosphere.update(camera);
+      const advanceFrame = () => (renderer as unknown as { _nodes?: { nodeFrame?: { update?: () => void } } })._nodes?.nodeFrame?.update?.();
+      await worldSystemsPromise;
+      await compileQueue.idle();
+      mark("compileQueue");
+      const reflectionTarget = waterReflectionRenderTarget(waterGroup, camera);
+      if (reflectionTarget) {
+        const reflectionStart = performance.now();
+        await compileSceneLayerTarget(renderer, scene, camera, reflectionTarget, REFLECTION_LAYER);
+        loadStages["compile:reflection"] = Math.round(performance.now() - reflectionStart);
+      }
+      await warmScene(renderer, scene, camera, () => {
+        post.render();
+        advanceFrame();
+        post.render();
+      }, { skipDirectRender: post.enabled });
+      mark("warmup");
+      camera.position.copy(warmPos);
+      camera.quaternion.copy(warmQuat);
+      camera.updateMatrixWorld(true);
+      atmosphere.update(camera);
+      stage2Complete = true;
+      loadStages.stage2Complete = Math.round(performance.now() - loadStart);
+    } catch (error) {
+      console.error("Hintergrund-Kompilierung fehlgeschlagen", error);
+    }
+  };
+  let stage2Complete = false;
+  if (params.has("eager")) await finishStage2();
+  else void finishStage2();
   let last = performance.now();
   let hudAt = last;
   let frames = 0;
@@ -423,7 +468,7 @@ async function main() {
       f?.visibleInstances, f?.contentSignature, occlusion?.revision, occlusion?.pendingBatches, occlusion?.building,
       p.x, p.y, p.z, nav.yaw, nav.pitch, camera.fov,
     ].join("|");
-    probeReady = ready && t.complete && grassPending === 0 && farvegSettled && stability.observe(signature) >= STABLE_FRAMES;
+    probeReady = ready && stage2Complete && worldSystemsComplete && t.complete && grassPending === 0 && farvegSettled && stability.observe(signature) >= STABLE_FRAMES;
     const record = {
       now, frameMs, cpuMs: performance.now() - cpuStart, triangles: renderer.info.render.triangles, drawCalls: renderer.info.render.drawCalls,
       terrainMs: grassStart - terrainStart, grassMs: grassDone - grassStart, farvegMs, assetsMs: renderStart - assetsStart, renderMs: renderDone - renderStart,

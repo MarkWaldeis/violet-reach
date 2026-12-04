@@ -13,6 +13,21 @@ import { camParam, canonicalQueryKey, interpolateKeys, parseExtraQuery, stringif
 import { compareBookmarkQueries, compareCaptureStats, detectRunAnomalies, evaluateReuseComparison } from "../../../tools/qa/capture-analysis.mjs";
 // @ts-expect-error plain ESM tooling module without types
 import { applyQueryPatch, captureArgvForVariant, planAblation, queryFromInput } from "../../../tools/qa/ablation-plan.mjs";
+// @ts-expect-error plain ESM tooling module without types
+import {
+  analyseMainThreadWindow,
+  analyseModuleGraph,
+  analyseResources,
+  decomposeVisibleTime,
+  diffCdpMetrics,
+  extractImportSpecifiers,
+  inferMainModuleStartMs,
+  normaliseResourceEntry,
+  resolveModuleSpecifier,
+  summariseLoadRuns,
+  summariseLongTasks,
+  temporalResourceCriticalPath,
+} from "../../../tools/qa/loadtime-core.mjs";
 
 const params = (query: string) => parseQAParams(new URLSearchParams(query));
 
@@ -371,6 +386,164 @@ test("ablation planner preserves repeated placement keys and rejects ineffective
   assert.ok(argv.includes("--reuse"));
   assert.ok(argv.includes("matrixrun-probe"));
   assert.equal(new URLSearchParams(argv[extraAt]).getAll("qaPlacement").length, 3);
+});
+
+test("loadtime module import scanner ignores strings/comments/import.meta and resolves Vite paths", () => {
+  const source = `
+    import "./side.js";
+    import {
+      alpha,
+      beta
+    } from "/src/alpha.ts?v=1";
+    export * from "/node_modules/.vite/deps/chunk-ABC.js";
+    const fake = "import 'fake.js'";
+    const dynamic = import( './dyn.js' );
+    import.meta.hot?.accept("not-a-module");
+    // import 'commented.js'
+    /* import './block-comment.js' */
+    export const label = "export from \\"not-a-module-either.js\\"";
+  `;
+  assert.deepEqual(extractImportSpecifiers(source), [
+    "./side.js",
+    "/src/alpha.ts?v=1",
+    "/node_modules/.vite/deps/chunk-ABC.js",
+    "./dyn.js",
+  ]);
+  assert.equal(resolveModuleSpecifier("./side.js", "/src/main.ts"), "/src/side.js");
+  assert.equal(resolveModuleSpecifier("../shared.ts", "/src/deep/module.ts"), "/src/shared.ts");
+  assert.equal(resolveModuleSpecifier("/node_modules/.vite/deps/three.js?v=abc", "/src/main.ts"), "/node_modules/.vite/deps/three.js");
+  assert.equal(resolveModuleSpecifier("three", "/src/main.ts"), null, "bare specifiers in untransformed source are not Vite URLs");
+});
+
+test("loadtime resource analysis classifies Vite, world, asset and texture traffic", () => {
+  const origin = "http://127.0.0.1:5197";
+  const raw = [
+    { name: `${origin}/src/main.ts`, initiatorType: "script", startTime: 10, duration: 40, responseEnd: 50, transferSize: 1000, encodedBodySize: 900, decodedBodySize: 4000 },
+    { name: `${origin}/node_modules/.vite/deps/three_webgpu.js?v=1`, initiatorType: "script", startTime: 55, duration: 240, responseEnd: 295, transferSize: 2000, encodedBodySize: 1800, decodedBodySize: 9000 },
+    { name: `${origin}/slice.json`, initiatorType: "fetch", startTime: 70, duration: 30, responseEnd: 100, transferSize: 300, encodedBodySize: 250, decodedBodySize: 1000 },
+    { name: `${origin}/terrain/0_0.r16`, initiatorType: "fetch", startTime: 100, duration: 500, responseEnd: 600, transferSize: 5000, encodedBodySize: 5000, decodedBodySize: 5000 },
+    { name: `${origin}/assets/tree.glb`, initiatorType: "fetch", startTime: 100, duration: 600, responseEnd: 700, transferSize: 8000, encodedBodySize: 8000, decodedBodySize: 8000 },
+    { name: `${origin}/ground/macro.webp`, initiatorType: "img", startTime: 20, duration: 300, responseEnd: 320, transferSize: 4000, encodedBodySize: 4000, decodedBodySize: 4000 },
+  ];
+  const entries = raw.map((entry) => normaliseResourceEntry(entry, origin));
+  assert.deepEqual(entries.map((entry) => entry.class), ["vite-module", "vite-module", "world-data", "terrain-tile", "asset-glb", "texture"]);
+  const analysis = analyseResources(entries, origin);
+  assert.equal(analysis.count, 6);
+  assert.equal(analysis.viteModules.count, 2);
+  assert.equal(analysis.viteModules.lastEndMs, 295);
+  assert.equal(analysis.byClass["terrain-tile"].count, 1);
+  assert.equal(analysis.byClass["asset-glb"].lastEndMs, 700);
+  assert.equal(analysis.lastEndMs, 700);
+  assert.equal(analysis.latestByEnd[0].path, "/assets/tree.glb");
+  assert.equal(analysis.slowestByDuration[0].path, "/assets/tree.glb");
+});
+
+test("loadtime temporal resource chain exposes serial waterfalls without claiming causality", () => {
+  const origin = "http://127.0.0.1:5197";
+  const timed = [
+    ["/slice.json", 0, 100],
+    ["/terrain/0_0.r16", 110, 300],
+    ["/terrain/0_1.r16", 110, 290],
+    ["/assets/tree.glb", 310, 700],
+    ["/farveg/farveg.json", 705, 900],
+    ["/late-not-in-milestone.glb", 901, 1200],
+  ].map(([path, startTime, endTime]) => normaliseResourceEntry({
+    name: `${origin}${path}`, initiatorType: "fetch", startTime, duration: endTime - startTime, responseEnd: endTime, transferSize: 1,
+  }, origin));
+  const chain = temporalResourceCriticalPath(timed, 900);
+  assert.equal(chain.endMs, 900);
+  assert.deepEqual(chain.chain.map((entry: { path: string }) => entry.path), ["/slice.json", "/terrain/0_0.r16", "/assets/tree.glb", "/farveg/farveg.json"]);
+  assert.equal(chain.busyMs, 875);
+  assert.match(chain.note, /not causal proof/);
+  const empty = temporalResourceCriticalPath(timed, 50);
+  assert.equal(empty.chain.length, 0);
+});
+
+test("loadtime Vite critical path follows the latest-ending static dependency branch", () => {
+  const origin = "http://127.0.0.1:5197";
+  const timed = [
+    ["/src/main.ts", 0, 100],
+    ["/src/fast.ts", 100, 250],
+    ["/src/fast-child.ts", 250, 410],
+    ["/src/slow.ts", 100, 700],
+  ].map(([path, startTime, endTime]) => normaliseResourceEntry({
+    name: `${origin}${path}`, initiatorType: "script", startTime, duration: endTime - startTime, responseEnd: endTime, transferSize: 1,
+  }, origin));
+  const graph = {
+    entryKey: "/src/main.ts",
+    truncated: false,
+    nodes: [
+      { key: "/src/main.ts", imports: ["/src/fast.ts", "/src/slow.ts"], error: null },
+      { key: "/src/fast.ts", imports: ["/src/fast-child.ts"], error: null },
+      { key: "/src/fast-child.ts", imports: [], error: null },
+      { key: "/src/slow.ts", imports: [], error: null },
+    ],
+  };
+  const analysis = analyseModuleGraph(graph, timed);
+  assert.equal(analysis.criticalEndMs, 700);
+  assert.deepEqual(analysis.criticalPath.map((node: { key: string }) => node.key), ["/src/main.ts", "/src/slow.ts"]);
+  assert.equal(analysis.nodeCount, 4);
+  assert.equal(analysis.unobservedNodeCount, 0);
+});
+
+test("loadtime long-task/CDP analysis separates main-thread work from unexplained waiting", () => {
+  const longTasks = [
+    { startTime: 10, duration: 100, name: "longtask" },
+    { startTime: 200, duration: 40, name: "longtask" },
+    { startTime: 500, duration: 100, name: "longtask" },
+  ];
+  const to550 = summariseLongTasks(longTasks, 550);
+  assert.equal(to550.count, 3);
+  assert.equal(to550.totalMs, 190, "the crossing task is clipped at the milestone");
+  assert.equal(to550.maxMs, 100);
+  const from100 = summariseLongTasks(longTasks, 550, 100);
+  assert.equal(from100.totalMs, 100, "interval clipping includes the tail of the first task");
+
+  const before = { TaskDuration: 1, ScriptDuration: 0.2, LayoutDuration: 0.1, RecalcStyleDuration: 0.05 };
+  const after = { TaskDuration: 3.5, ScriptDuration: 1.1, LayoutDuration: 0.3, RecalcStyleDuration: 0.2 };
+  assert.deepEqual(diffCdpMetrics(before, after), { taskMs: 2500, scriptMs: 900, layoutMs: 200, recalcStyleMs: 150, otherTaskMs: 1250 });
+  const windowAnalysis = analyseMainThreadWindow({ beforeMetrics: before, afterMetrics: after, longTasks, milestonePageMs: 550, wallMs: 4000 });
+  assert.equal(windowAnalysis.longTasks.totalMs, 190);
+  assert.equal(windowAnalysis.cdp.taskMs, 2500);
+  assert.equal(windowAnalysis.waitingOrNonMainThreadMs, 1500);
+});
+
+test("loadtime clock decomposition and aggregate summary are machine-comparable", () => {
+  assert.equal(inferMainModuleStartMs(1300, 800), 500);
+  const decomposition = decomposeVisibleTime({
+    timeOriginAfterGotoStartMs: 12,
+    inferredMainModuleStartMs: 500,
+    visibleTotalMs: 800,
+    statusHiddenWallMs: 1315,
+  });
+  assert.deepEqual(decomposition, {
+    navigationToGotoMs: 12,
+    preMainModuleMs: 500,
+    inMainModuleVisibleTotalMs: 800,
+    reconstructedMs: 1312,
+    residualMs: 3,
+  });
+  const summary = summariseLoadRuns([
+    { ok: true, wallMs: { statusHidden: 1000, ready: 2000, serverStartToStatusHidden: 1500, serverStartToReady: 2500 }, internalLoad: { visibleTotalMs: 700 }, pageMs: { inferredMainModuleStart: 250 }, mainThread: { toStatusHidden: { longTasks: { totalMs: 300 } } } },
+    { ok: true, wallMs: { statusHidden: 1200, ready: 2400, serverStartToStatusHidden: 1700, serverStartToReady: 2900 }, internalLoad: { visibleTotalMs: 900 }, pageMs: { inferredMainModuleStart: 260 }, mainThread: { toStatusHidden: { longTasks: { totalMs: 400 } } } },
+    { ok: false, wallMs: {}, internalLoad: {}, pageMs: {}, mainThread: {} },
+  ]);
+  assert.equal(summary.runs, 3);
+  assert.equal(summary.successful, 2);
+  assert.equal(summary.externalStatusHiddenMs.median, 1100);
+  assert.equal(summary.internalVisibleTotalMs.median, 800);
+  assert.equal(summary.preMainModuleMs.max, 260);
+  assert.equal(summary.longTaskToVisibleMs.min, 300);
+});
+
+test("loadtime harness structurally measures milestones concurrently instead of awaiting page load", () => {
+  const source = readFileSync(new URL("../../../tools/qa/loadtime.mjs", import.meta.url), "utf8");
+  assert.match(source, /waitUntil:\s*"commit"/, "navigation returns control at commit rather than after the load event");
+  assert.match(source, /hiddenObservationPromise[\s\S]*readyObservationPromise[\s\S]*Promise\.all/, "status.hidden and ready waiters are armed concurrently");
+  assert.match(source, /performance\.timeOrigin/, "browser timestamps are aligned to external wall clock");
+  assert.match(source, /statusHiddenSetAt/, "the injected probe hooks the synchronous hidden property setter");
+  assert.match(source, /statusHiddenNextFrameAt/, "the probe keeps the later frame/visibility proxy separate");
+  assert.match(source, /LOADTIME_SCHEMA/, "machine-readable schema marker is emitted");
 });
 
 test("bookmarks: 13 Spiegelsee views inside primary slice plus 3 Statue Valley views inside zones, references, sequences and routes", () => {

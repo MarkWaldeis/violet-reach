@@ -23,7 +23,7 @@ test("tiles use the redirected manifest directory, throttle requests, and dispos
   });
   const terrain = await TerrainStream.open(manifestUrl, material);
   terrain.update(200, 200, performance.now());
-  assert.equal(requested.length, 4);
+  assert.equal(requested.length, 12);
   assert.ok(terrain.stats.pending > 0);
   assert.equal(requested[0], "https://cdn.terrain.test/world/v1/0_0.r16");
   await setImmediate();
@@ -132,10 +132,12 @@ test("stream readiness includes unfinished LOD refinement and clears after all g
 });
 
 
-test("RTIN LOD switches reuse cached geometry and removal disposes the cache", async (t) => {
+test("RTIN LOD and reflection meshes share cached geometry and dispose it once", async (t) => {
   const m = { version: 1 as const, tilesX: 4, tilesZ: 1, tileSize: 512, samples: 65, originX: 0, originZ: 0, minHeight: 0, maxHeight: 100 };
   t.mock.method(globalThis, "fetch", async () => new Response(new Uint16Array(m.samples ** 2).fill(13107).buffer));
-  const material = new MeshBasicMaterial(), terrain = new TerrainStream(m, new URL("https://terrain.test/manifest.json"), material);
+  const material = new MeshBasicMaterial();
+  const reflectionMaterial = new MeshBasicMaterial();
+  const terrain = new TerrainStream(m, new URL("https://terrain.test/manifest.json"), material, { reflectionMaterial });
   await terrain.preloadHeights({ minX: 0, minZ: 0, maxX: 10, maxZ: 10 });
   const directTile = () => terrain.group.children.find((child) => child.position.x === 0 && child.position.z === 0 && child.castShadow) as Mesh | undefined;
 
@@ -159,14 +161,33 @@ test("RTIN LOD switches reuse cached geometry and removal disposes the cache", a
   assert.equal(lod1Disposals, 0, "cached LOD1 is not disposed during swaps");
 
   const reflection = terrain.group.children.find((child) => child.position.x === 0 && child.position.z === 0 && !child.castShadow) as Mesh | undefined;
-  assert.ok(reflection, "reflection cache exists");
-  let reflectionDisposals = 0;
-  const disposeReflection = reflection.geometry.dispose.bind(reflection.geometry);
-  reflection.geometry.dispose = () => { reflectionDisposals++; disposeReflection(); };
+  assert.ok(reflection, "reflection mesh exists");
+  assert.equal(reflection.material, reflectionMaterial, "reflection proxy keeps its permanent lightweight material");
+  assert.equal(mesh.material, material, "direct terrain keeps the main material");
+  terrain.update(3600, 256, 3);
+  assert.ok(mesh.geometry.name.endsWith("LOD3"), `far geometry ${mesh.geometry.name}`);
+  assert.equal(mesh.geometry, reflection.geometry, "same-LOD direct and reflection RTIN meshes share one geometry object");
+  let sharedDisposals = 0;
+  const disposeShared = reflection.geometry.dispose.bind(reflection.geometry);
+  reflection.geometry.dispose = () => { sharedDisposals++; disposeShared(); };
   terrain.dispose();
   assert.equal(lod1Disposals, 1, "cached direct geometry is disposed exactly once on removal");
-  assert.equal(reflectionDisposals, 1, "cached reflection geometry is disposed exactly once on removal");
+  assert.equal(sharedDisposals, 1, "shared reflection geometry is disposed exactly once on removal");
   material.dispose();
+  reflectionMaterial.dispose();
+});
+
+test("RTIN prewarm queue drains through indexed compaction without losing work", async (t) => {
+  const m = { version: 1 as const, tilesX: 24, tilesZ: 1, tileSize: 64, samples: 17, originX: 0, originZ: 0, minHeight: 0, maxHeight: 10 };
+  t.mock.method(globalThis, "fetch", async () => new Response(new ArrayBuffer(m.samples ** 2 * 2)));
+  const material = new MeshBasicMaterial(), terrain = new TerrainStream(m, new URL("https://terrain.test/manifest.json"), material);
+  await terrain.preloadHeights({ minX: 0, minZ: 0, maxX: m.tilesX * m.tileSize - 1, maxZ: m.tileSize - 1 });
+  terrain.update(768, 32, 0);
+  assert.ok(terrain.rtinPrewarmStats.pending >= 64, `enough queued builds to compact: ${terrain.rtinPrewarmStats.pending}`);
+  await terrain.prewarmRtin();
+  assert.equal(terrain.rtinPrewarmStats.pending, 0);
+  assert.ok(terrain.rtinPrewarmStats.builds > 0, "valid queued builds were retained while stale entries were skipped");
+  terrain.dispose(); material.dispose();
 });
 
 test("resetStreamingState forgets terrain LOD hysteresis for order-independent captures", async (t) => {

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import type { BufferGeometry } from "three/webgpu";
@@ -192,6 +193,34 @@ test("RTIN positions and indices are byte-deterministic for identical input", ()
   assert.ok(bytes(a.getAttribute("position").array).equals(bytes(b.getAttribute("position").array)));
   assert.ok(bytes(a.getIndex()!.array).equals(bytes(b.getIndex()!.array)));
   a.dispose(); b.dispose();
+});
+
+test("RTIN golden attribute bytes stay identical when shared vertices are written once", () => {
+  const small: TerrainManifest = { version: 1, tilesX: 2, tilesZ: 2, tileSize: 256, samples: 65, originX: 0, originZ: 0, minHeight: -20, maxHeight: 80 };
+  const sn = small.samples;
+  const heights = Float32Array.from({ length: sn * sn }, (_, i) => {
+    const x = i % sn, z = Math.floor(i / sn);
+    return Math.sin(x * 0.37) * 4 + Math.cos(z * 0.29) * 3 + ((x * 17 + z * 31) % 13) * 0.125;
+  });
+  const errors = rtinErrors(heights, sn);
+  const hash = (array: ArrayLike<number>) => {
+    const typed = array as Float32Array | Uint32Array;
+    return createHash("sha256").update(Buffer.from(typed.buffer, typed.byteOffset, typed.byteLength)).digest("hex");
+  };
+  const expected = new Map([
+    [1, { vertices: 3056, triangles: 5886, position: "1095a87b298f4aa93c5122a9cb3fd94b02356ca5518f507e6c7e7a5574b88cad", normal: "6fcdd69fd146913a57209200487e8dd3fdd810f926cf136aa573c407d2bb983b", index: "bcebf98d7d6205d3dde6d23b98170d08454fd0d4efb44e4ffa01e5173b8a2b65" }],
+    [2, { vertices: 657, triangles: 1088, position: "9c5a68fa04ccf78002268dda08cc7493e00d37cba54be5694a1b6d2f23dccf65", normal: "5babac10b2ee7be254d6a7e455f2abe4fa0ff286c37cc54a330e948d9ba50d7b", index: "d9c298bbd526a429bc2c89cb519d5947a9f1d087af9bc8ee49ef631ade53e6c9" }],
+    [3, { vertices: 530, triangles: 834, position: "d3709571fc297020571068ec2903e4fe4d874de64bac8bca35c18967a9c21b09", normal: "0a68a09f65187c4a16c602af2f4947e392b8bdee78b39b2ebe90f70e02f4b492", index: "9ecd81550eb6859773c787da369ee9c3ae8d4dd5c6f6c27024ac0802c3de6786" }],
+  ]);
+  for (const [lod, golden] of expected) {
+    const mesh = buildRtinTerrainMesh(small, { x: 1, z: 1 }, heights, TERRAIN_RTIN_TOLERANCE_M[lod], errors, lod);
+    assert.equal(mesh.getAttribute("position").count, golden.vertices, `LOD${lod} vertex count`);
+    assert.equal(mesh.getIndex()!.count / 3, golden.triangles, `LOD${lod} triangle count`);
+    assert.equal(hash(mesh.getAttribute("position").array), golden.position, `LOD${lod} positions`);
+    assert.equal(hash(mesh.getAttribute("normal").array), golden.normal, `LOD${lod} normals`);
+    assert.equal(hash(mesh.getIndex()!.array), golden.index, `LOD${lod} indices`);
+    mesh.dispose();
+  }
 });
 
 test("worst legacy LOD3 tile keeps full area and has no degenerate RTIN triangles", () => {

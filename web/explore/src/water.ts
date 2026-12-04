@@ -948,6 +948,7 @@ export async function waterSurface(
   let reflection: ReturnType<typeof reflector> | undefined;
   if (typeof window !== "undefined" && reflectionEnabled) {
     reflection = reflector(WATER_REFLECTION_PASS);
+    group.userData.reflector = reflection;
     reflection.target.position.set(900, lakeY, 1900);
     reflection.target.rotation.x = -Math.PI / 2;
     group.add(reflection.target);

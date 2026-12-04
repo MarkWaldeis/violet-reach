@@ -1,10 +1,15 @@
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync, createReadStream } from "node:fs";
+import { stat } from "node:fs/promises";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
+import { promisify } from "node:util";
+import { pipeline } from "node:stream/promises";
+import { createGzip } from "node:zlib";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const json = (path) => JSON.parse(readFileSync(path, "utf8"));
+const execFileAsync = promisify(execFile);
 
 function gateCheck(repo) {
   const vr = resolve(repo, "tools/vr.py");
@@ -20,8 +25,21 @@ function gateCheck(repo) {
   throw missing;
 }
 
-export function worldFiles(repo = root) {
-  gateCheck(repo);
+async function gateCheckAsync(repo) {
+  const vr = resolve(repo, "tools/vr.py");
+  let missing;
+  for (const [cmd, args] of [["python3", []], ["python", []], ["py", ["-3"]]]) {
+    try {
+      return await execFileAsync(cmd, [...args, vr, "check"], { cwd: repo });
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+      missing = error;
+    }
+  }
+  throw missing;
+}
+
+function scanWorldFiles(repo) {
   const files = new Map();
   const terrain = resolve(repo, "world/terrain/runtime");
   for (const name of readdirSync(terrain)) {
@@ -47,6 +65,22 @@ export function worldFiles(repo = root) {
   return files;
 }
 
+export function worldFiles(repo = root) {
+  gateCheck(repo);
+  return scanWorldFiles(repo);
+}
+
+/** Async middleware variant: the Python gate still has veto power, but does not block Node's event loop. */
+export async function worldFilesAsync(repo = root) {
+  await gateCheckAsync(repo);
+  return scanWorldFiles(repo);
+}
+
+function matchesETag(header, etag) {
+  if (!header) return false;
+  return header.split(",").map((value) => value.trim()).some((value) => value === "*" || value === etag || value === etag.replace(/^W\//, ""));
+}
+
 export function worldContent() {
   let building = false;
   return {
@@ -54,25 +88,62 @@ export function worldContent() {
     configResolved(config) { building = config.command === "build"; },
     configureServer(server) {
       // Revalidate on each request so a changed approval never keeps shipping in dev.
-      // VR_GATE_CACHE_MS (opt-in, used by tools/qa) reuses a passed gate check for that long:
-      // the synchronous `vr.py check` takes ~1 s and would otherwise serialise all 256 tile requests.
+      // VR_GATE_CACHE_MS (opt-in, used by tools/qa) reuses a passed gate check for that long.
+      // The async gate and in-flight dedupe keep the Node event loop free even when TTL is zero.
       const ttl = Math.max(0, Number(process.env.VR_GATE_CACHE_MS) || 0);
       let cached = { files: undefined, at: -Infinity };
+      let pending;
       const files = () => {
-        if (ttl && cached.files && Date.now() - cached.at < ttl) return cached.files;
-        cached = { files: worldFiles(), at: Date.now() };
-        return cached.files;
+        if (ttl && cached.files && Date.now() - cached.at < ttl) return Promise.resolve(cached.files);
+        if (pending) return pending;
+        pending = worldFilesAsync()
+          .then((resolved) => {
+            cached = { files: resolved, at: Date.now() };
+            return resolved;
+          })
+          .finally(() => { pending = undefined; });
+        return pending;
       };
-      server.middlewares.use((req, res, next) => {
+      // Start the Python gate during Vite startup instead of inside the first terrain/asset request.
+      void files().catch(() => {});
+      server.middlewares.use(async (req, res, next) => {
         const name = decodeURIComponent((req.url ?? "").split("?")[0]).replace(/^\//, "");
         if (!/^(terrain\/|assets\/|hydrology\.json$|slice\.json$|placements\.json$)/.test(name)) return next();
         try {
-          const path = files().get(name);
+          const path = (await files()).get(name);
           if (!path) { res.statusCode = 404; res.end(); return; }
+          const info = await stat(path);
+          const etag = `W/"${info.size}-${Math.trunc(info.mtimeMs)}"`;
+          res.setHeader("ETag", etag);
+          res.setHeader("Cache-Control", "no-cache");
+          res.setHeader("Vary", "Accept-Encoding");
+          if (matchesETag(req.headers["if-none-match"], etag)) {
+            res.statusCode = 304;
+            res.end();
+            return;
+          }
+
           res.setHeader("Content-Type", name.endsWith(".json") ? "application/json" : "application/octet-stream");
-          res.setHeader("Content-Length", statSync(path).size);
-          res.end(readFileSync(path));
-        } catch (error) { res.statusCode = 500; res.end(String(error)); }
+          const compressible = name.endsWith(".json") || name.endsWith(".r16");
+          const acceptsGzip = /\bgzip\b/i.test(String(req.headers["accept-encoding"] ?? ""));
+          const source = createReadStream(path);
+          if (compressible && acceptsGzip && req.method !== "HEAD") {
+            // Level 1 keeps localhost CPU cost low while removing most of the JSON/R16 transfer bytes.
+            res.setHeader("Content-Encoding", "gzip");
+            await pipeline(source, createGzip({ level: 1 }), res);
+          } else {
+            res.setHeader("Content-Length", info.size);
+            if (req.method === "HEAD") res.end();
+            else await pipeline(source, res);
+          }
+        } catch (error) {
+          if (res.headersSent) {
+            res.destroy(error);
+            return;
+          }
+          res.statusCode = 500;
+          res.end(String(error));
+        }
       });
     },
     buildStart() {
