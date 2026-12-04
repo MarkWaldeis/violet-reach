@@ -282,11 +282,13 @@ export function buildRtinTerrainMesh(
   }
 
   const vertexAt = new Uint32Array(n * n);
+  const WRITE_PENDING = 0x80000000;
+  const VERTEX_NUMBER = 0x7fffffff;
   let numVertices = 0;
   for (let i = 0; i < leaves.length; i += 6) {
     for (let v = 0; v < 6; v += 2) {
       const at = leaves[i + v + 1] * n + leaves[i + v];
-      vertexAt[at] = vertexAt[at] || ++numVertices;
+      if (!vertexAt[at]) vertexAt[at] = (++numVertices) | WRITE_PENDING;
     }
   }
   const positions = new Float32Array(numVertices * 3);
@@ -308,14 +310,24 @@ export function buildRtinTerrainMesh(
     normals[p + 1] = 1 / length;
     normals[p + 2] = -dz / length;
   };
+  // Shared vertices are referenced by many triangle corners. The high bit marks a numbered vertex
+  // whose attributes have not been written yet; the first corner writes and clears it, later corners
+  // reuse the same index without rewriting identical positions/normals.
+  const vertexIndexAndWrite = (sx: number, sz: number) => {
+    const at = sz * n + sx;
+    const encoded = vertexAt[at];
+    const index = (encoded & VERTEX_NUMBER) - 1;
+    if (encoded & WRITE_PENDING) {
+      writeVertex(index, sx, sz);
+      vertexAt[at] = encoded & VERTEX_NUMBER;
+    }
+    return index;
+  };
   for (let i = 0; i < leaves.length; i += 6) {
     const ax = leaves[i], ay = leaves[i + 1], bx = leaves[i + 2], by = leaves[i + 3], cx = leaves[i + 4], cy = leaves[i + 5];
-    const a = vertexAt[ay * n + ax] - 1;
-    const b = vertexAt[by * n + bx] - 1;
-    const c = vertexAt[cy * n + cx] - 1;
-    writeVertex(a, ax, ay);
-    writeVertex(b, bx, by);
-    writeVertex(c, cx, cy);
+    const a = vertexIndexAndWrite(ax, ay);
+    const b = vertexIndexAndWrite(bx, by);
+    const c = vertexIndexAndWrite(cx, cy);
     triangles[triangleIndex++] = a;
     triangles[triangleIndex++] = b;
     triangles[triangleIndex++] = c;
