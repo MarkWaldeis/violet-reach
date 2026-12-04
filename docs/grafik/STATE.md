@@ -2,6 +2,19 @@
 
 Diese Datei reicht, damit eine neue Session nahtlos weitermacht. Nach jedem Arbeitspaket aktualisieren.
 
+## T5-Startladezeit (04.12.2026, Branch `integration/t5-load`) — NEUESTE MESSUNG
+
+Ausgang auf aktuellem `main` vor T5 war deutlich schlechter als der ältere Loadperf-Stand: frisches Chrome-Profil `visible` **85,8 s** / `ready` **114,5 s**, warme Prozesswiederholungen **63–90 s** / `ready` **98–119 s**. Nach Integration des Instant-Load-Stands, progressivem Boot und Vite-/Launcher-Entzerrung auf `integration/t5-load`:
+
+- **Kalt, frisches Profil:** `visible` **3,36 s** / `ready` **42,7 s**; intern `visibleTotal` **2,47 s**.
+- **Warm, zweiter Prozess mit gleichem Profil:** `visible` **2,87 s** / `ready` **24,4 s**; intern `visibleTotal` **2,06 s**.
+- Die Welt startet jetzt bewusst progressiv: Terrain/Himmel/Navigation werden so früh wie möglich gerendert; Assets, Farveg und Gras werden nachträglich eingefügt. `__vr.ready` bleibt strikt und wartet zusätzlich auf vollständige Weltsysteme plus Stage 2. Die erste sichtbare Welt ist daher nicht mehr als vollständig finales Asset-Bild zu interpretieren.
+- Vite `server.warmup` transformiert den eigenen Modulgraphen vor; der Launcher pollt nur noch die ungated Server-Root und startet Vite direkt statt über npm/predev.
+- `scene-warmup` überspringt Warmup-Duplikate mit identischem Material-/Geometrie-Layout und stellt Sichtbarkeit/Instanzzählung korrekt wieder her.
+- Verifikation: `node --test test/*.test.ts` **321/321**, `npm run build`, `python tools/vr.py check` (**56 Assets**) und `python tools/world/test_world.py` grün. Finale Referenzcaptures `G1,G2,G3,F2,H2` unterscheiden sich visuell nicht erkennbar vom Main-Baseline-Lauf (`t5-quality-baseline-main` vs `t5-quality-progressive`).
+- **Wichtige Warnung:** Das naheliegende Übergeben des Postprocessing-RenderTargets an die Compile-Queue wurde getestet und wieder verworfen, weil es massenhaft WebGPU-Validierungsfehler (`output`/`depth` writable usage) erzeugt. Nicht erneut ohne echtes three.js-RenderTarget-Verständnis übernehmen.
+- Verbleibende Arbeit: `ready` ist weiterhin deutlich über 15 s, getrieben v. a. durch Asset-/TSL-NodeBuilder-Kompilierung und RTIN-Prewarm. Die drei-Schritt-Richtung bleibt: strukturelle Shader-Rezepte/InstancedMesh-Cache-Keys, priorisierte/partielle Asset-Einfügung, spawnorientiertes Terrain-Streaming. Der separate Progressive-Branch `team/t5-progressive-start` enthält eine umfangreichere StartupProgress-/Terrain-Priorisierungsimplementierung, die beim T5-Merge noch nicht integriert wurde.
+
 ## Ladezeit-Paket (29.11.2026, Branch `team/loadperf` → `main`) — BITTE LESEN
 
 Start bis sichtbare Welt war ~87 s (`__vr.ready` ~110 s). Jetzt: **kalt ~53 s / ready ~57 s, warm (Chrome-Shadercache gefüllt) ~21 s / ready ~24 s.** Messung: `node tools/qa/loadtime.mjs [--runs 1] [--userdir <profil>]` (eigener Vite auf :5197, Stage-Zeiten in `__vr.stats().load`). Warm-Messung braucht zwei getrennte Prozesse mit demselben `--userdir`.
