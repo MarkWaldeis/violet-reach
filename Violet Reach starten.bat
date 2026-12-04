@@ -23,9 +23,9 @@ if "%NEED_INSTALL%"=="1" (
   if errorlevel 1 goto npmfail
 )
 echo Starte Violet Reach - dieses Fenster offen lassen!
-start "" powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command "$deadline=(Get-Date).AddSeconds(15); while((Get-Date) -lt $deadline){ try { $r=Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:5199/slice.json' -TimeoutSec 1; if($r.StatusCode -eq 200){ Start-Process 'http://localhost:5199/'; exit 0 } } catch {}; Start-Sleep -Milliseconds 250 }; Start-Process 'http://localhost:5199/'"
+start "" powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command "$deadline=(Get-Date).AddSeconds(15); while((Get-Date) -lt $deadline){ try { $r=Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:5199/' -TimeoutSec 1; if($r.StatusCode -eq 200){ Start-Process 'http://127.0.0.1:5199/'; exit 0 } } catch {}; Start-Sleep -Milliseconds 250 }; Start-Process 'http://127.0.0.1:5199/'"
 set VR_GATE_CACHE_MS=300000
-call npm run dev -- --port 5199 --strictPort
+node node_modules\vite\bin\vite.js --port 5199 --strictPort --host 127.0.0.1
 goto end
 :npmfail
 echo FEHLER: npm install fehlgeschlagen. Ist Node.js installiert?

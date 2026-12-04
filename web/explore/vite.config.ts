@@ -4,6 +4,9 @@ import { worldContent } from "./scripts/world-content.mjs";
 export default defineConfig({
   base: "./",
   plugins: [worldContent()],
+  server: {
+    warmup: { clientFiles: ["./src/main.ts", "./src/*.ts"] },
+  },
   optimizeDeps: {
     include: [
       "three",
