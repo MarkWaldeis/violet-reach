@@ -3,14 +3,36 @@ import type { Camera, InstancedMesh, Mesh, Object3D, Scene, WebGPURenderer } fro
 type SavedNodeState = { node: Object3D; visible: boolean; culled: boolean; count?: number };
 type CompileRenderer = Pick<WebGPURenderer, "compileAsync" | "render"> & { _renderTarget?: unknown };
 
+function warmupGeometryKey(mesh: Mesh) {
+  const geometry = mesh.geometry;
+  const attributes = Object.keys(geometry.attributes).sort().map((name) => {
+    const attribute = geometry.attributes[name];
+    return `${name}:${attribute.itemSize}:${attribute.normalized ? 1 : 0}:${attribute.array?.constructor?.name ?? "none"}`;
+  }).join(",");
+  const morphs = Object.keys(geometry.morphAttributes).sort().join(",");
+  return `${attributes}|${morphs}|${geometry.morphTargetsRelative ? 1 : 0}|${(mesh as unknown as { isSkinnedMesh?: boolean }).isSkinnedMesh ? 1 : 0}|${(mesh as InstancedMesh).isInstancedMesh ? 1 : 0}`;
+}
+
 function overrideForWarmup(root: Object3D) {
   const saved: SavedNodeState[] = [];
+  const compiled = new Set<string>();
   root.traverse((node) => {
     if (node.userData.skipWarmup) return;
+    const mesh = node as Mesh;
     const instanced = (node as InstancedMesh).isInstancedMesh;
-    saved.push({ node, visible: node.visible, culled: node.frustumCulled, count: instanced ? (node as InstancedMesh).count : undefined });
+    const state = { node, visible: node.visible, culled: node.frustumCulled, count: instanced ? (node as InstancedMesh).count : undefined };
+    saved.push(state);
+    if (mesh.isMesh) {
+      const material = Array.isArray(mesh.material) ? mesh.material.map((m) => m.uuid).join("+") : mesh.material?.uuid ?? "none";
+      const key = `${material}|${warmupGeometryKey(mesh)}`;
+      if (compiled.has(key)) {
+        node.visible = false;
+        return;
+      }
+      compiled.add(key);
+    }
     node.visible = true;
-    if ((node as Mesh).isMesh) node.frustumCulled = false;
+    if (mesh.isMesh) node.frustumCulled = false;
     if (instanced) (node as InstancedMesh).count = Math.max(1, (node as InstancedMesh).count);
   });
   return saved;

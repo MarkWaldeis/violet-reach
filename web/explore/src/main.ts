@@ -179,32 +179,44 @@ async function main() {
     scene.add(landmarkEffects.group);
     compileQueue.add(landmarkEffects.group, "landmarks");
   }
-  const assets = assetsPromise ? await assetsPromise : undefined;
-  if (assets) {
-    scene.add(assets.group);
-    compileQueue.add(assets.group, "assets");
-  }
-  mark("assets");
+  let assets: Awaited<ReturnType<typeof sliceAssets>> | undefined;
   let farveg: FarVegetation | undefined;
-  if (slice && !params.has("nofarveg")) {
-    status.textContent = "Fernvegetation wird geladen …";
-    const payload = parseFarvegPayload(await farvegPayloadPromise!);
-    farveg = await FarVegetation.load(payload, resolveFarvegOptions(quality.assetDistanceScale), renderer);
-    if (!params.has("nofarvegocclusion")) farveg.setHeightSampler((x, z) => terrain.heightAt(x, z));
-    scene.add(farveg.group);
-    compileQueue.add(farveg.group, "farveg");
-    mark("farveg");
-  }
   let grass: GrassSystem | undefined;
-  if (slice && !params.has("nograss")) {
-    status.textContent = "Gras-Makrokarten werden geladen …";
-    const sampler = await grassSamplerPromise!;
-    const gq = GRASS_QUALITY[quality.name] ?? GRASS_QUALITY.high;
-    grass = new GrassSystem(sampler, (x, z) => terrain.fullHeightAt(x, z) ?? terrain.heightAt(x, z), { ...gq, preallocateSlots: grassSectorSlotUpperBound(gq.viewDistance) }, (minX, minZ, maxX, maxZ) => terrain.maxHeightInRect(minX, minZ, maxX, maxZ));
-    scene.add(grass.group);
-    compileQueue.add(grass.group, "grass");
-    mark("grass");
-  }
+  let worldSystemsComplete = false;
+  const worldSystemsPromise = (async () => {
+    const loadedAssets = assetsPromise ? await assetsPromise : undefined;
+    if (loadedAssets) {
+      assets = loadedAssets;
+      scene.add(assets.group);
+      compileQueue.add(assets.group, "assets");
+    }
+    mark("assets");
+    if (slice && !params.has("nofarveg")) {
+      status.textContent = "Fernvegetation wird geladen …";
+      const payload = parseFarvegPayload(await farvegPayloadPromise!);
+      farveg = await FarVegetation.load(payload, resolveFarvegOptions(quality.assetDistanceScale), renderer);
+      if (!params.has("nofarvegocclusion")) farveg.setHeightSampler((x, z) => terrain.heightAt(x, z));
+      scene.add(farveg.group);
+      compileQueue.add(farveg.group, "farveg");
+      mark("farveg");
+    }
+    if (slice && !params.has("nograss")) {
+      status.textContent = "Gras-Makrokarten werden geladen …";
+      const sampler = await grassSamplerPromise!;
+      const gq = GRASS_QUALITY[quality.name] ?? GRASS_QUALITY.high;
+      grass = new GrassSystem(sampler, (x, z) => terrain.fullHeightAt(x, z) ?? terrain.heightAt(x, z), { ...gq, preallocateSlots: grassSectorSlotUpperBound(gq.viewDistance) }, (minX, minZ, maxX, maxZ) => terrain.maxHeightInRect(minX, minZ, maxX, maxZ));
+      scene.add(grass.group);
+      compileQueue.add(grass.group, "grass");
+      mark("grass");
+    }
+    worldSystemsComplete = true;
+  })();
+  worldSystemsPromise.catch((error) => {
+    failed = true;
+    status.hidden = false;
+    status.textContent = `Weltobjekte konnten nicht geladen werden: ${error instanceof Error ? error.message : error}`;
+    console.error("Weltsysteme konnten nicht geladen werden", error);
+  });
   const mirrorFrustum = reflectionPlaneY !== undefined && !params.has("nowater") && !qaFlag(params.get("noreflection")) ? new HorizontalMirrorFrustum() : undefined;
   const nav = new Navigation(camera, terrain.manifest, (x, z) => terrain.heightAt(x, z));
   const { position } = camera;
@@ -306,6 +318,7 @@ async function main() {
       camera.updateMatrixWorld(true);
       atmosphere.update(camera);
       const advanceFrame = () => (renderer as unknown as { _nodes?: { nodeFrame?: { update?: () => void } } })._nodes?.nodeFrame?.update?.();
+      await worldSystemsPromise;
       await compileQueue.idle();
       mark("compileQueue");
       await warmScene(renderer, scene, camera, () => {
@@ -324,6 +337,7 @@ async function main() {
       console.error("Hintergrund-Kompilierung fehlgeschlagen", error);
     }
   };
+  let stage2Complete = false;
   if (params.has("eager")) await finishStage2();
   else void finishStage2();
   let last = performance.now();
@@ -332,7 +346,6 @@ async function main() {
   const history = new FrameHistory();
   const stability = new FrameStability();
   let probeReady = false;
-  let stage2Complete = false;
   let frameId = 0;
   let driver: ((now: number, last: FrameRecord | undefined) => void) | undefined;
   let waiting: ((record: FrameRecord) => void)[] = [];
@@ -434,7 +447,7 @@ async function main() {
       f?.visibleInstances, f?.contentSignature, occlusion?.revision, occlusion?.pendingBatches, occlusion?.building,
       p.x, p.y, p.z, nav.yaw, nav.pitch, camera.fov,
     ].join("|");
-    probeReady = ready && stage2Complete && t.complete && grassPending === 0 && farvegSettled && stability.observe(signature) >= STABLE_FRAMES;
+    probeReady = ready && stage2Complete && worldSystemsComplete && t.complete && grassPending === 0 && farvegSettled && stability.observe(signature) >= STABLE_FRAMES;
     const record = {
       now, frameMs, cpuMs: performance.now() - cpuStart, triangles: renderer.info.render.triangles, drawCalls: renderer.info.render.drawCalls,
       terrainMs: grassStart - terrainStart, grassMs: grassDone - grassStart, farvegMs, assetsMs: renderStart - assetsStart, renderMs: renderDone - renderStart,
