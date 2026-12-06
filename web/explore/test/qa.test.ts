@@ -103,6 +103,9 @@ test("relief refinement and shore wet-fade diagnostics default on and accept exp
   assert.equal(params("terrainmesh=grid").terrainMesh, "grid");
   assert.equal(params("terrainmesh=rtin").terrainMesh, "rtin");
   assert.throws(() => params("terrainmesh=adaptive"), /terrainmesh/);
+  assert.equal(params("").terrainWorker, true);
+  assert.equal(params("terrainworker=0").terrainWorker, false);
+  assert.equal(params("terrainworker=1").terrainWorker, true);
   assert.equal(params("").shoreWetFade, true);
   assert.equal(params("shorewetfade=0").shoreWetFade, false);
   assert.equal(params("shorewetfade=off").shoreWetFade, false);

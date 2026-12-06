@@ -6,6 +6,7 @@ import { createPostProcessing, resolvePostConfig, resolveToneMapping } from "./p
 import { terrainMaterial, terrainReflectionMaterial, waitForGroundTextures } from "./ground-material.ts";
 import { Navigation } from "./navigation.ts";
 import { TerrainStream } from "./terrain-stream.ts";
+import { WorkerTerrainMeshBuilder } from "./terrain-worker-builder.ts";
 import { readJSON, sliceBoundsList, type Slice } from "./slice.ts";
 import { sliceAssets } from "./slice-content.ts";
 import { selectWater, waterSampler, type Hydrology } from "./hydrology.ts";
@@ -154,6 +155,7 @@ async function main() {
     terrainMesh: qa.terrainMesh,
     reflectionMaterial: reflTerrainMaterial,
     exploreAllTerrain: interactiveMode,
+    meshBuilder: qa.terrainWorker ? new WorkerTerrainMeshBuilder() : undefined,
   });
   mark("terrainOpen");
   scene.add(terrain.group);

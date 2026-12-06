@@ -19,6 +19,8 @@ export interface QAParams {
   reliefRefine: boolean;
   /** Coarse terrain triangulation (`?terrainmesh=grid` restores fixed-stride grids and relief refinement). */
   terrainMesh: "rtin" | "grid";
+  /** Worker-backed terrain mesh construction (`?terrainworker=0` restores synchronous main-thread builds). */
+  terrainWorker: boolean;
   /** Submerged wet-sediment fade (`?shorewetfade=0` restores the old continuous underwater wet-sand layer). */
   shoreWetFade: boolean;
   /** Water-only shore-depth dequantisation (`?depthsmooth=0` samples the raw uint16 height grid). */
@@ -90,6 +92,7 @@ export function parseQAParams(params: URLSearchParams): QAParams {
     reflectionScatter,
     reliefRefine: !params.has("reliefrefine") || qaFlag(params.get("reliefrefine")),
     terrainMesh,
+    terrainWorker: !params.has("terrainworker") || qaFlag(params.get("terrainworker")),
     shoreWetFade: !params.has("shorewetfade") || qaFlag(params.get("shorewetfade")),
     depthSmoothing: !params.has("depthsmooth") || qaFlag(params.get("depthsmooth")),
     depthBreakup: !params.has("depthbreakup") || qaFlag(params.get("depthbreakup")),
