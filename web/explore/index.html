@@ -16,7 +16,17 @@
       </header>
       <div class="orientation" aria-hidden="true"><span id="heading">N · 0°</span></div>
       <div class="pill"><span class="sigil" aria-hidden="true"></span><span id="mode">Flug</span></div>
+      <div id="flight-hud" class="panel" hidden aria-hidden="true">
+        <span class="flight-metric"><small>TEMPO</small><strong id="flight-speed">0 km/h</strong></span>
+        <span class="flight-metric"><small>HÖHE</small><strong id="flight-alt">0 m</strong></span>
+        <span class="flight-phase" id="flight-phase">BODEN</span>
+      </div>
       <div class="reticle" aria-hidden="true"></div>
+      <div id="interact-prompt" aria-live="polite"></div>
+      <div id="weapon-panel" class="panel" hidden aria-hidden="true">
+        <div id="ammo">24 <small>/ 24</small></div>
+        <div id="weapon-state">bereit</div>
+      </div>
       <p id="status" role="status">Startkachel wird geladen …</p>
       <footer class="overlay-footer">
         <section class="panel control-panel" aria-label="Steuerung">
@@ -24,14 +34,13 @@
             <button type="button" id="toggle" disabled>Landen</button>
             <button type="button" id="reset" disabled>Zum Start</button>
           </div>
-          <div class="key-row">
+          <div class="key-row" id="keys-primary">
             <span><kbd>W A S D</kbd> Bewegen</span>
             <span><kbd>↑ ↓ ← →</kbd> Blick</span>
             <span><kbd>⇧</kbd> Tempo</span>
           </div>
-          <div class="key-row">
-            <span><kbd>F</kbd> Wechseln</span>
-            <span id="flight-controls"><kbd>Q E</kbd> Höhe</span>
+          <div class="key-row" id="keys-secondary">
+            <span id="keys-secondary-main"><span><kbd>F</kbd> Wechseln</span><span id="flight-controls"><kbd>Q E</kbd> Höhe</span></span>
             <span id="look-label">Klicken oder ziehen</span>
           </div>
         </section>

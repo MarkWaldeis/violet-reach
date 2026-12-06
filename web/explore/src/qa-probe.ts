@@ -5,6 +5,8 @@ import {
   type Texture,
 } from "three/webgpu";
 import type { CameraPose } from "./qa-params.ts";
+import type { AircraftSnapshot } from "./aircraft-controller.ts";
+import type { FpsPlayerSnapshot } from "./fps-player.ts";
 
 /** Frames without any load/LOD/pose change before __vr.ready turns true. */
 export const STABLE_FRAMES = 30;
@@ -62,10 +64,35 @@ export interface VRStats {
   frozen: boolean;
   load?: Record<string, number>;
 }
+export interface VRPlayerState {
+  ready: boolean;
+  inAircraft: boolean;
+  cameraBlend: number;
+  player: FpsPlayerSnapshot | null;
+  aircraft: AircraftSnapshot | null;
+}
+
+export interface VRPlayerProbe {
+  readonly ready: boolean;
+  state(): VRPlayerState;
+  enterAircraft(): boolean;
+  exitAircraft(): boolean;
+  startTakeoff(): boolean;
+  startLanding(force?: boolean): boolean;
+  setUnarmed(next: boolean): boolean;
+  fire(): boolean;
+  reload(): boolean;
+  setKeys(codes: string[]): void;
+  steer(dx: number, dy: number): void;
+  teleport(x: number, z: number, yaw?: number, pitch?: number): void;
+  teleportAircraft(x: number, y: number, z: number, yaw?: number): void;
+}
+
 export interface VRProbe {
   readonly ready: boolean;
   /** True when setCamera supports resetStreaming for order-independent still captures. */
   readonly canResetStreaming: boolean;
+  player?: VRPlayerProbe;
   stats(): VRStats;
   setCamera(x: number, y: number, z: number, yaw: number, pitch: number, options?: { agl?: boolean; resetStreaming?: boolean }): CameraPose;
   /** Resolves after the next rendered frame. */

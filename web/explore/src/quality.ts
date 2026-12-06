@@ -16,6 +16,7 @@ export const QUALITY_NAMES: readonly QualityName[] = ["low", "medium", "high", "
 export const DEFAULT_QUALITY: QualityName = "high";
 export const REFLECTION_LAYER = 1;
 export const SHADOW_PROXY_LAYER = 2;
+export const VIEWMODEL_LAYER = 3;
 
 // "high" is the unchanged pre-quality-switch behaviour.
 export const QUALITY: Readonly<Record<QualityName, Readonly<QualityLevel>>> = {

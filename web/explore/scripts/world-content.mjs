@@ -70,6 +70,22 @@ export function worldFiles(repo = root) {
   return scanWorldFiles(repo);
 }
 
+/**
+ * Interactive player & aircraft GLBs staged outside `assets/` and `web/` so they
+ * remain cleanly separated from the landscape asset-gate while still shipping in dev & build.
+ */
+export function playerAssetFiles(repo = root) {
+  const files = new Map();
+  const candidates = [
+    ["player/fps_viewmodel.glb", resolve(repo, "fps_assets/export/fps_viewmodel.glb")],
+    ["player/transporter.glb", resolve(repo, "Flugzeug/export/Transporter_GameReady_LOD1.glb")],
+  ];
+  for (const [name, path] of candidates) {
+    if (existsSync(path)) files.set(name, path);
+  }
+  return files;
+}
+
 /** Async middleware variant: the Python gate still has veto power, but does not block Node's event loop. */
 export async function worldFilesAsync(repo = root) {
   await gateCheckAsync(repo);
@@ -106,8 +122,33 @@ export function worldContent() {
       };
       // Start the Python gate during Vite startup instead of inside the first terrain/asset request.
       void files().catch(() => {});
+      const playerFiles = playerAssetFiles();
       server.middlewares.use(async (req, res, next) => {
         const name = decodeURIComponent((req.url ?? "").split("?")[0]).replace(/^\//, "");
+        if (name.startsWith("player/")) {
+          const path = playerFiles.get(name);
+          if (!path) { res.statusCode = 404; res.end(); return; }
+          try {
+            const info = await stat(path);
+            const etag = `W/"${info.size}-${Math.trunc(info.mtimeMs)}"`;
+            res.setHeader("ETag", etag);
+            res.setHeader("Cache-Control", "no-cache");
+            if (matchesETag(req.headers["if-none-match"], etag)) {
+              res.statusCode = 304;
+              res.end();
+              return;
+            }
+            res.setHeader("Content-Type", "model/gltf-binary");
+            res.setHeader("Content-Length", info.size);
+            if (req.method === "HEAD") res.end();
+            else await pipeline(createReadStream(path), res);
+          } catch (error) {
+            if (res.headersSent) { res.destroy(error); return; }
+            res.statusCode = 500;
+            res.end(String(error));
+          }
+          return;
+        }
         if (!/^(terrain\/|assets\/|hydrology\.json$|slice\.json$|placements\.json$)/.test(name)) return next();
         try {
           const path = (await files()).get(name);
@@ -149,6 +190,10 @@ export function worldContent() {
     buildStart() {
       if (!building) return;
       for (const [fileName, path] of worldFiles()) {
+        this.addWatchFile(path);
+        this.emitFile({ type: "asset", fileName, source: readFileSync(path) });
+      }
+      for (const [fileName, path] of playerAssetFiles()) {
         this.addWatchFile(path);
         this.emitFile({ type: "asset", fileName, source: readFileSync(path) });
       }

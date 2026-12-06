@@ -272,3 +272,19 @@ test("preloadSlice supports extra zone bounds and streams them at close LOD", as
   assert.ok(zoneTile.geometry.name.endsWith("LOD0"), `extra zone tile near camera uses LOD0, got ${zoneTile.geometry.name}`);
   terrain.dispose(); material.dispose();
 });
+
+test("exploreAllTerrain upgrades out-of-slice tiles directly under the player to LOD0 while keeping distant backdrop LOD3", async (t) => {
+  const m = { version: 1 as const, tilesX: 4, tilesZ: 1, tileSize: 512, samples: 65, originX: 0, originZ: 0, minHeight: 0, maxHeight: 100 };
+  t.mock.method(globalThis, "fetch", async () => new Response(new Uint16Array(m.samples ** 2).buffer));
+  const material = new MeshBasicMaterial();
+  const terrain = new TerrainStream(m, new URL("https://terrain.test/manifest.json"), material, { exploreAllTerrain: true });
+  await terrain.preloadSlice({ minX: 0, minZ: 0, maxX: 200, maxZ: 200 });
+  terrain.update(1800, 256, 0);
+  await setImmediate();
+  for (let i = 1; i <= 5; i++) terrain.update(1800, 256, i);
+  const underPlayer = terrain.group.children.find((child) => child.position.x === 1536 && child.castShadow) as Mesh | undefined;
+  const neighbor = terrain.group.children.find((child) => child.position.x === 1024 && child.castShadow) as Mesh | undefined;
+  assert.ok(underPlayer?.geometry.name.endsWith("LOD0"), `expected LOD0 under player, got ${underPlayer?.geometry.name}`);
+  assert.ok(neighbor?.geometry.name.endsWith("LOD1"), `expected LOD1 on close neighbor, got ${neighbor?.geometry.name}`);
+  terrain.dispose(); material.dispose();
+});

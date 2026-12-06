@@ -36,13 +36,90 @@ h1 { margin: 1px 0 0; font: 400 clamp(30px, 5vw, 53px)/1.12 Georgia, serif; lett
   background: repeating-linear-gradient(90deg, transparent 0 9px, #fff9 9px 10px);
 }
 .pill { position: absolute; top: 27px; right: 28px; display: flex; align-items: center; gap: 10px; min-width: 92px; justify-content: center; padding: 8px 13px; border: 1px solid var(--line); border-radius: 30px; background: var(--glass); pointer-events: none; }
-.reticle { position: absolute; top: 50%; left: 50%; width: 5px; height: 5px; transform: translate(-50%, -50%); border-radius: 50%; border: 1px solid #fff9; box-shadow: 0 0 5px #1b112c66; pointer-events: none; }
+.reticle { position: absolute; top: 50%; left: 50%; width: 5px; height: 5px; transform: translate(-50%, -50%); border-radius: 50%; border: 1px solid #fff9; box-shadow: 0 0 5px #1b112c66; pointer-events: none; transition: opacity 150ms ease, transform 150ms ease; }
+html[data-player="armed"] .reticle {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(235, 224, 255, 0.72);
+  box-shadow: 0 0 8px rgba(176, 128, 255, 0.55);
+}
+html[data-player="armed"] .reticle::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 3px;
+  height: 3px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: rgba(246, 238, 255, 0.92);
+}
+html[data-player="unarmed"] .reticle { opacity: 0.35; }
+html[data-player="flying"] .reticle { opacity: 0; }
+#interact-prompt {
+  position: absolute;
+  left: 50%;
+  bottom: 122px;
+  transform: translateX(-50%);
+  padding: 8px 15px 9px;
+  border: 1px solid rgba(217, 191, 255, 0.32);
+  border-radius: 999px;
+  background: var(--glass);
+  color: #f6efff;
+  font-size: 12.5px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 140ms ease;
+  white-space: nowrap;
+}
+#interact-prompt.visible { opacity: 1; }
+#weapon-panel {
+  position: absolute;
+  right: 27px;
+  bottom: 168px;
+  min-width: 148px;
+  border-left: 3px solid rgba(190, 143, 255, 0.92);
+  pointer-events: none;
+}
+#ammo { font-size: 24px; font-weight: 750; letter-spacing: 0.04em; line-height: 1; font-variant-numeric: tabular-nums; }
+#ammo small { color: #bdaee7; font-size: 13px; font-weight: 600; }
+#weapon-state { margin-top: 4px; color: #cdbcf4; font-size: 10.5px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; }
+#flight-hud {
+  position: absolute;
+  left: 50%;
+  top: 66px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 8px 16px;
+  border-radius: 999px;
+  pointer-events: none;
+}
+#flight-hud[hidden], #weapon-panel[hidden] { display: none; }
+.flight-metric { display: flex; align-items: baseline; gap: 6px; font-variant-numeric: tabular-nums; }
+.flight-metric small { color: #cbb9ec; font-size: 10px; font-weight: 700; letter-spacing: 0.1em; }
+.flight-metric strong { color: #f8f2ff; font-size: 13px; font-weight: 700; }
+.flight-phase {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(188, 135, 255, 0.22);
+  border: 1px solid rgba(217, 191, 255, 0.32);
+  color: #f0dfff;
+  font-size: 10px;
+  font-weight: 750;
+  letter-spacing: 0.11em;
+}
 #status { position: absolute; top: 50%; left: 50%; margin: 0; transform: translate(-50%, -50%); max-width: min(80%, 420px); border: 1px solid var(--line); background: #171b28; border-radius: 10px; padding: 12px 18px; text-align: center; }
 .overlay-footer { display: flex; justify-content: space-between; align-items: end; gap: 12px; position: absolute; inset: auto 27px 24px; pointer-events: none; }
 .panel { background: var(--glass); padding: 12px 15px; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 30px #08071033; }
 .button-row, .key-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .button-row { margin-bottom: 9px; }
 .key-row { gap: 12px; color: #e1dce8; font-size: 11px; }
+#keys-secondary-main { display: inline-flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .key-row + .key-row { margin-top: 5px; }
 kbd { color: #f5effd; font: 10px/1 system-ui, sans-serif; background: #ffffff15; border: 1px solid #ffffff26; border-radius: 3px; padding: 2px 4px; margin-right: 2px; }
 button { pointer-events: auto; border: 1px solid var(--line); border-radius: 6px; background: #ffffff13; color: inherit; padding: 5px 11px; cursor: pointer; font: 600 12px system-ui, sans-serif; }
@@ -63,6 +140,9 @@ button:disabled { opacity: 0.5; cursor: wait; }
   .masthead { top: 16px; left: 13px; }
   .pill { top: 16px; right: 13px; }
   .orientation { display: none; }
+  #flight-hud { top: 54px; gap: 10px; padding: 6px 12px; }
+  #weapon-panel { right: 12px; bottom: 168px; }
+  #interact-prompt { bottom: 146px; font-size: 11.5px; }
   .overlay-footer { flex-wrap: wrap; inset: auto 12px 12px; gap: 7px; }
   .panel { padding: 7px 9px; }
 }

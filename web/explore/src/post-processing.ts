@@ -154,14 +154,34 @@ export function createPostProcessing(
   camera: Camera,
   quality: QualityLevel,
   params: URLSearchParams,
+  overlay?: { scene: Scene; camera: Camera },
 ) {
   const config = resolvePostConfig(quality, params);
+  let overlayEnabled = false;
   if (!config.enabled) {
     return {
       config,
       enabled: false,
-      render: () => { renderer.render(scene, camera); },
       renderTarget: undefined,
+      setOverlayActive: (active: boolean) => {
+        overlayEnabled = active;
+        if (overlay) overlay.scene.visible = active;
+      },
+      render: () => {
+        renderer.render(scene, camera);
+        if (overlay && overlayEnabled) {
+          const prevAutoClear = renderer.autoClear;
+          const prevAutoClearColor = renderer.autoClearColor;
+          const prevAutoClearDepth = renderer.autoClearDepth;
+          renderer.autoClear = true;
+          renderer.autoClearColor = false;
+          renderer.autoClearDepth = true;
+          renderer.render(overlay.scene, overlay.camera);
+          renderer.autoClear = prevAutoClear;
+          renderer.autoClearColor = prevAutoClearColor;
+          renderer.autoClearDepth = prevAutoClearDepth;
+        }
+      },
       dispose: () => {},
     };
   }
@@ -272,6 +292,18 @@ export function createPostProcessing(
     colorOut = colorOut.mul(vig);
   }
 
+  // 6. Optional first-person viewmodel overlay composited via depth mask + additive glow
+  const overlayActive = uniform(0);
+  if (overlay) {
+    const overlayPass = pass(overlay.scene, overlay.camera, { samples: 1 } as never);
+    (overlayPass as unknown as { options: { samples?: number }; renderTarget: { samples: number } }).options.samples = 1;
+    (overlayPass as unknown as { renderTarget: { samples: number } }).renderTarget.samples = 1;
+    const vmColor = overlayPass.getTextureNode("output").rgb;
+    const vmDepth = overlayPass.getTextureNode("depth").r;
+    const vmOpaque = vmDepth.lessThan(0.9999).toFloat().mul(overlayActive);
+    colorOut = mix(colorOut.add(vmColor.mul(overlayActive)), vmColor, vmOpaque);
+  }
+
   const pipeline = new RenderPipeline(renderer, vec4(colorOut, 1.0));
 
   function updateSunUniforms() {
@@ -296,6 +328,10 @@ export function createPostProcessing(
     config,
     enabled: true,
     renderTarget: (scenePass as unknown as { renderTarget?: unknown }).renderTarget,
+    setOverlayActive: (active: boolean) => {
+      overlayActive.value = active ? 1 : 0;
+      if (overlay) overlay.scene.visible = active;
+    },
     render: () => {
       updateSunUniforms();
       pipeline.render();

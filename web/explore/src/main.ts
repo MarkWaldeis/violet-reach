@@ -1,6 +1,6 @@
 import "./style.css";
-import { PCFShadowMap, PerspectiveCamera, Scene, SRGBColorSpace, WebGPUCoordinateSystem, WebGPURenderer } from "three/webgpu";
-import { setupAtmosphere } from "./atmosphere.ts";
+import { MathUtils, PCFShadowMap, PerspectiveCamera, Scene, SRGBColorSpace, WebGPUCoordinateSystem, WebGPURenderer } from "three/webgpu";
+import { setupAtmosphere, SUN_COLOR_HEX, sunDirection } from "./atmosphere.ts";
 import { waitForCloudAtlas } from "./sky-bodies.ts";
 import { createPostProcessing, resolvePostConfig, resolveToneMapping } from "./post-processing.ts";
 import { terrainMaterial, terrainReflectionMaterial, waitForGroundTextures } from "./ground-material.ts";
@@ -8,7 +8,7 @@ import { Navigation } from "./navigation.ts";
 import { TerrainStream } from "./terrain-stream.ts";
 import { readJSON, sliceBoundsList, type Slice } from "./slice.ts";
 import { sliceAssets } from "./slice-content.ts";
-import { selectWater, type Hydrology } from "./hydrology.ts";
+import { selectWater, waterSampler, type Hydrology } from "./hydrology.ts";
 import { surfaceData } from "./surface-data.ts";
 import { waitForWaterTextures, waterSurface } from "./water.ts";
 import { bakeTerrainContacts } from "./terrain-contacts.ts";
@@ -24,6 +24,13 @@ import { FarVegetation, parseFarvegPayload, resolveFarvegOptions } from "./far-v
 import { createLandmarkEffects, hasLandmarkEffects, validateSliceEffects } from "./landmark-effects.ts";
 import { REFLECTION_LAYER } from "./quality.ts";
 import { shareInstancedPipelines } from "./pipeline-sharing.ts";
+import {
+  AIRCRAFT_INTERACT_DISTANCE,
+  smooth01,
+  TransporterAircraft,
+  type WaterSampler,
+} from "./aircraft-controller.ts";
+import { DEFAULT_VIEWMODEL_FOV, FpsPlayer, PLAYER_EYE_HEIGHT } from "./fps-player.ts";
 
 const stage = document.querySelector<HTMLElement>("#stage")!;
 const status = document.querySelector<HTMLElement>("#status")!;
@@ -32,6 +39,16 @@ const rendererLabel = document.querySelector<HTMLElement>("#backend")!;
 const coordinates = document.querySelector<HTMLElement>("#coordinates")!;
 const heading = document.querySelector<HTMLElement>("#heading")!;
 const flightControls = document.querySelector<HTMLElement>("#flight-controls")!;
+const keysPrimary = document.querySelector<HTMLElement>("#keys-primary")!;
+const keysSecondaryMain = document.querySelector<HTMLElement>("#keys-secondary-main")!;
+const interactPrompt = document.querySelector<HTMLElement>("#interact-prompt")!;
+const weaponPanel = document.querySelector<HTMLElement>("#weapon-panel")!;
+const ammoElement = document.querySelector<HTMLElement>("#ammo")!;
+const weaponStateElement = document.querySelector<HTMLElement>("#weapon-state")!;
+const flightHud = document.querySelector<HTMLElement>("#flight-hud")!;
+const flightSpeedElement = document.querySelector<HTMLElement>("#flight-speed")!;
+const flightAltElement = document.querySelector<HTMLElement>("#flight-alt")!;
+const flightPhaseElement = document.querySelector<HTMLElement>("#flight-phase")!;
 const terrainLabel = document.querySelector<HTMLElement>("#terrain-label")!;
 const telemetry = document.querySelector<HTMLElement>("#telemetry")!;
 const streamStatus = document.querySelector<HTMLElement>("#stream-status")!;
@@ -40,7 +57,8 @@ const toggle = document.querySelector<HTMLButtonElement>("#toggle")!;
 const reset = document.querySelector<HTMLButtonElement>("#reset")!;
 const params = new URLSearchParams(location.search);
 const controls = new Set([
-  "KeyW", "KeyA", "KeyS", "KeyD", "KeyQ", "KeyE", "KeyF", "KeyR",
+  "KeyW", "KeyA", "KeyS", "KeyD", "KeyQ", "KeyE", "KeyF", "KeyR", "KeyC", "KeyX",
+  "Digit1", "Digit2", "Space", "ControlLeft", "ControlRight",
   "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "ShiftLeft", "ShiftRight",
 ]);
 
@@ -65,6 +83,7 @@ function waterReflectionRenderTarget(water: { userData: Record<string, unknown> 
 async function main() {
   const qa = parseQAParams(params);
   const { quality } = qa;
+  const interactiveMode = params.has("player") || (!qa.cam && !params.has("noplayer"));
   if (!qa.hud) document.documentElement.dataset.hud = "off";
   if (qa.freeze) freezeWorldTime();
   const postWillRun = resolvePostConfig(quality, params).enabled;
@@ -96,7 +115,21 @@ async function main() {
   const scene = new Scene();
   const atmosphere = setupAtmosphere(scene, quality, qa.atmosphere);
   const camera = new PerspectiveCamera(qa.fov, 1, 0.25, 10000);
-  const post = createPostProcessing(renderer, scene, camera, quality, params);
+  const viewmodelScene = interactiveMode ? new Scene() : undefined;
+  const viewmodelCamera = interactiveMode ? new PerspectiveCamera(DEFAULT_VIEWMODEL_FOV, 16 / 9, 0.015, 12) : undefined;
+  if (viewmodelScene && viewmodelCamera) {
+    viewmodelCamera.rotation.order = "YXZ";
+    viewmodelScene.add(viewmodelCamera);
+    viewmodelScene.visible = false;
+  }
+  const post = createPostProcessing(
+    renderer,
+    scene,
+    camera,
+    quality,
+    params,
+    viewmodelScene && viewmodelCamera ? { scene: viewmodelScene, camera: viewmodelCamera } : undefined,
+  );
   const compileQueue = warmQueue(renderer, scene, camera, (name, ms) => { loadStages[`compile:${name}`] = ms; });
   let slice: Slice | undefined;
   if (!params.has("demo") && !params.has("terrain")) {
@@ -115,7 +148,12 @@ async function main() {
   compileQueue.add(atmosphere.clouds, "sky");
   const groundMaterial = terrainMaterial(undefined, undefined, { shoreSubmergedFade: qa.shoreWetFade });
   const reflTerrainMaterial = terrainReflectionMaterial();
-  const terrain = await TerrainStream.open(new URL(manifest, location.href), groundMaterial, { reliefRefine: qa.reliefRefine, terrainMesh: qa.terrainMesh, reflectionMaterial: reflTerrainMaterial });
+  const terrain = await TerrainStream.open(new URL(manifest, location.href), groundMaterial, {
+    reliefRefine: qa.reliefRefine,
+    terrainMesh: qa.terrainMesh,
+    reflectionMaterial: reflTerrainMaterial,
+    exploreAllTerrain: interactiveMode,
+  });
   mark("terrainOpen");
   scene.add(terrain.group);
   compileQueue.add(terrain.group, "terrain");
@@ -138,6 +176,7 @@ async function main() {
   let assetsPromise: ReturnType<typeof sliceAssets> | undefined;
   let farvegPayloadPromise: Promise<unknown> | undefined;
   let grassSamplerPromise: ReturnType<typeof GrassMacroSampler.load> | undefined;
+  let waterLevelAt: WaterSampler = () => undefined;
   if (slice) {
     status.textContent = "Ausschnitt und freigegebene Objekte werden geladen …";
     terrain.manifest.spawn = slice.spawn[params.has("walk") ? "walk" : "fly"];
@@ -148,6 +187,14 @@ async function main() {
     await terrain.preloadSlice(slice.bounds, slice.zones?.map((z) => z.bounds));
     const [hydrology, placementDocument] = await Promise.all([hydrologyPromise, placementsPromise]);
     mark("sliceData");
+    const allSegments = hydrology.rivers.flatMap((river) =>
+      river.polyline.slice(1).map((b, idx) => ({ a: river.polyline[idx], b })),
+    );
+    const fullWaterSampler = waterSampler({ lakes: hydrology.lakes, segments: allSegments });
+    waterLevelAt = (x, z) => {
+      const sample = fullWaterSampler(x, z);
+      return sample.lakeDistance <= 0 || sample.distance <= 0 ? sample.height : undefined;
+    };
     const region = selectWater(hydrology, slice.bounds);
     const surfaceHeightsPromise = terrain.preloadHeights(region.bounds, 16);
     surfaceHeightsPromise.catch(() => {});
@@ -194,17 +241,96 @@ async function main() {
     scene.add(landmarkEffects.group);
     compileQueue.add(landmarkEffects.group, "landmarks");
   }
+  const worldBounds = {
+    minX: terrain.manifest.originX,
+    minZ: terrain.manifest.originZ,
+    maxX: terrain.manifest.originX + terrain.manifest.tileSize * terrain.manifest.tilesX,
+    maxZ: terrain.manifest.originZ + terrain.manifest.tileSize * terrain.manifest.tilesZ,
+  };
+  const demoCenterX = (worldBounds.minX + worldBounds.maxX) * 0.5;
+  const demoCenterZ = (worldBounds.minZ + worldBounds.maxZ) * 0.5;
+  const spawnPlayer = slice
+    ? { x: 432.0, z: 1518.0, yaw: -1.66, pitch: -0.02 }
+    : { x: demoCenterX, z: demoCenterZ, yaw: 0.0, pitch: -0.02 };
+  const spawnAircraft = slice
+    ? { x: 445.0, z: 1521.0, yaw: -1.22 }
+    : { x: demoCenterX + 7.0, z: demoCenterZ - 12.0, yaw: -0.5 };
+
+  const groundAt = (x: number, z: number) => terrain.fullHeightAt(x, z) ?? terrain.heightAt(x, z);
+  const mirrorFrustum = reflectionPlaneY !== undefined && !params.has("nowater") && !qaFlag(params.get("noreflection")) ? new HorizontalMirrorFrustum() : undefined;
+  const nav = new Navigation(camera, terrain.manifest, (x, z) => terrain.heightAt(x, z));
+  const { position } = camera;
+  let ready = false;
+  let failed = false;
+  let pose = qa.cam ? { ...qa.cam, agl: qa.agl } : undefined;
+
+  let fpsPlayer: FpsPlayer | undefined;
+  let aircraft: TransporterAircraft | undefined;
+  let playerSystemsReady = false;
+  let cameraBlend = 0;
+  let unarmedBeforeAircraft = false;
+  let mouseDown = false;
+
+  const aircraftPromise = interactiveMode
+    ? TransporterAircraft.load({
+      bounds: worldBounds,
+      maxHeight: terrain.manifest.maxHeight,
+      groundAt,
+      waterLevelAt,
+      renderer,
+      startX: spawnAircraft.x,
+      startZ: spawnAircraft.z,
+      startYaw: spawnAircraft.yaw,
+    })
+    : undefined;
+  aircraftPromise?.catch(() => {});
+
+  const fpsPlayerPromise = interactiveMode
+    ? FpsPlayer.load({
+      mainScene: scene,
+      viewmodelScene,
+      viewmodelCamera,
+      bounds: worldBounds,
+      groundAt,
+      waterLevelAt,
+      renderer,
+      sunDirection,
+      sunColor: SUN_COLOR_HEX,
+      startX: spawnPlayer.x,
+      startZ: spawnPlayer.z,
+      startYaw: spawnPlayer.yaw,
+      startPitch: spawnPlayer.pitch,
+      aspect: Math.max(1, stage.clientWidth) / Math.max(1, stage.clientHeight),
+    })
+    : undefined;
+  fpsPlayerPromise?.catch(() => {});
+
   let assets: Awaited<ReturnType<typeof sliceAssets>> | undefined;
   let farveg: FarVegetation | undefined;
   let grass: GrassSystem | undefined;
   let worldSystemsComplete = false;
   const worldSystemsPromise = (async () => {
-    const loadedAssets = assetsPromise ? await assetsPromise : undefined;
+    const [loadedAssets, loadedAircraft, loadedPlayer] = await Promise.all([
+      assetsPromise ?? Promise.resolve(undefined),
+      aircraftPromise ?? Promise.resolve(undefined),
+      fpsPlayerPromise ?? Promise.resolve(undefined),
+    ]);
     if (loadedAssets) {
       assets = loadedAssets;
       scene.add(assets.group);
       compileQueue.add(assets.group, "assets");
     }
+    if (loadedAircraft) {
+      aircraft = loadedAircraft;
+      aircraft.parkAt(spawnAircraft.x, spawnAircraft.z, spawnAircraft.yaw);
+      scene.add(aircraft.root);
+      compileQueue.add(aircraft.root, "aircraft");
+    }
+    if (loadedPlayer) {
+      fpsPlayer = loadedPlayer;
+      fpsPlayer.teleport(spawnPlayer.x, spawnPlayer.z, spawnPlayer.yaw, spawnPlayer.pitch);
+    }
+    if (interactiveMode) playerSystemsReady = true;
     mark("assets");
     if (slice && !params.has("nofarveg")) {
       status.textContent = "Fernvegetation wird geladen …";
@@ -232,16 +358,24 @@ async function main() {
     status.textContent = `Weltobjekte konnten nicht geladen werden: ${error instanceof Error ? error.message : error}`;
     console.error("Weltsysteme konnten nicht geladen werden", error);
   });
-  const mirrorFrustum = reflectionPlaneY !== undefined && !params.has("nowater") && !qaFlag(params.get("noreflection")) ? new HorizontalMirrorFrustum() : undefined;
-  const nav = new Navigation(camera, terrain.manifest, (x, z) => terrain.heightAt(x, z));
-  const { position } = camera;
-  let ready = false;
-  let failed = false;
-  let pose = qa.cam ? { ...qa.cam, agl: qa.agl } : undefined;
-  const groundAt = (x: number, z: number) => terrain.fullHeightAt(x, z) ?? terrain.heightAt(x, z);
   // ?cam / __vr.setCamera: apply once the ground below the camera is known; no spawn lift.
   function applyPose() {
-    if (!pose) return nav.liftToSpawnHeight(params.has("walk"));
+    if (!pose) {
+      if (interactiveMode) {
+        const ground = groundAt(spawnPlayer.x, spawnPlayer.z);
+        if (ground === undefined) {
+          camera.position.set(spawnPlayer.x, camera.position.y, spawnPlayer.z);
+          return false;
+        }
+        const waterY = waterLevelAt(spawnPlayer.x, spawnPlayer.z);
+        const floorY = Math.max(ground, waterY !== undefined ? waterY - 0.55 : -Infinity);
+        nav.setPose(spawnPlayer.x, floorY + PLAYER_EYE_HEIGHT, spawnPlayer.z, spawnPlayer.yaw, spawnPlayer.pitch, "walk");
+        fpsPlayer?.teleport(spawnPlayer.x, spawnPlayer.z, spawnPlayer.yaw, spawnPlayer.pitch);
+        aircraft?.parkAt(spawnAircraft.x, spawnAircraft.z, spawnAircraft.yaw);
+        return true;
+      }
+      return nav.liftToSpawnHeight(params.has("walk"));
+    }
     const ground = groundAt(pose.x, pose.z);
     if (ground === undefined) {
       camera.position.set(pose.x, camera.position.y, pose.z); // stream the tiles under the requested pose first
@@ -257,13 +391,52 @@ async function main() {
     renderer.setSize(clientWidth, Math.max(1, clientHeight));
     camera.aspect = clientWidth / Math.max(1, clientHeight);
     camera.updateProjectionMatrix();
+    fpsPlayer?.setAspect(camera.aspect);
     atmosphere.resize();
   }
   new ResizeObserver(resize).observe(stage);
   resize();
 
+  function enterAircraft(): boolean {
+    if (!interactiveMode || !aircraft || !fpsPlayer || aircraft.inAircraft || aircraft.state !== "grounded") return false;
+    if (aircraft.horizontalDistanceTo(fpsPlayer.position.x, fpsPlayer.position.z) > AIRCRAFT_INTERACT_DISTANCE) return false;
+    unarmedBeforeAircraft = fpsPlayer.unarmedMode;
+    fpsPlayer.setUnarmedMode(true);
+    mouseDown = false;
+    return aircraft.enter();
+  }
+
+  function exitAircraft(): boolean {
+    if (!interactiveMode || !aircraft || !fpsPlayer || !aircraft.inAircraft || aircraft.state !== "grounded") return false;
+    const spot = aircraft.exit();
+    if (!spot) return false;
+    fpsPlayer.teleport(spot.x, spot.z, spot.yaw, 0);
+    fpsPlayer.setUnarmedMode(unarmedBeforeAircraft);
+    return true;
+  }
+
+  function handleAircraftInteraction() {
+    if (!interactiveMode || !aircraft) return;
+    if (aircraft.inAircraft) {
+      if (aircraft.state === "grounded") exitAircraft();
+      else if (aircraft.state === "flying") aircraft.startLanding();
+      return;
+    }
+    enterAircraft();
+  }
+
   function resetView() {
     pose = undefined;
+    mouseDown = false;
+    nav.keys.clear();
+    if (interactiveMode) {
+      cameraBlend = 0;
+      camera.fov = qa.fov;
+      camera.updateProjectionMatrix();
+      aircraft?.parkAt(spawnAircraft.x, spawnAircraft.z, spawnAircraft.yaw);
+      fpsPlayer?.teleport(spawnPlayer.x, spawnPlayer.z, spawnPlayer.yaw, spawnPlayer.pitch);
+      fpsPlayer?.setUnarmedMode(false);
+    }
     nav.reset();
     ready = false;
     failed = false;
@@ -273,31 +446,66 @@ async function main() {
     canvas.focus();
   }
   toggle.addEventListener("click", () => {
-    if (ready) nav.toggle();
+    if (!ready) return;
+    if (interactiveMode) {
+      if (!aircraft?.inAircraft) enterAircraft();
+      else if (aircraft.state === "grounded") aircraft.startTakeoff();
+      else if (aircraft.state === "flying") aircraft.startLanding();
+    } else {
+      nav.toggle();
+    }
     canvas.focus();
   });
   reset.addEventListener("click", resetView);
   addEventListener("keydown", (e) => {
     if (!controls.has(e.code) || e.ctrlKey || e.metaKey || e.altKey) return;
-    if (e.target instanceof HTMLButtonElement && e.code !== "KeyF" && e.code !== "KeyR") return;
+    if (e.target instanceof HTMLButtonElement && e.code !== "KeyF" && e.code !== "KeyR" && e.code !== "KeyE") return;
     e.preventDefault();
     nav.keys.add(e.code);
-    if (!e.repeat && e.code === "KeyF" && ready) nav.toggle();
-    if (!e.repeat && e.code === "KeyR") resetView();
+    if (!e.repeat && ready) {
+      if (interactiveMode) {
+        if (e.code === "KeyE") handleAircraftInteraction();
+        else if (e.code === "KeyR" && !aircraft?.inAircraft) fpsPlayer?.startReload();
+        else if (e.code === "KeyX" && !aircraft?.inAircraft && fpsPlayer) fpsPlayer.setUnarmedMode(!fpsPlayer.unarmedMode);
+        else if (e.code === "Digit1" && !aircraft?.inAircraft) fpsPlayer?.setUnarmedMode(false);
+        else if (e.code === "Digit2" && !aircraft?.inAircraft) fpsPlayer?.setUnarmedMode(true);
+      } else {
+        if (e.code === "KeyF") nav.toggle();
+        if (e.code === "KeyR") resetView();
+      }
+    }
   });
   addEventListener("keyup", (e) => nav.keys.delete(e.code));
-  addEventListener("blur", () => nav.keys.clear());
-  document.addEventListener("visibilitychange", () => nav.keys.clear());
+  addEventListener("blur", () => {
+    nav.keys.clear();
+    mouseDown = false;
+    aircraft?.silenceAudio();
+  });
+  document.addEventListener("visibilitychange", () => {
+    nav.keys.clear();
+    mouseDown = false;
+    aircraft?.silenceAudio();
+  });
 
   let dragging = false, moved = false;
   canvas.addEventListener("pointerdown", (e) => {
-    if (e.button !== 0 || document.pointerLockElement === canvas) return;
+    if (e.button !== 0) return;
+    if (document.pointerLockElement === canvas) {
+      if (interactiveMode && ready && !aircraft?.inAircraft && fpsPlayer) {
+        mouseDown = true;
+        fpsPlayer.tryFire(camera);
+      }
+      return;
+    }
     canvas.focus();
     dragging = true;
     moved = false;
     canvas.setPointerCapture(e.pointerId);
   });
   canvas.addEventListener("lostpointercapture", () => { dragging = false; });
+  addEventListener("mouseup", (e) => {
+    if (e.button === 0) mouseDown = false;
+  });
   canvas.addEventListener("click", () => {
     if (moved || document.pointerLockElement === canvas) return;
     try {
@@ -309,12 +517,21 @@ async function main() {
   document.addEventListener("pointerlockchange", () => {
     const locked = document.pointerLockElement === canvas;
     lockLabel.textContent = locked ? "Esc löst Maus" : "Klicken oder ziehen";
-    if (!locked) nav.keys.clear();
+    if (!locked) {
+      nav.keys.clear();
+      mouseDown = false;
+    }
   });
   addEventListener("mousemove", (e) => {
     if (document.pointerLockElement === canvas || dragging) {
       if (e.movementX || e.movementY) moved = true;
-      if (ready) nav.look(e.movementX * 0.0025, e.movementY * 0.0025);
+      if (!ready) return;
+      if (interactiveMode && playerSystemsReady) {
+        if (aircraft?.inAircraft) aircraft.steer(e.movementX, e.movementY);
+        else fpsPlayer?.look(e.movementX, e.movementY);
+      } else {
+        nav.look(e.movementX * 0.0025, e.movementY * 0.0025);
+      }
     }
   });
   document.addEventListener("pointerlockerror", () => { lockLabel.textContent = "Ziehen oder Pfeiltasten"; });
@@ -326,21 +543,26 @@ async function main() {
       loadStages["bg:rtinPrewarm"] = Math.round(performance.now() - loadStart);
       await waitForCloudAtlas();
       loadStages["bg:cloudAtlas"] = Math.round(performance.now() - loadStart);
+      const advanceFrame = () => (renderer as unknown as { _nodes?: { nodeFrame?: { update?: () => void } } })._nodes?.nodeFrame?.update?.();
+      await worldSystemsPromise;
+      await compileQueue.idle();
+      mark("compileQueue");
+      if (fpsPlayer) await fpsPlayer.warmup(renderer);
       const warmPos = camera.position.clone();
       const warmQuat = camera.quaternion.clone();
       camera.position.set(500, 260, 1500);
       camera.lookAt(900, 180, 1900);
       camera.updateMatrixWorld(true);
       atmosphere.update(camera);
-      const advanceFrame = () => (renderer as unknown as { _nodes?: { nodeFrame?: { update?: () => void } } })._nodes?.nodeFrame?.update?.();
-      await worldSystemsPromise;
-      await compileQueue.idle();
-      mark("compileQueue");
       const reflectionTarget = waterReflectionRenderTarget(waterGroup, camera);
       if (reflectionTarget) {
         const reflectionStart = performance.now();
         await compileSceneLayerTarget(renderer, scene, camera, reflectionTarget, REFLECTION_LAYER);
         loadStages["compile:reflection"] = Math.round(performance.now() - reflectionStart);
+      }
+      if (fpsPlayer) {
+        fpsPlayer.syncOverlayCamera(camera);
+        post.setOverlayActive(true);
       }
       await warmScene(renderer, scene, camera, () => {
         post.render();
@@ -352,6 +574,10 @@ async function main() {
       camera.quaternion.copy(warmQuat);
       camera.updateMatrixWorld(true);
       atmosphere.update(camera);
+      if (fpsPlayer) {
+        fpsPlayer.syncOverlayCamera(camera);
+        post.setOverlayActive(!aircraft?.inAircraft);
+      }
       stage2Complete = true;
       loadStages.stage2Complete = Math.round(performance.now() - loadStart);
     } catch (error) {
@@ -415,8 +641,47 @@ async function main() {
     },
     frame: () => new Promise((resolve) => { waiting.push(resolve); }),
     drive(callback) { driver = callback ?? undefined; },
+    ...(interactiveMode ? {
+      player: {
+        get ready() { return ready && playerSystemsReady; },
+        state: () => ({
+          ready: ready && playerSystemsReady,
+          inAircraft: aircraft?.inAircraft ?? false,
+          cameraBlend,
+          player: fpsPlayer?.snapshot() ?? null,
+          aircraft: aircraft?.snapshot() ?? null,
+        }),
+        enterAircraft: () => enterAircraft(),
+        exitAircraft: () => exitAircraft(),
+        startTakeoff: () => aircraft?.startTakeoff() ?? false,
+        startLanding: (force = false) => aircraft?.startLanding(force) ?? false,
+        setUnarmed: (next: boolean) => fpsPlayer?.setUnarmedMode(next) ?? false,
+        fire: () => (fpsPlayer && !aircraft?.inAircraft ? fpsPlayer.tryFire(camera, true) : false),
+        reload: () => (fpsPlayer && !aircraft?.inAircraft ? fpsPlayer.startReload() : false),
+        setKeys: (codes: string[]) => {
+          nav.keys.clear();
+          for (const code of codes) nav.keys.add(code);
+        },
+        steer: (dx: number, dy: number) => {
+          if (aircraft?.inAircraft) aircraft.steer(dx, dy);
+          else fpsPlayer?.look(dx, dy);
+        },
+        teleport: (x: number, z: number, nextYaw?: number, nextPitch?: number) => {
+          fpsPlayer?.teleport(x, z, nextYaw, nextPitch);
+        },
+        teleportAircraft: (x: number, y: number, z: number, nextYaw?: number) => {
+          aircraft?.setPosition(x, y, z, nextYaw);
+        },
+      },
+    } : {}),
   };
   window.__vr = probe;
+
+  let prevPromptText = "";
+  let prevHudState = "";
+  let prevAmmoText = "";
+  let prevWeaponStateText = "";
+  let prevControlMode = "";
   renderer.setAnimationLoop((now) => {
     const cpuStart = performance.now();
     const frameMs = now - last;
@@ -426,7 +691,9 @@ async function main() {
     const terrainStart = performance.now();
     terrain.update(position.x, position.z, now);
     const grassStart = performance.now();
-    grass?.update(position.x, position.z, position.y);
+    if (!(interactiveMode && aircraft?.inAircraft && aircraft.speed > 20)) {
+      grass?.update(position.x, position.z, position.y);
+    }
     const grassDone = performance.now();
     if (!ready && !failed) {
       ready = applyPose();
@@ -439,7 +706,33 @@ async function main() {
         status.textContent = "Startkachel fehlt. Prüfe die Höhenkartendateien und lade neu.";
       }
     }
-    if (ready) nav.update(dt);
+    if (ready) {
+      if (interactiveMode && playerSystemsReady && fpsPlayer && aircraft) {
+        if (mouseDown && document.pointerLockElement === canvas && !aircraft.inAircraft) {
+          fpsPlayer.tryFire(camera);
+        }
+        fpsPlayer.update(dt, nav.keys, !aircraft.inAircraft, {
+          x: aircraft.root.position.x,
+          z: aircraft.root.position.z,
+          yaw: aircraft.yaw,
+          active: aircraft.state === "grounded",
+        });
+        aircraft.update(dt, nav.keys);
+        aircraft.updateCamera(dt);
+
+        cameraBlend = MathUtils.damp(cameraBlend, aircraft.inAircraft ? 1 : 0, 3.1, dt);
+        const blend = smooth01(cameraBlend);
+        camera.position.lerpVectors(fpsPlayer.cameraPosition, aircraft.chasePosition, blend);
+        camera.quaternion.slerpQuaternions(fpsPlayer.cameraQuaternion, aircraft.chaseQuaternion, blend);
+        const nextFov = qa.fov + aircraft.chaseFovOffset * blend;
+        if (Math.abs(camera.fov - nextFov) > 0.01) {
+          camera.fov = nextFov;
+          camera.updateProjectionMatrix();
+        }
+      } else {
+        nav.update(dt);
+      }
+    }
     const farvegStart = performance.now();
     farveg?.update(camera, now);
     const farvegMs = performance.now() - farvegStart;
@@ -453,6 +746,12 @@ async function main() {
     reflectionStats.triangles = 0;
     reflectionStats.drawCalls = 0;
     reflectionSample = null;
+    if (interactiveMode && playerSystemsReady && fpsPlayer) {
+      fpsPlayer.syncOverlayCamera(camera);
+      post.setOverlayActive(smooth01(cameraBlend) < 0.42);
+    } else {
+      post.setOverlayActive(false);
+    }
     post.render();
     const renderDone = performance.now();
     frames++;
@@ -482,6 +781,84 @@ async function main() {
       for (const resolve of resolved) resolve(record);
     }
 
+    if (interactiveMode && playerSystemsReady && fpsPlayer && aircraft) {
+      const inShip = aircraft.inAircraft;
+      const hudState = inShip ? "flying" : fpsPlayer.unarmedMode ? "unarmed" : "armed";
+      if (hudState !== prevHudState) {
+        document.documentElement.dataset.player = hudState;
+        weaponPanel.hidden = hudState !== "armed";
+        flightHud.hidden = !inShip;
+        prevHudState = hudState;
+      }
+
+      if (hudState === "armed") {
+        const ammoText = `${fpsPlayer.ammo} <small>/ 24</small>`;
+        if (ammoText !== prevAmmoText) {
+          ammoElement.innerHTML = ammoText;
+          prevAmmoText = ammoText;
+        }
+        const ws = fpsPlayer.weaponState;
+        if (ws !== prevWeaponStateText) {
+          weaponStateElement.textContent = ws;
+          prevWeaponStateText = ws;
+        }
+      }
+
+      let promptText = "";
+      if (ready) {
+        if (!inShip) {
+          if (aircraft.state === "grounded" && aircraft.horizontalDistanceTo(fpsPlayer.position.x, fpsPlayer.position.z) <= AIRCRAFT_INTERACT_DISTANCE) {
+            promptText = "E — in den Transporter einsteigen";
+          }
+        } else if (aircraft.state === "grounded") {
+          promptText = "W / Space — abheben · E — aussteigen";
+        } else if (aircraft.state === "takingOff") {
+          promptText = "Senkrechtstart läuft …";
+        } else if (aircraft.state === "landing") {
+          promptText = "Landung läuft …";
+        } else if (aircraft.activeHint) {
+          promptText = aircraft.activeHint;
+        } else if (aircraft.canLand) {
+          promptText = "E — landen";
+        }
+      }
+      if (promptText !== prevPromptText) {
+        interactPrompt.textContent = promptText;
+        interactPrompt.classList.toggle("visible", promptText.length > 0);
+        prevPromptText = promptText;
+      }
+
+      if (inShip) {
+        const kmh = Math.round(aircraft.speed * 3.6);
+        const aglMeters = Math.max(0, Math.round(aircraft.agl ?? 0));
+        flightSpeedElement.textContent = `${kmh} km/h`;
+        flightAltElement.textContent = `${aglMeters} m`;
+        flightPhaseElement.textContent = aircraft.state === "grounded"
+          ? "BODEN"
+          : aircraft.state === "takingOff"
+            ? "START"
+            : aircraft.state === "landing"
+              ? "LANDUNG"
+              : (nav.keys.has("ShiftLeft") || nav.keys.has("ShiftRight")) && aircraft.speed > 38
+                ? "BOOST"
+                : aircraft.speed > 11
+                  ? "REISEFLUG"
+                  : "SCHWEBEFLUG";
+      }
+
+      const nextControlMode = inShip ? "ship" : "foot";
+      if (nextControlMode !== prevControlMode) {
+        prevControlMode = nextControlMode;
+        if (nextControlMode === "ship") {
+          keysPrimary.innerHTML = '<span><kbd>W S</kbd> Schub/Bremse</span><span><kbd>A D</kbd> Kurve/Schweben</span><span><kbd>⇧</kbd> Boost</span>';
+          keysSecondaryMain.innerHTML = '<span><kbd>Space</kbd><kbd>C</kbd> Höhe</span><span><kbd>E</kbd> Aussteigen/Landen</span>';
+        } else {
+          keysPrimary.innerHTML = '<span><kbd>W A S D</kbd> Laufen</span><span><kbd>Space</kbd> Springen</span><span><kbd>⇧</kbd> Sprint</span>';
+          keysSecondaryMain.innerHTML = '<span><kbd>LMB</kbd> <kbd>R</kbd> Schießen/Laden</span><span><kbd>X</kbd> Hände · <kbd>E</kbd> Fliegen</span>';
+        }
+      }
+    }
+
     if (now - hudAt < 250) return;
     const ground = terrain.heightAt(position.x, position.z);
     const fmt = (n: number) => Math.round(n).toLocaleString("de-DE");
@@ -489,9 +866,22 @@ async function main() {
     const direction = ["N", "NO", "O", "SO", "S", "SW", "W", "NW"][Math.round(azimuth / 45) % 8];
     heading.textContent = `${direction} · ${Math.round(azimuth) % 360}°`;
     coordinates.textContent = `X ${fmt(position.x)} · Z ${fmt(position.z)} · ${ground === undefined ? "—" : fmt(position.y - ground)} m über Grund`;
-    mode.textContent = nav.landing ? "Landung" : nav.mode === "fly" ? "Flug" : "Zu Fuß";
-    toggle.textContent = nav.mode === "fly" ? "Landen" : "Abheben";
-    flightControls.hidden = nav.mode !== "fly";
+    if (interactiveMode && aircraft) {
+      if (aircraft.inAircraft) {
+        mode.textContent = aircraft.state === "landing" ? "Landung" : aircraft.state === "takingOff" ? "Start" : aircraft.state === "grounded" ? "Transporter" : "Flug";
+        toggle.textContent = aircraft.state === "grounded" ? "Starten" : "Landen";
+      } else {
+        mode.textContent = fpsPlayer?.unarmedMode ? "Hände" : "Pulse Rifle";
+        toggle.textContent = aircraft.state === "grounded" && fpsPlayer && aircraft.horizontalDistanceTo(fpsPlayer.position.x, fpsPlayer.position.z) <= AIRCRAFT_INTERACT_DISTANCE
+          ? "Einsteigen"
+          : "Zu Fuß";
+      }
+      flightControls.hidden = true;
+    } else {
+      mode.textContent = nav.landing ? "Landung" : nav.mode === "fly" ? "Flug" : "Zu Fuß";
+      toggle.textContent = nav.mode === "fly" ? "Landen" : "Abheben";
+      flightControls.hidden = nav.mode !== "fly";
+    }
 
     const { lods, total, failed: missing, pending } = terrain.stats;
     const loaded = lods.reduce((a, b) => a + b, 0);

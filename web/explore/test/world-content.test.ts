@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
-import { worldFiles } from "../scripts/world-content.mjs";
+import { playerAssetFiles, worldFiles } from "../scripts/world-content.mjs";
 import { pathMask } from "../src/hydrology.ts";
 import { decodeTile, sampleTile, tileKey, worldTile, type TerrainManifest } from "../src/heightfield.ts";
 import type { Slice } from "../src/slice.ts";
@@ -436,4 +436,15 @@ test("world content rejects non-exported and unknown assets, empty placements wo
     write("tools/vr.py", "raise SystemExit(1)\n");
     assert.throws(() => worldFiles(repo), /Command failed/);
   } finally { rmSync(repo, { recursive: true, force: true }); }
+});
+
+test("playerAssetFiles serves fps_viewmodel and transporter GLBs without altering gated worldFiles", () => {
+  const playerFiles = playerAssetFiles();
+  assert.equal(playerFiles.size, 2);
+  for (const key of ["player/fps_viewmodel.glb", "player/transporter.glb"]) {
+    const filePath = playerFiles.get(key);
+    assert.ok(filePath, `missing ${key}`);
+    const header = readFileSync(filePath).subarray(0, 4).toString("ascii");
+    assert.equal(header, "glTF", `${key} must be a valid GLB`);
+  }
 });

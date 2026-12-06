@@ -20,6 +20,8 @@ export interface TerrainStreamOptions {
   terrainMesh?: "rtin" | "grid";
   /** Permanent material for reflection-only terrain proxies; defaults to the main terrain material. */
   reflectionMaterial?: Material;
+  /** Upgrade out-of-slice tiles right under/around the player to crisp close LODs for full-map flight and walking. */
+  exploreAllTerrain?: boolean;
 }
 
 interface Tile {
@@ -58,6 +60,7 @@ export class TerrainStream {
   #coldLOD = false;
   #reliefRefine: boolean;
   #terrainMesh: "rtin" | "grid";
+  #exploreAllTerrain: boolean;
   #tileKeys = new Map<number, Map<number, string>>();
   #rtinPrewarmQueue: { tile: Tile; lod: number; id: string }[] = [];
   #rtinPrewarmQueueStart = 0;
@@ -72,6 +75,7 @@ export class TerrainStream {
     this.#reflectionMaterial = options.reflectionMaterial ?? material;
     this.#reliefRefine = options.reliefRefine ?? true;
     this.#terrainMesh = options.terrainMesh ?? "rtin";
+    this.#exploreAllTerrain = options.exploreAllTerrain ?? false;
   }
 
   static async open(url: URL, material: Material, options: TerrainStreamOptions = {}) {
@@ -192,9 +196,19 @@ export class TerrainStream {
         const inSlice = this.#tileIntersectsSlice(coords);
         const chosenLOD = chooseLOD(distance, coldLOD ? undefined : tile.lod);
         tile.distanceM = distance;
-        tile.baseLOD = this.#slice && !inSlice
-          ? this.#pinned.has(key) ? Math.max(1, chosenLOD) : 3
-          : chosenLOD;
+        if (this.#slice && !inSlice) {
+          if (this.#pinned.has(key)) {
+            tile.baseLOD = Math.max(1, chosenLOD);
+          } else if (this.#exploreAllTerrain && distance === 0) {
+            tile.baseLOD = 0;
+          } else if (this.#exploreAllTerrain && distance < 350) {
+            tile.baseLOD = Math.max(1, chosenLOD);
+          } else {
+            tile.baseLOD = 3;
+          }
+        } else {
+          tile.baseLOD = chosenLOD;
+        }
         tile.wantedLOD = this.#withReliefRefine(tile, coldLOD ? undefined : tile.lod);
         if (tile.data) this.#scheduleRtinPrewarm(tile);
         wanted.set(key, tile);
