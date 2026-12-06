@@ -128,13 +128,18 @@ export function spatialChunks<T extends Point3>(items: T[], padding: (item: T) =
   });
 }
 
-export function chunkVisible(chunk: Pick<Chunk<unknown>, "centre" | "radius">, camera: Point3, planes: Plane[], maxDistance: number, radiusPadding = 0) {
-  const c = chunk.centre, r = chunk.radius + radiusPadding;
-  const dx = c.x - camera.x, dy = c.y - camera.y, dz = c.z - camera.z;
+export function chunkVisibleScalars(centreX: number, centreY: number, centreZ: number, radius: number, cameraX: number, cameraY: number, cameraZ: number, planes: Plane[], maxDistance: number, radiusPadding = 0) {
+  const r = radius + radiusPadding;
+  const dx = centreX - cameraX, dy = centreY - cameraY, dz = centreZ - cameraZ;
   if (Math.sqrt(dx * dx + dy * dy + dz * dz) > maxDistance + r) return false;
   for (let i = 0; i < planes.length; i++) {
     const p = planes[i];
-    if (p.x * c.x + p.y * c.y + p.z * c.z + p.constant < -r) return false;
+    if (p.x * centreX + p.y * centreY + p.z * centreZ + p.constant < -r) return false;
   }
   return true;
+}
+
+export function chunkVisible(chunk: Pick<Chunk<unknown>, "centre" | "radius">, camera: Point3, planes: Plane[], maxDistance: number, radiusPadding = 0) {
+  const c = chunk.centre;
+  return chunkVisibleScalars(c.x, c.y, c.z, chunk.radius, camera.x, camera.y, camera.z, planes, maxDistance, radiusPadding);
 }

@@ -5,7 +5,7 @@ import {
 import { loadAssetGLB } from "./asset-gltf.ts";
 import type { InstancePlacement } from "./placements.ts";
 import { placementRotation } from "./placement-rotation.ts";
-import { aerialLODDistances, assetRenderOptions, chunkVisible, instanceLOD, instanceLODDistanceFactor, instanceTint, lodDistances, vegetationInstanceShape, spatialChunks, type AssetRenderOptions, type Chunk } from "./instance-lod.ts";
+import { aerialLODDistances, assetRenderOptions, chunkVisibleScalars, instanceLOD, instanceLODDistanceFactor, instanceTint, lodDistances, vegetationInstanceShape, spatialChunks, type AssetRenderOptions, type Chunk } from "./instance-lod.ts";
 import { applyAssetDetailMap, prepareDetailMapsForAssets } from "./detail-maps.ts";
 import { applyTreeFoliageMaterial, configureFoliageTextureFiltering } from "./foliage-material.ts";
 import { canopyResampleOptionsForAsset, resampleCanopyFoliage } from "./canopy-resample.ts";
@@ -430,8 +430,8 @@ export class InstanceAssets {
         // Reflection proxies must not depend on the main view frustum: a landmark behind the
         // camera can still be visible in the lake in front of it. Distance stays relative to the
         // real camera; only the directional test uses the conservative mirror frustum.
-        const mainChunkVisible = chunkVisible(chunk, camera.position, planes, batch.maxDistance * 1.12);
-        const mirrorChunkVisible = mirror ? chunkVisible(chunk, camera.position, mirror.planes, batch.maxDistance * 1.12, 0.25) : false;
+        const mainChunkVisible = chunkVisibleScalars(chunk.centre.x, chunk.centre.y, chunk.centre.z, chunk.radius, camera.position.x, camera.position.y, camera.position.z, planes, batch.maxDistance * 1.12);
+        const mirrorChunkVisible = mirror ? chunkVisibleScalars(chunk.centre.x, chunk.centre.y, chunk.centre.z, chunk.radius, camera.position.x, camera.position.y, camera.position.z, mirror.planes, batch.maxDistance * 1.12, 0.25) : false;
         if (!mainChunkVisible && !mirrorChunkVisible) continue;
         visibleChunks++;
         for (let itemIndex = 0; itemIndex < chunk.items.length; itemIndex++) {
@@ -441,8 +441,8 @@ export class InstanceAssets {
           const lod = instance.lod = instanceLOD(distance, distances, instance.lod, instance.lodSizeScale, instance.lodDistanceFactor, batch.maxDistance);
           if (lod === batch.parts.length) continue;
           const castsShadow = batch.shadowIndex >= 0 ? lod < batch.shadowLODs : batch.castsShadowByLod[lod];
-          const inCamera = mainChunkVisible && chunkVisible(instance.sphere, camera.position, planes, Infinity);
-          const inMirror = mirror ? chunkVisible(instance.sphere, camera.position, mirror.planes, Infinity, 0.25) : true;
+          const inCamera = mainChunkVisible && chunkVisibleScalars(instance.sphere.centre.x, instance.sphere.centre.y, instance.sphere.centre.z, instance.sphere.radius, camera.position.x, camera.position.y, camera.position.z, planes, Infinity);
+          const inMirror = mirror ? chunkVisibleScalars(instance.sphere.centre.x, instance.sphere.centre.y, instance.sphere.centre.z, instance.sphere.radius, camera.position.x, camera.position.y, camera.position.z, mirror.planes, Infinity, 0.25) : true;
           const writesReflection = (batch.reflectionMode === "all" || lod === 0) && batch.reflectionIndex >= 0 && inMirror;
           if (!castsShadow && !inCamera && !writesReflection) continue;
           if (batch.shadowIndex >= 0 && castsShadow) {

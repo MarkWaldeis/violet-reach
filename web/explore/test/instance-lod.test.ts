@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
-import { aerialLODDistances, assetRenderOptions, chunkVisible, instanceLOD, instanceLODDistanceFactor, instanceTint, lodDistances, spatialChunks, vegetationInstanceShape } from "../src/instance-lod.ts";
+import { aerialLODDistances, assetRenderOptions, chunkVisible, chunkVisibleScalars, instanceLOD, instanceLODDistanceFactor, instanceTint, lodDistances, spatialChunks, vegetationInstanceShape } from "../src/instance-lod.ts";
 import { contactBand, contactBandCurve, contactBandHeight, contactBandMask, contactBaseFade, medianLocalEmbed, simplifiedReflectionLOD } from "../src/instance-assets.ts";
 
 test("asset rendering overrides preserve defaults and validate finite distance, quality and shadow limits", () => {
@@ -197,6 +197,25 @@ test("chunk culling keeps intersecting spheres and rejects distance and all six 
     assert.equal(chunkVisible({ ...chunk, centre: { ...camera, [axis]: 13 * sign } }, camera, planes, 100), false);
   }
   assert.equal(chunkVisible({ ...chunk, centre: { x: 103, y: 0, z: 0 } }, camera, [], 100), false);
+});
+
+test("scalar chunk culling exactly matches the object wrapper", () => {
+  const planes = [
+    { x: 1, y: 0, z: 0, constant: 10 }, { x: -1, y: 0, z: 0, constant: 10 },
+    { x: 0, y: 1, z: 0, constant: 10 }, { x: 0, y: -1, z: 0, constant: 10 },
+    { x: 0, y: 0, z: 1, constant: 10 }, { x: 0, y: 0, z: -1, constant: 10 },
+  ];
+  let state = 0x12345678;
+  const random = () => (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 0x100000000;
+  for (let i = 0; i < 500; i++) {
+    const centre = { x: (random() - 0.5) * 80, y: (random() - 0.5) * 30, z: (random() - 0.5) * 80 };
+    const camera = { x: (random() - 0.5) * 20, y: (random() - 0.5) * 10, z: (random() - 0.5) * 20 };
+    const radius = random() * 8, maxDistance = 20 + random() * 80, padding = random() * 2;
+    assert.equal(
+      chunkVisibleScalars(centre.x, centre.y, centre.z, radius, camera.x, camera.y, camera.z, planes, maxDistance, padding),
+      chunkVisible({ centre, radius }, camera, planes, maxDistance, padding),
+    );
+  }
 });
 
 test("individual bounds reject offscreen instances in a visible chunk", () => {

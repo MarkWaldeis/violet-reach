@@ -7,7 +7,7 @@ import {
   Sphere, Vector3, type BufferGeometry, type Material, type WebGPURenderer,
 } from "three/webgpu";
 import { loadAssetGLB } from "./asset-gltf.ts";
-import { chunkVisible, instanceTint, spatialChunks, type Chunk } from "./instance-lod.ts";
+import { chunkVisibleScalars, instanceTint, spatialChunks, type Chunk } from "./instance-lod.ts";
 import { canopyResampleOptionsForAsset, resampleCanopyFoliage } from "./canopy-resample.ts";
 import { configureFoliageTextureFiltering } from "./foliage-material.ts";
 import { qaFlag } from "./qa-params.ts";
@@ -646,7 +646,7 @@ export class FarVegetation {
     let signature = 0;
     for (let chunkIndex = 0; chunkIndex < batch.chunks.length; chunkIndex++) {
       const chunk = batch.chunks[chunkIndex];
-      if (!chunkVisible(chunk, position, planes, options.maxDistance * 1.05)) continue;
+      if (!chunkVisibleScalars(chunk.centre.x, chunk.centre.y, chunk.centre.z, chunk.radius, position.x, position.y, position.z, planes, options.maxDistance * 1.05)) continue;
       visibleChunks++;
       for (let itemIndex = 0; itemIndex < chunk.items.length; itemIndex++) {
         const instance = chunk.items[itemIndex];
@@ -654,7 +654,7 @@ export class FarVegetation {
         const distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
         if (distance > options.maxDistance) continue;
         if (!farvegPriorityVisible(instance.priority, distance, options.maxDistance, options.distantPriorityCut)) continue;
-        if (!chunkVisible(instance.sphere, position, planes, Infinity)) continue;
+        if (!chunkVisibleScalars(instance.sphere.centre.x, instance.sphere.centre.y, instance.sphere.centre.z, instance.sphere.radius, position.x, position.y, position.z, planes, Infinity)) continue;
         if (horizon && horizon.occluded(instance.x, instance.sphere.centre.y + instance.sphere.radius, instance.z, occlusionMargin)) {
           occluded++;
           continue;

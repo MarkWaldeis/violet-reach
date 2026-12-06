@@ -80,11 +80,13 @@ export class TerrainStream {
   #material: Material;
   #reflectionMaterial: Material;
   #active = new Map<string, Tile>();
+  #activeByIndex: (Tile | undefined)[];
   #inFlight = 0;
   #last = { x: Infinity, z: Infinity };
   #slice?: Bounds;
   #extraSlices: Bounds[] = [];
   #pinned = new Map<string, HeightTile>();
+  #pinnedByIndex: (HeightTile | undefined)[];
   /** QA-only one-shot flag: recompute the next wanted LODs without path-dependent hysteresis. */
   #coldLOD = false;
   #reliefRefine: boolean;
@@ -96,12 +98,16 @@ export class TerrainStream {
   #rtinPrewarmQueued = new Set<string>();
   #rtinPrewarmBuilds = 0;
   #rtinPrewarmMs = 0;
+  #prewarmBuildsOutstanding = 0;
   #meshBuilder?: TerrainMeshBuilder;
+  #stats = { lods: [0, 0, 0, 0], total: 0, failed: 0, pending: 0 };
   #nextBuildId = 1;
   #readySwaps: ReadySwap[] = [];
 
   constructor(manifest: TerrainManifest, url: URL, material: Material, options: TerrainStreamOptions = {}) {
     this.manifest = manifest;
+    this.#activeByIndex = new Array(manifest.tilesX * manifest.tilesZ).fill(undefined);
+    this.#pinnedByIndex = new Array(manifest.tilesX * manifest.tilesZ).fill(undefined);
     this.#url = url;
     this.#material = material;
     this.#reflectionMaterial = options.reflectionMaterial ?? material;
@@ -151,7 +157,9 @@ export class TerrainStream {
         if (this.#pinned.has(key)) continue;
         const response = await fetch(new URL(`${key}.r16`, this.#url));
         if (!response.ok) throw new Error(`Slice-Kachel ${key}: HTTP ${response.status}`);
-        this.#pinned.set(key, decodeTile(await response.arrayBuffer(), m));
+        const data = decodeTile(await response.arrayBuffer(), m);
+        this.#pinned.set(key, data);
+        this.#pinnedByIndex[coords.z * m.tilesX + coords.x] = data;
       }
     }));
   }
@@ -160,8 +168,8 @@ export class TerrainStream {
     const m = this.manifest;
     const tx = Math.min(m.tilesX - 1, Math.max(0, Math.floor((x - m.originX) / m.tileSize)));
     const tz = Math.min(m.tilesZ - 1, Math.max(0, Math.floor((z - m.originZ) / m.tileSize)));
-    const key = this.#keyFor(tx, tz);
-    const data = this.#pinned.get(key) ?? this.#active.get(key)?.data;
+    const index = tz * m.tilesX + tx;
+    const data = this.#pinnedByIndex[index] ?? this.#activeByIndex[index]?.data;
     if (!data) return undefined;
     return sampleTile(data, m.samples, 1, (x - m.originX) / m.tileSize - tx, (z - m.originZ) / m.tileSize - tz);
   }
@@ -171,8 +179,8 @@ export class TerrainStream {
     const from = worldTile(m, minX, minZ), to = worldTile(m, maxX, maxZ);
     let max = -Infinity, missing = false, found = false;
     for (let tz = from.z; tz <= to.z; tz++) for (let tx = from.x; tx <= to.x; tx++) {
-      const key = this.#keyFor(tx, tz);
-      const data = this.#pinned.get(key) ?? this.#active.get(key)?.data;
+      const index = tz * m.tilesX + tx;
+      const data = this.#pinnedByIndex[index] ?? this.#activeByIndex[index]?.data;
       if (!data) { missing = true; continue; }
       const x0 = m.originX + tx * m.tileSize, z0 = m.originZ + tz * m.tileSize;
       const n = m.samples, last = n - 1;
@@ -266,6 +274,8 @@ export class TerrainStream {
         if (!wanted.has(key)) this.#remove(tile);
       }
       this.#active = wanted;
+      this.#activeByIndex.fill(undefined);
+      for (const tile of wanted.values()) this.#activeByIndex[tile.coords.z * this.manifest.tilesX + tile.coords.x] = tile;
     }
 
     this.#applyReadySwaps(2);
@@ -298,7 +308,7 @@ export class TerrainStream {
     const m = this.manifest;
     const tx = Math.min(m.tilesX - 1, Math.max(0, Math.floor((x - m.originX) / m.tileSize)));
     const tz = Math.min(m.tilesZ - 1, Math.max(0, Math.floor((z - m.originZ) / m.tileSize)));
-    const tile = this.#active.get(this.#keyFor(tx, tz));
+    const tile = this.#activeByIndex[tz * m.tilesX + tx];
     if (!tile?.data || tile.lod === undefined) return undefined;
     const u = (x - m.originX) / m.tileSize - tx, v = (z - m.originZ) / m.tileSize - tz;
     if (tile.mesh) {
@@ -313,26 +323,32 @@ export class TerrainStream {
     const m = this.manifest;
     const tx = Math.min(m.tilesX - 1, Math.max(0, Math.floor((x - m.originX) / m.tileSize)));
     const tz = Math.min(m.tilesZ - 1, Math.max(0, Math.floor((z - m.originZ) / m.tileSize)));
-    const tile = this.#active.get(this.#keyFor(tx, tz));
+    const tile = this.#activeByIndex[tz * m.tilesX + tx];
     return !!tile && !tile.data && !tile.pending && tile.attempts > RETRIES;
   }
 
   get stats() {
-    const lods = [0, 0, 0, 0];
+    const stats = this.#stats, lods = stats.lods;
+    lods[0] = lods[1] = lods[2] = lods[3] = 0;
     let failed = 0, pending = 0;
     for (const tile of this.#active.values()) {
       if (tile.lod !== undefined) lods[tile.lod]++;
       const reflectionPending = !!(tile.mesh && tile.reflected && tile.reflectionLOD !== tile.reflectionTargetLOD);
-      if (tile.pending || tile.lod !== tile.wantedLOD || reflectionPending || this.#visualBuildOutstanding(tile)) pending++;
+      if (tile.pending || tile.lod !== tile.wantedLOD || reflectionPending) pending++;
       if (tile.attempts > RETRIES && !tile.data && !tile.pending) failed++;
     }
-    return { lods, total: this.#active.size, failed, pending };
+    stats.total = this.#active.size;
+    stats.failed = failed;
+    stats.pending = pending;
+    return stats;
   }
 
   dispose() {
     for (const tile of this.#active.values()) this.#remove(tile);
     this.#active.clear();
+    this.#activeByIndex.fill(undefined);
     this.#pinned.clear();
+    this.#pinnedByIndex.fill(undefined);
     this.#rtinPrewarmQueue.length = 0;
     this.#rtinPrewarmQueueStart = 0;
     this.#rtinPrewarmQueued.clear();
@@ -395,7 +411,10 @@ export class TerrainStream {
         existing.priority = priority;
         this.#meshBuilder.prioritize?.(existing.id, priority);
       }
-      if (existing.purpose === "prewarm" && purpose !== "prewarm") existing.purpose = purpose;
+      if (existing.purpose === "prewarm" && purpose !== "prewarm") {
+        this.#prewarmBuildsOutstanding--;
+        existing.purpose = purpose;
+      }
       return existing;
     }
     const id = this.#nextBuildId++;
@@ -410,11 +429,13 @@ export class TerrainStream {
       priority,
     });
     const build: TileBuild = { id, key, kind, lod, purpose, priority, promise };
+    if (purpose === "prewarm") this.#prewarmBuildsOutstanding++;
     (tile.builds ??= new Map()).set(key, build);
     promise.then(
       (arrays) => this.#finishArrays(tile, build, arrays),
       (error) => {
         tile.builds?.delete(key);
+        if (build.purpose === "prewarm") this.#prewarmBuildsOutstanding--;
         if (this.#active.get(tile.key) === tile) console.warn(`Geländekachel ${tile.key} LOD${lod}:`, error);
       },
     );
@@ -423,17 +444,11 @@ export class TerrainStream {
 
   #finishArrays(tile: Tile, build: TileBuild, arrays: TerrainArrays) {
     tile.builds?.delete(build.key);
+    if (build.purpose === "prewarm") this.#prewarmBuildsOutstanding--;
     if (this.#active.get(tile.key) !== tile || !tile.data) return;
     if (build.kind === "rtin") (tile.rtinArrays ??= new Map()).set(build.lod, arrays);
     if (this.#directMatches(tile, build.kind, build.lod)) this.#enqueueSwap(tile, build.kind, build.lod, "direct", arrays);
     if (this.#reflectionMatches(tile, build.kind, build.lod)) this.#enqueueSwap(tile, build.kind, build.lod, "reflection", arrays);
-  }
-
-  #visualBuildOutstanding(tile: Tile) {
-    for (const build of tile.builds?.values() ?? []) {
-      if (this.#directMatches(tile, build.kind, build.lod) || this.#reflectionMatches(tile, build.kind, build.lod)) return true;
-    }
-    return false;
   }
 
   #directMatches(tile: Tile, kind: BuildKind, lod: number) {
@@ -601,11 +616,7 @@ export class TerrainStream {
   }
 
   #prewarmOutstanding() {
-    let count = 0;
-    for (const tile of this.#active.values()) {
-      for (const build of tile.builds?.values() ?? []) if (build.purpose === "prewarm") count++;
-    }
-    return count;
+    return this.#prewarmBuildsOutstanding;
   }
 
   #buildNextRtinPrewarm(force = false) {

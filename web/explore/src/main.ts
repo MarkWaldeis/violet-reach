@@ -596,6 +596,7 @@ async function main() {
   let frames = 0;
   const history = new FrameHistory();
   const stability = new FrameStability();
+  const frameTerrainStatus = { lods: [] as number[], pending: 0, complete: false };
   const signatureBits = new DataView(new ArrayBuffer(8));
   const mixSignatureValue = (hash: number, value: unknown): number => {
     if (Array.isArray(value)) {
@@ -776,7 +777,12 @@ async function main() {
     const renderDone = performance.now();
     frames++;
     frameId++;
-    const p = camera.position, t = terrainStatus(), a = assets?.stats, g = grass?.stats, f = farveg?.stats;
+    const p = camera.position, ts = terrain.stats, a = assets?.stats, g = grass?.stats, f = farveg?.stats;
+    const terrainLoaded = ts.lods[0] + ts.lods[1] + ts.lods[2] + ts.lods[3];
+    const t = frameTerrainStatus;
+    t.lods = ts.lods;
+    t.pending = ts.pending;
+    t.complete = !ts.failed && !ts.pending && terrainLoaded === ts.total;
     const grassPending = g?.suspended ? 0 : g?.pendingVisible ?? 0;
     const occlusion = f?.occlusion;
     const farvegSettled = !occlusion || (!occlusion.building && occlusion.ready && occlusion.pendingBatches === 0 && (occlusion.centreDistance ?? 0) <= 6.5);
