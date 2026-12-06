@@ -70,4 +70,3 @@ export function buildTerrainArrays(m: TerrainManifest, tile: TileCoords, heights
     name: `terrain_${tile.x}_${tile.z}_LOD${lod}`,
   };
 }
-
