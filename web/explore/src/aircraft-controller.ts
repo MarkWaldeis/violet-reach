@@ -73,6 +73,33 @@ export function shortestAngleDelta(from: number, to: number): number {
   return Math.atan2(Math.sin(to - from), Math.cos(to - from));
 }
 
+
+/** Position-keyed AGL cache; samplers are consulted once per distinct aircraft position. */
+export class AircraftAglCache {
+  #value: number | null = null;
+  #x = NaN;
+  #y = NaN;
+  #z = NaN;
+
+  read(x: number, y: number, z: number, groundAt: GroundSampler, waterLevelAt: WaterSampler): number | null {
+    if (x !== this.#x || y !== this.#y || z !== this.#z) this.refresh(x, y, z, groundAt, waterLevelAt);
+    return this.#value;
+  }
+
+  refresh(x: number, y: number, z: number, groundAt: GroundSampler, waterLevelAt: WaterSampler) {
+    const ground = groundAt(x, z);
+    this.#value = ground === undefined ? null : y - Math.max(ground, waterLevelAt(x, z) ?? -Infinity);
+    this.#x = x;
+    this.#y = y;
+    this.#z = z;
+  }
+}
+
+/** Time, movement and yaw envelope for reusing the expensive landing-surface evaluation. */
+export function landingSpotCacheValid(ageSeconds: number, dx: number, dz: number, yawDelta: number): boolean {
+  return ageSeconds < 0.1 && dx * dx + dz * dz <= 1 && Math.abs(yawDelta) < 0.02;
+}
+
 /**
  * Sample terrain height under the nose & rear landing pads to seat the Transporter
  * naturally on gentle hills and valleys without floating or buried skids.
@@ -265,6 +292,7 @@ export class TransporterAircraft {
   #previousYaw = 0;
   #smoothedYawRate = 0;
   #hoverTime = 0;
+  #aglCache = new AircraftAglCache();
   #canLandSpot = false;
   #canLandSpotAt = -Infinity;
   #canLandSpotX = NaN;
@@ -387,10 +415,8 @@ export class TransporterAircraft {
   get currentActionName(): string { return this.#currentAction.getClip().name; }
 
   get agl(): number | null {
-    const g = this.#groundAt(this.root.position.x, this.root.position.z);
-    if (g === undefined) return null;
-    const w = this.#waterLevelAt(this.root.position.x, this.root.position.z);
-    return this.root.position.y - Math.max(g, w ?? -Infinity);
+    const position = this.root.position;
+    return this.#aglCache.read(position.x, position.y, position.z, this.#groundAt, this.#waterLevelAt);
   }
 
   get canLand(): boolean {
@@ -401,11 +427,7 @@ export class TransporterAircraft {
     }
     const now = performance.now() / 1000;
     const dx = this.root.position.x - this.#canLandSpotX, dz = this.root.position.z - this.#canLandSpotZ;
-    if (
-      now - this.#canLandSpotAt < 0.1
-      && dx * dx + dz * dz <= 1
-      && Math.abs(shortestAngleDelta(this.#canLandSpotYaw, this.#yaw)) < 0.0001
-    ) return this.#canLandSpot;
+    if (landingSpotCacheValid(now - this.#canLandSpotAt, dx, dz, shortestAngleDelta(this.#canLandSpotYaw, this.#yaw))) return this.#canLandSpot;
     this.#canLandSpot = evaluateLandingSpot(this.root.position.x, this.root.position.z, this.#yaw, this.#groundAt, this.#waterLevelAt).ok;
     this.#canLandSpotAt = now;
     this.#canLandSpotX = this.root.position.x;
@@ -444,6 +466,7 @@ export class TransporterAircraft {
     this.#switchAction(this.#groundAction, 0.15);
     this.#snapChaseCamera();
     this.#silenceAudio();
+    this.#refreshAgl();
   }
 
   setPosition(x: number, y: number, z: number, yaw = this.#yaw) {
@@ -455,6 +478,7 @@ export class TransporterAircraft {
     this.velocity.set(0, 0, 0);
     this.root.rotation.set(this.#pitch, this.#yaw, this.#roll);
     this.#snapChaseCamera();
+    this.#refreshAgl();
   }
 
   enter(): boolean {
@@ -708,6 +732,7 @@ export class TransporterAircraft {
     this.#updateBankClipWeights(dt);
     this.root.rotation.set(this.#pitch, this.#yaw, this.#roll);
     this.#updateAudio(dt, boostHeld);
+    this.#refreshAgl();
   }
 
   updateCamera(dt: number) {
@@ -829,6 +854,11 @@ export class TransporterAircraft {
       pos.y = ceiling;
       if (this.velocity.y > 0) this.velocity.y = 0;
     }
+  }
+
+  #refreshAgl() {
+    const position = this.root.position;
+    this.#aglCache.refresh(position.x, position.y, position.z, this.#groundAt, this.#waterLevelAt);
   }
 
   #updateAxes(yaw: number) {

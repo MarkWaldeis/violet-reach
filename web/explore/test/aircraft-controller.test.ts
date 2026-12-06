@@ -3,9 +3,11 @@ import { test } from "node:test";
 import { Vector3 } from "three/webgpu";
 import {
   AIRCRAFT_BOOST_SPEED,
+  AircraftAglCache,
   AIRCRAFT_CRUISE_SPEED,
   computeGroundAttitude,
   evaluateLandingSpot,
+  landingSpotCacheValid,
   resolveAircraftCollision,
   shortestAngleDelta,
   stepFlightVelocity,
@@ -41,6 +43,38 @@ test("evaluateLandingSpot rejects over-water and steep slopes while allowing dry
   const steepCliff = evaluateLandingSpot(680, 1204, 0, (x) => 220 + x * 0.65, () => undefined);
   assert.equal(steepCliff.ok, false);
   assert.equal(steepCliff.reason, "too_steep");
+});
+
+
+
+test("AGL cache samples once per position and preserves ground/water arithmetic", () => {
+  let groundCalls = 0, waterCalls = 0;
+  const cache = new AircraftAglCache();
+  const groundAt = (x: number, z: number) => {
+    groundCalls++;
+    return x + z;
+  };
+  const waterAt = () => {
+    waterCalls++;
+    return 12;
+  };
+  assert.equal(cache.read(10, 20, 2, groundAt, waterAt), 8);
+  assert.equal(cache.read(10, 20, 2, groundAt, waterAt), 8);
+  assert.equal(groundCalls, 1);
+  assert.equal(waterCalls, 1);
+  assert.equal(cache.read(10, 21, 2, groundAt, waterAt), 9, "vertical motion refreshes the cached value");
+  assert.equal(groundCalls, 2);
+  cache.refresh(10, 21, 2, groundAt, () => 30);
+  assert.equal(cache.read(10, 21, 2, groundAt, waterAt), -9, "explicit frame refresh republishes water height for the same position");
+  assert.equal(new AircraftAglCache().read(0, 10, 0, () => undefined, () => 0), null);
+});
+
+test("landing spot cache uses the configured time, movement and yaw tolerances", () => {
+  assert.equal(landingSpotCacheValid(0.099, 0.6, 0.8, 0.019), true);
+  assert.equal(landingSpotCacheValid(0.1, 0, 0, 0), false, "100 ms expires the cached evaluation");
+  assert.equal(landingSpotCacheValid(0.05, 0.6, 0.81, 0), false, "more than 1 m horizontal movement invalidates it");
+  assert.equal(landingSpotCacheValid(0.05, 0.6, 0.8, 0), true, "exactly 1 m remains inside the movement envelope");
+  assert.equal(landingSpotCacheValid(0.05, 0, 0, 0.02), false, "0.02 rad of yaw motion invalidates it");
 });
 
 test("resolveAircraftCollision keeps player outside the grounded Transporter ellipse", () => {

@@ -16,11 +16,12 @@ export function segmentSample(x: number, z: number, a: number[], b: number[], ou
 
 export function polygonDistance(x: number, z: number, polygon: number[][]) {
   let inside = false, distance = Infinity;
-  const sample = { distance: 0, t: 0 };
   for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
     const a = polygon[i], b = polygon[j];
     if ((a[1] > z) !== (b[1] > z) && x < (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1]) + a[0]) inside = !inside;
-    distance = Math.min(distance, segmentSample(x, z, a, b, sample).distance);
+    const dx = b[0] - a[0], dz = b[1] - a[1];
+    const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz || 1)));
+    distance = Math.min(distance, Math.hypot(x - a[0] - t * dx, z - a[1] - t * dz));
   }
   return inside ? -distance : distance;
 }
@@ -64,25 +65,75 @@ export function waterSample(region: Pick<WaterRegion, "lakes" | "segments">, x: 
 
 /** Exact waterSample with bounding-box pruning; lower bounds only skip entries that cannot change the result. */
 export function waterSampler(region: Pick<WaterRegion, "lakes" | "segments">) {
-  const lakes = region.lakes.map((lake) => ({ lake, bounds: boundsOf(lake.outline) }));
-  const segments = region.segments.map(({ a, b }) => ({ a, b, bounds: boundsOf([a, b]), radius: Math.max(a[3], b[3]) / 2 }));
-  const lowerBound = (b: Bounds, x: number, z: number) => Math.max(b.minX - x, x - b.maxX, b.minZ - z, z - b.maxZ);
-  const segment = { distance: 0, t: 0 };
+  const lakeCount = region.lakes.length;
+  const lakeBounds = new Float64Array(lakeCount * 4);
+  const lakeHeights = new Float64Array(lakeCount);
+  const lakeOutlines: Float64Array[] = [];
+  for (let i = 0; i < lakeCount; i++) {
+    const lake = region.lakes[i], bounds = boundsOf(lake.outline);
+    lakeBounds[i * 4] = bounds.minX;
+    lakeBounds[i * 4 + 1] = bounds.maxX;
+    lakeBounds[i * 4 + 2] = bounds.minZ;
+    lakeBounds[i * 4 + 3] = bounds.maxZ;
+    lakeHeights[i] = lake.water_y;
+    const outline = new Float64Array(lake.outline.length * 2);
+    for (let j = 0; j < lake.outline.length; j++) {
+      outline[j * 2] = lake.outline[j][0];
+      outline[j * 2 + 1] = lake.outline[j][1];
+    }
+    lakeOutlines.push(outline);
+  }
+
+  const segmentCount = region.segments.length;
+  const segmentValues = new Float64Array(segmentCount * 8);
+  const segmentBounds = new Float64Array(segmentCount * 4);
+  const segmentRadii = new Float64Array(segmentCount);
+  for (let i = 0; i < segmentCount; i++) {
+    const { a, b } = region.segments[i], bounds = boundsOf([a, b]);
+    for (let j = 0; j < 4; j++) {
+      segmentValues[i * 8 + j] = a[j];
+      segmentValues[i * 8 + 4 + j] = b[j];
+    }
+    segmentBounds[i * 4] = bounds.minX;
+    segmentBounds[i * 4 + 1] = bounds.maxX;
+    segmentBounds[i * 4 + 2] = bounds.minZ;
+    segmentBounds[i * 4 + 3] = bounds.maxZ;
+    segmentRadii[i] = Math.max(a[3], b[3]) / 2;
+  }
+
   return (x: number, z: number, out?: { distance: number; height: number; lakeDistance: number }): { distance: number; height: number; lakeDistance: number } => {
     let distance = Infinity, height = 0, lakeDistance = Infinity;
-    for (const { lake, bounds } of lakes) {
-      const lower = lowerBound(bounds, x, z);
+    for (let i = 0; i < lakeCount; i++) {
+      const bi = i * 4;
+      const lower = Math.max(lakeBounds[bi] - x, x - lakeBounds[bi + 1], lakeBounds[bi + 2] - z, z - lakeBounds[bi + 3]);
       if (lower + 3 >= distance && lower >= lakeDistance) continue;
-      const shore = polygonDistance(x, z, lake.outline);
+      const outline = lakeOutlines[i], points = outline.length / 2;
+      let inside = false, shoreDistance = Infinity;
+      for (let point = 0, previous = points - 1; point < points; previous = point++) {
+        const ai = point * 2, bi2 = previous * 2;
+        const ax = outline[ai], az = outline[ai + 1], bx = outline[bi2], bz = outline[bi2 + 1];
+        if ((az > z) !== (bz > z) && x < (bx - ax) * (z - az) / (bz - az) + ax) inside = !inside;
+        const dx = bx - ax, dz = bz - az;
+        const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+        shoreDistance = Math.min(shoreDistance, Math.hypot(x - ax - t * dx, z - az - t * dz));
+      }
+      const shore = inside ? -shoreDistance : shoreDistance;
       lakeDistance = Math.min(lakeDistance, shore);
       const d = shore + 3;
-      if (d < distance) { distance = d; height = lake.water_y; }
+      if (d < distance) { distance = d; height = lakeHeights[i]; }
     }
-    for (const { a, b, bounds, radius } of segments) {
-      if (lowerBound(bounds, x, z) - radius >= distance) continue;
-      const sample = segmentSample(x, z, a, b, segment);
-      const d = sample.distance - (a[3] + sample.t * (b[3] - a[3])) / 2;
-      if (d < distance) { distance = d; height = a[2] + sample.t * (b[2] - a[2]); }
+    for (let i = 0; i < segmentCount; i++) {
+      const bi = i * 4;
+      const lower = Math.max(segmentBounds[bi] - x, x - segmentBounds[bi + 1], segmentBounds[bi + 2] - z, z - segmentBounds[bi + 3]);
+      if (lower - segmentRadii[i] >= distance) continue;
+      const vi = i * 8;
+      const ax = segmentValues[vi], az = segmentValues[vi + 1], ay = segmentValues[vi + 2], aw = segmentValues[vi + 3];
+      const bx = segmentValues[vi + 4], bz = segmentValues[vi + 5], by = segmentValues[vi + 6], bw = segmentValues[vi + 7];
+      const dx = bx - ax, dz = bz - az;
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+      const sampleDistance = Math.hypot(x - ax - t * dx, z - az - t * dz);
+      const d = sampleDistance - (aw + t * (bw - aw)) / 2;
+      if (d < distance) { distance = d; height = ay + t * (by - ay); }
     }
     const result = out ?? { distance: 0, height: 0, lakeDistance: 0 };
     result.distance = distance;
