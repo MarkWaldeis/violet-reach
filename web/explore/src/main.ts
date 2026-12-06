@@ -94,6 +94,7 @@ async function main() {
   const textures = trackTextures(renderer.info);
   await renderer.init();
   shareInstancedPipelines(renderer);
+  if (params.has("buildlog")) installBuildLog(renderer);
   (window as unknown as { __renderer?: unknown }).__renderer = renderer;
   mark("rendererInit");
 
@@ -908,3 +909,75 @@ main().catch((error) => {
   status.textContent = `Vorschau konnte nicht starten: ${error instanceof Error ? error.message : error}`;
   console.error(error);
 });
+
+/** QA diagnostic (?buildlog=1): records every node/pipeline build slower than 2 ms after warmup with its object path. */
+function installBuildLog(renderer: WebGPURenderer) {
+  type Obj = { name?: string; type?: string; parent?: Obj | null; isInstancedMesh?: boolean; count?: number };
+  type RO = { object: Obj; material: { type: string; name?: string; uuid: string }; passId?: string; camera?: { type: string } };
+  const internals = renderer as unknown as { _nodes: { getForRender: (ro: RO, a?: boolean) => unknown }; _pipelines: { getForRender: (ro: RO, p?: unknown) => unknown } };
+  const log: Record<string, unknown>[] = [];
+  (window as unknown as { __vrBuildLog?: unknown }).__vrBuildLog = log;
+  const path = (o: Obj | null | undefined) => {
+    const parts: string[] = [];
+    for (let n = o, i = 0; n && i < 5; n = n.parent, i++) parts.push(n.name || n.type || "?");
+    return parts.join("<");
+  };
+  const wrap = (target: Record<string, unknown>, key: string, kind: string) => {
+    const original = target[key] as (...a: unknown[]) => unknown;
+    target[key] = function (this: unknown, ro: RO, ...rest: unknown[]) {
+      const t0 = performance.now();
+      const result = original.call(this, ro, ...rest);
+      const ms = performance.now() - t0;
+      if (ms > 2) {
+        const r = ro as unknown as { lightsNode?: { getLights(): { name: string; type: string; id: number; visible: boolean }[] }; context?: { id: number }; camera?: { uuid: string }; object: { uuid?: string; geometry?: { uuid: string } }; initialCacheKey?: number; getMaterialCacheKey?: () => number; getDynamicCacheKey?: () => number };
+        log.push({
+          kind, ms: Math.round(ms * 10) / 10, at: Math.round(t0), object: path(ro.object), material: `${ro.material.type}:${ro.material.name ?? ""}:${ro.material.uuid.slice(0, 8)}`, pass: ro.passId ?? "", camera: ro.camera?.type ?? "", instanced: !!ro.object.isInstancedMesh,
+          objectId: r.object.uuid?.slice(0, 8), geometryId: r.object.geometry?.uuid.slice(0, 8), contextId: r.context?.id, cameraId: r.camera?.uuid.slice(0, 8),
+          initialKey: r.initialCacheKey, materialKey: r.getMaterialCacheKey?.(), dynamicKey: r.getDynamicCacheKey?.(),
+          lights: r.lightsNode?.getLights().map((l) => `${l.name || l.type}#${l.id}`).join(","),
+          ...(() => {
+            const x = ro as unknown as { _nodes: { getCacheKey(s: unknown, l: unknown): number; getEnvironmentNode(s: unknown): { getCacheKey(): number } | null; getFogNode(s: unknown): { getCacheKey(): number } | null }; scene: unknown; lightsNode: { getCacheKey(f: boolean): number; getLights(): { castShadow: boolean }[] }; renderer: { contextNode: { id: number; version: number }; lighting: { enabled: boolean }; shadowMap: { enabled: boolean } }; object: { receiveShadow: boolean } };
+            return {
+              envKey: x._nodes.getEnvironmentNode(x.scene)?.getCacheKey(), fogKey: x._nodes.getFogNode(x.scene)?.getCacheKey(), lightsKey: x.lightsNode.getCacheKey(true),
+              castShadows: x.lightsNode.getLights().map((l) => (l.castShadow ? 1 : 0)).join(""), ctxNode: `${x.renderer.contextNode.id}/${x.renderer.contextNode.version}`,
+              camLayers: (ro as unknown as { camera: { layers: { mask: number } } }).camera.layers.mask,
+              rt: (() => { const c = (ro as unknown as { context: { renderTarget?: { width: number; height: number; texture?: { name?: string } } | null; depth?: boolean; textures?: unknown[] } }).context; return c.renderTarget ? `${c.renderTarget.texture?.name ?? "rt"}:${c.renderTarget.width}x${c.renderTarget.height}` : "canvas"; })(),
+              objLayers: (ro.object as unknown as { layers: { mask: number } }).layers.mask, parentKids: ro.object.parent ? (ro.object.parent as unknown as { children: unknown[] }).children.length : 0,
+              lighting: x.renderer.lighting.enabled, shadowMap: x.renderer.shadowMap.enabled, receiveShadow: x.object.receiveShadow,
+            };
+          })(),
+        });
+      }
+      return result;
+    };
+  };
+  const keyLog: Record<string, unknown>[] = [];
+  (window as unknown as { __vrKeyLog?: unknown }).__vrKeyLog = keyLog;
+  const seenKeys = new Map<string, number>();
+  const lastKey = new Map<string, number>();
+  const transitions: Record<string, unknown>[] = [];
+  (window as unknown as { __vrKeyTransitions?: unknown }).__vrKeyTransitions = transitions;
+  const nodesAny = internals._nodes as unknown as { getCacheKey(scene: unknown, lightsNode: unknown): number; getEnvironmentNode(s: unknown): { getCacheKey(): number } | null; getFogNode(s: unknown): { getCacheKey(): number } | null };
+  const originalKey = nodesAny.getCacheKey.bind(nodesAny);
+  nodesAny.getCacheKey = (scene, lightsNode) => {
+    const key = originalKey(scene, lightsNode);
+    const ln = lightsNode as { id: number; getLights(): { name: string; type: string; id: number; castShadow: boolean }[]; getCacheKey(f: boolean): number };
+    const sc = scene as { uuid: string; name: string; type: string };
+    const id = `${key}|${sc.uuid}|${ln.id}`;
+    const count = seenKeys.get(id) ?? 0;
+    seenKeys.set(id, count + 1);
+    const chain = `${sc.uuid}|${ln.id}`;
+    if (lastKey.get(chain) !== key) {
+      transitions.push({ at: Math.round(performance.now()), chain: `${sc.uuid.slice(0, 8)}|${ln.id}`, key, lights: ln.getLights().length });
+      lastKey.set(chain, key);
+    }
+    if (count === 0) keyLog.push({
+      at: Math.round(performance.now()), key, scene: `${sc.name || sc.type}:${sc.uuid.slice(0, 8)}`, lightsNodeId: ln.id,
+      lights: ln.getLights().map((l) => `${l.name || l.type}#${l.id}${l.castShadow ? "S" : ""}`).join(","), lightsKey: ln.getCacheKey(true),
+      env: nodesAny.getEnvironmentNode(scene)?.getCacheKey(), fog: nodesAny.getFogNode(scene)?.getCacheKey(),
+    });
+    return key;
+  };
+  wrap(internals._nodes as unknown as Record<string, unknown>, "getForRender", "nodes");
+  wrap(internals._pipelines as unknown as Record<string, unknown>, "getForRender", "pipeline");
+}

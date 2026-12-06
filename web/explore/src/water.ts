@@ -978,6 +978,10 @@ export async function waterSurface(
         frameId: number;
         camera: PerspectiveCamera;
         scene: { children: Array<{ isDirectionalLight?: boolean; layers: { enable: (l: number) => void }; shadow?: ShadowRef }> };
+        renderer?: {
+          lighting?: { getNode(scene: unknown): { getLights(): unknown[]; setLights(lights: unknown[]): unknown } };
+          _nodes?: { callHashCache?: { delete(keys: unknown[]): unknown } };
+        };
       }) => unknown;
     };
     const origUpdateBefore = baseReflector.updateBefore.bind(baseReflector);
@@ -1008,10 +1012,22 @@ export async function waterSurface(
           }
         }
       }
+      // three keeps ONE LightsNode per scene and every nested render overwrites its light list. The
+      // mirror camera only sees REFLECTION_LAYER lights, so without restoring, every main-pass object
+      // drawn after the water lost the landmark point lights — and each time the lake entered or left
+      // the view those objects switched cache keys and rebuilt their node shaders (50-120 ms hitches).
+      const lightsNode = frame.renderer?.lighting?.getNode(frame.scene);
+      const mainLights = lightsNode?.getLights();
       onReflectionPass?.(true);
       try {
         return origUpdateBefore(frame);
       } finally {
+        if (lightsNode && mainLights) {
+          lightsNode.setLights(mainLights);
+          // The environment cache key is memoised per renderer.info.calls, which the nested render
+          // advanced; drop the memo so the rest of the main pass hashes the restored lights again.
+          frame.renderer?._nodes?.callHashCache?.delete([frame.scene, lightsNode]);
+        }
         onReflectionPass?.(false);
         for (const p of paused) {
           p.shadow.autoUpdate = p.auto;

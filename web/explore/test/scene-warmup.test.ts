@@ -69,3 +69,18 @@ test("warm queue compiles subtrees serially against the scene, then restores sta
   first.geometry.dispose(); first.material.dispose();
   second.geometry.dispose(); second.material.dispose();
 });
+
+test("warmup compiles every InstancedMesh separately even when material and geometry layout match", async () => {
+  const scene = new Scene(), material = new MeshBasicMaterial();
+  const lod1 = new InstancedMesh(new BoxGeometry(), material, 4), lod2 = new InstancedMesh(new BoxGeometry(), material, 4);
+  const plainA = new Mesh(new BoxGeometry(), material), plainB = new Mesh(new BoxGeometry(), material);
+  lod1.count = lod2.count = 0;
+  scene.add(lod1, lod2, plainA, plainB);
+  const seen: string[] = [];
+  await warmScene({ render() {}, async compileAsync() {
+    for (const [name, node] of [["lod1", lod1], ["lod2", lod2], ["plainA", plainA], ["plainB", plainB]] as const) if (node.visible) seen.push(name);
+  } }, scene, new PerspectiveCamera());
+  assert.deepEqual(seen, ["lod1", "lod2", "plainA"]);
+  for (const node of [lod1, lod2, plainA, plainB]) { assert.equal(node.visible, true); node.geometry.dispose(); }
+  material.dispose();
+});
