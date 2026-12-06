@@ -147,6 +147,8 @@ export async function launchChrome() {
       `--window-size=${VIEWPORT.width},${VIEWPORT.height}`, "--window-position=0,0",
       "--enable-unsafe-webgpu", "--ignore-gpu-blocklist", "--force-device-scale-factor=1",
       "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows",
+      // Without this, Windows' native occlusion tracking hides a covered QA window and throttles rAF to 1 Hz.
+      "--disable-features=CalculateNativeWinOcclusion",
     ],
   });
   const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1 });
