@@ -48,6 +48,12 @@ export class WorkerTerrainMeshBuilder implements TerrainMeshBuilder {
     });
   }
 
+  prioritize(id: number, priority: number): void {
+    const build = this.#next.get(id);
+    if (!build || build === this.#running) return;
+    build.request.priority = Math.max(build.request.priority ?? 0, priority);
+  }
+
   forget(tileKey: string): void {
     for (let i = this.#queue.length - 1; i >= 0; i--) {
       const build = this.#queue[i];

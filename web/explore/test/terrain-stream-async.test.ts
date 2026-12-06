@@ -12,6 +12,7 @@ const manifest = { version: 1 as const, tilesX: 1, tilesZ: 1, tileSize: 512, sam
 class DeferredBuilder implements TerrainMeshBuilder {
   requests: TerrainBuildRequest[] = [];
   forgotten: string[] = [];
+  prioritized: { id: number; priority: number }[] = [];
   #pending = new Map<number, (arrays: TerrainArrays) => void>();
 
   build(request: TerrainBuildRequest) {
@@ -21,6 +22,12 @@ class DeferredBuilder implements TerrainMeshBuilder {
 
   forget(tileKey: string) {
     this.forgotten.push(tileKey);
+  }
+
+  prioritize(id: number, priority: number) {
+    this.prioritized.push({ id, priority });
+    const request = this.requests.find((candidate) => candidate.id === id);
+    if (request) request.priority = Math.max(request.priority ?? 0, priority);
   }
 
   arraysFor(request: TerrainBuildRequest) {
@@ -187,6 +194,62 @@ test("a tileless cheap coarse grid still builds synchronously while its reflecti
   await setImmediate();
   terrain.update(3000, 0, 2);
   assert.equal(terrain.stats.pending, 0);
+  terrain.dispose();
+  material.dispose();
+});
+
+
+test("a direct need raises a queued prewarm request to direct priority", async (t) => {
+  mockFlatTerrain(t);
+  const builder = new DeferredBuilder();
+  const { material, terrain } = await openStream(builder);
+  await terrain.preloadSlice({ minX: 0, minZ: 0, maxX: 100, maxZ: 100 });
+  terrain.update(0, 0, 0);
+  builder.resolveWhere("grid", 0);
+  await setImmediate();
+  terrain.update(0, 0, 1);
+  terrain.update(0, 0, 2);
+
+  const prewarm = builder.requests.find((request) => request.kind === "rtin" && request.lod === 1);
+  assert.ok(prewarm);
+  assert.equal(prewarm.priority, 0);
+
+  terrain.update(1700, 0, 3);
+  assert.deepEqual(builder.prioritized, [{ id: prewarm.id, priority: 100 }]);
+  assert.equal(prewarm.priority, 100);
+  terrain.update(1700, 0, 4);
+  assert.ok(builder.requests.some((request) => request.kind === "rtin" && request.lod === 3), "umgewidmete LOD1 zählt nicht mehr als reiner Prewarm-Backlog");
+
+  builder.resolve(prewarm.id);
+  await setImmediate();
+  terrain.update(1700, 0, 5);
+  const mesh = terrain.group.children.find((child) => child.position.x === 0 && child.position.z === 0) as Mesh;
+  assert.equal(mesh.geometry.userData.rtin, true);
+  assert.equal(mesh.geometry.name.endsWith("LOD1"), true);
+  terrain.dispose();
+  material.dispose();
+});
+
+test("automatic prewarm keeps at most two worker requests outstanding but explicit drain does not", async (t) => {
+  mockFlatTerrain(t);
+  const builder = new DeferredBuilder();
+  const { material, terrain } = await openStream(builder);
+  await terrain.preloadSlice({ minX: 0, minZ: 0, maxX: 100, maxZ: 100 });
+  terrain.update(0, 0, 0);
+  builder.resolveWhere("grid", 0);
+  await setImmediate();
+  terrain.update(0, 0, 1);
+  terrain.update(0, 0, 2);
+  terrain.update(0, 0, 3);
+
+  let rtinRequests = builder.requests.filter((request) => request.kind === "rtin");
+  assert.deepEqual(rtinRequests.map((request) => request.lod), [1, 2], "automatischer Prewarm ist auf zwei ausstehende Builds begrenzt");
+
+  builder.resolveWhere("rtin", 1);
+  await setImmediate();
+  terrain.update(0, 0, 4);
+  rtinRequests = builder.requests.filter((request) => request.kind === "rtin");
+  assert.deepEqual(rtinRequests.map((request) => request.lod), [1, 2, 3], "nach einem Abschluss wird genau ein weiterer Prewarm nachgelegt");
   terrain.dispose();
   material.dispose();
 });

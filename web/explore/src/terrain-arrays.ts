@@ -31,4 +31,6 @@ export interface TerrainBuildRequest {
 export interface TerrainMeshBuilder {
   build(request: TerrainBuildRequest): Promise<TerrainArrays>;
   forget(tileKey: string): void;
+  /** Raise the priority of a still-queued request; running requests cannot be reprioritised. */
+  prioritize?(id: number, priority: number): void;
 }

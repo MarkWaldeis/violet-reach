@@ -37,6 +37,7 @@ interface TileBuild {
   kind: BuildKind;
   lod: number;
   purpose: BuildPurpose;
+  priority: number;
   promise: Promise<TerrainArrays>;
 }
 
@@ -157,10 +158,12 @@ export class TerrainStream {
 
   fullHeightAt(x: number, z: number): number | undefined {
     const m = this.manifest;
-    const coords = worldTile(m, x, z), key = this.#keyFor(coords.x, coords.z);
+    const tx = Math.min(m.tilesX - 1, Math.max(0, Math.floor((x - m.originX) / m.tileSize)));
+    const tz = Math.min(m.tilesZ - 1, Math.max(0, Math.floor((z - m.originZ) / m.tileSize)));
+    const key = this.#keyFor(tx, tz);
     const data = this.#pinned.get(key) ?? this.#active.get(key)?.data;
     if (!data) return undefined;
-    return sampleTile(data, m.samples, 1, (x - m.originX) / m.tileSize - coords.x, (z - m.originZ) / m.tileSize - coords.z);
+    return sampleTile(data, m.samples, 1, (x - m.originX) / m.tileSize - tx, (z - m.originZ) / m.tileSize - tz);
   }
 
   maxHeightInRect(minX: number, minZ: number, maxX: number, maxZ: number): number | undefined {
@@ -203,7 +206,7 @@ export class TerrainStream {
       return;
     }
     for (;;) {
-      while (this.#rtinPrewarmQueue.length - this.#rtinPrewarmQueueStart > 0) this.#buildNextRtinPrewarm();
+      while (this.#rtinPrewarmQueue.length - this.#rtinPrewarmQueueStart > 0) this.#buildNextRtinPrewarm(true);
       const builds: Promise<unknown>[] = [];
       for (const tile of this.#active.values()) {
         for (const build of tile.builds?.values() ?? []) {
@@ -293,10 +296,11 @@ export class TerrainStream {
 
   heightAt(x: number, z: number): number | undefined {
     const m = this.manifest;
-    const coords = worldTile(m, x, z);
-    const tile = this.#active.get(this.#keyFor(coords.x, coords.z));
+    const tx = Math.min(m.tilesX - 1, Math.max(0, Math.floor((x - m.originX) / m.tileSize)));
+    const tz = Math.min(m.tilesZ - 1, Math.max(0, Math.floor((z - m.originZ) / m.tileSize)));
+    const tile = this.#active.get(this.#keyFor(tx, tz));
     if (!tile?.data || tile.lod === undefined) return undefined;
-    const u = (x - m.originX) / m.tileSize - coords.x, v = (z - m.originZ) / m.tileSize - coords.z;
+    const u = (x - m.originX) / m.tileSize - tx, v = (z - m.originZ) / m.tileSize - tz;
     if (tile.mesh) {
       if (tile.mesh.geometry.userData.rtin) return sampleTile(tile.data, m.samples, 1, u, v);
       const edge = stitchedHeight(tile.mesh.geometry, u * m.tileSize, v * m.tileSize);
@@ -306,8 +310,10 @@ export class TerrainStream {
   }
 
   failedAt(x: number, z: number) {
-    const coords = worldTile(this.manifest, x, z);
-    const tile = this.#active.get(this.#keyFor(coords.x, coords.z));
+    const m = this.manifest;
+    const tx = Math.min(m.tilesX - 1, Math.max(0, Math.floor((x - m.originX) / m.tileSize)));
+    const tz = Math.min(m.tilesZ - 1, Math.max(0, Math.floor((z - m.originZ) / m.tileSize)));
+    const tile = this.#active.get(this.#keyFor(tx, tz));
     return !!tile && !tile.data && !tile.pending && tile.attempts > RETRIES;
   }
 
@@ -361,10 +367,10 @@ export class TerrainStream {
       return false;
     }
     const key = this.#buildKey(kind, lod);
-    if (tile.builds?.has(key)) return false;
     const priority = Math.max(100, 1000 - Math.floor(tile.distanceM ?? 0));
+    const existed = tile.builds?.has(key);
     this.#requestArrays(tile, kind, lod, "direct", priority);
-    return true;
+    return !existed;
   }
 
   #ensureReflectionBuild(tile: Tile) {
@@ -376,7 +382,6 @@ export class TerrainStream {
       this.#enqueueSwap(tile, kind, lod, "reflection", tile.rtinArrays.get(lod)!);
       return false;
     }
-    if (tile.builds?.has(this.#buildKey(kind, lod))) return false;
     this.#requestArrays(tile, kind, lod, "reflection", 50);
     return true;
   }
@@ -385,7 +390,14 @@ export class TerrainStream {
     if (!tile.data || !this.#meshBuilder) return undefined;
     const key = this.#buildKey(kind, lod);
     const existing = tile.builds?.get(key);
-    if (existing) return existing;
+    if (existing) {
+      if (priority > existing.priority) {
+        existing.priority = priority;
+        this.#meshBuilder.prioritize?.(existing.id, priority);
+      }
+      if (existing.purpose === "prewarm" && purpose !== "prewarm") existing.purpose = purpose;
+      return existing;
+    }
     const id = this.#nextBuildId++;
     const promise = this.#meshBuilder.build({
       id,
@@ -397,7 +409,7 @@ export class TerrainStream {
       tolerance: kind === "rtin" ? TERRAIN_RTIN_TOLERANCE_M[lod] : undefined,
       priority,
     });
-    const build: TileBuild = { id, key, kind, lod, purpose, promise };
+    const build: TileBuild = { id, key, kind, lod, purpose, priority, promise };
     (tile.builds ??= new Map()).set(key, build);
     promise.then(
       (arrays) => this.#finishArrays(tile, build, arrays),
@@ -588,8 +600,17 @@ export class TerrainStream {
     }
   }
 
-  #buildNextRtinPrewarm() {
+  #prewarmOutstanding() {
+    let count = 0;
+    for (const tile of this.#active.values()) {
+      for (const build of tile.builds?.values() ?? []) if (build.purpose === "prewarm") count++;
+    }
+    return count;
+  }
+
+  #buildNextRtinPrewarm(force = false) {
     while (this.#rtinPrewarmQueueStart < this.#rtinPrewarmQueue.length) {
+      if (this.#meshBuilder && !force && this.#prewarmOutstanding() >= 2) return false;
       const { tile, lod, id } = this.#rtinPrewarmQueue[this.#rtinPrewarmQueueStart++];
       this.#rtinPrewarmQueued.delete(id);
       if (this.#active.get(tile.key) !== tile || !tile.data || tile.rtinGeometries?.has(lod) || !this.#canPrewarmRtin(tile)) continue;
