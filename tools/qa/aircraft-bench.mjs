@@ -1,13 +1,14 @@
 // Real aircraft flight benchmark: the player boards the Transporter, takes off and an autopilot flies a fixed
 // waypoint route with real key input (W/Shift/A/D/Space/C) across the 8 km map at boost speed, including low passes.
-//   node tools/qa/aircraft-bench.mjs [--run <name>] [--quality high] [--extra "a=1&b=2"] [--route full|short] [--profile] [--timeout <s>]
+//   node tools/qa/aircraft-bench.mjs [--run <name>] [--quality high] [--extra "a=1&b=2"] [--route full|short] [--profile] [--heap all|live] [--timeout <s>]
+// --profile writes a CPU profile, --heap all: sampling allocation profile incl. collected objects (allocation churn); live: retained allocations only.
 // Writes <run>/aircraft-bench.json (per-frame records, per-leg summaries, worst frames with CPU breakdown, long tasks).
 // Exit codes: 0 ok, 1 error, 3 invalid backend, 4 smoothness target missed.
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ensureServer, launchChrome, openApp, parseArgs, parseExtraQuery, runDir, timestamp, validateBackend } from "./lib.mjs";
 
-const args = parseArgs(process.argv.slice(2), { run: "value", quality: "value", extra: "value", route: "value", profile: "flag", timeout: "value" });
+const args = parseArgs(process.argv.slice(2), { run: "value", quality: "value", extra: "value", route: "value", profile: "flag", heap: "value", timeout: "value" });
 const quality = args.quality ?? "high";
 const run = args.run ?? `aircraft-${timestamp()}`;
 const timeout = Number(args.timeout ?? 240) * 1000;
@@ -96,8 +97,14 @@ try {
   await page.waitForFunction(() => window.__vr.player.state().aircraft.state === "flying", null, { timeout: 15_000 });
 
   let cdp = null;
+  if (args.profile || args.heap) cdp = await context.newCDPSession(page);
+  if (args.heap) {
+    await cdp.send("HeapProfiler.enable");
+    await cdp.send("HeapProfiler.collectGarbage");
+    report.heapBefore = await page.evaluate(() => performance.memory?.usedJSHeapSize ?? null);
+    await cdp.send("HeapProfiler.startSampling", { samplingInterval: args.heap === "all" ? 262144 : 65536, includeObjectsCollectedByMajorGC: args.heap === "all", includeObjectsCollectedByMinorGC: args.heap === "all" });
+  }
   if (args.profile) {
-    cdp = await context.newCDPSession(page);
     await cdp.send("Profiler.enable");
     await cdp.send("Profiler.setSamplingInterval", { interval: 200 });
     await cdp.send("Profiler.start");
@@ -152,7 +159,13 @@ try {
     });
   }), waypoints);
 
-  if (cdp) {
+  if (args.heap) {
+    const { profile } = await cdp.send("HeapProfiler.stopSampling");
+    writeFileSync(join(dir, "aircraft.heapprofile"), JSON.stringify(profile));
+    report.heapProfile = join(dir, "aircraft.heapprofile");
+    report.heapAfter = await page.evaluate(() => performance.memory?.usedJSHeapSize ?? null);
+  }
+  if (args.profile) {
     const { profile } = await cdp.send("Profiler.stop");
     writeFileSync(join(dir, "aircraft.cpuprofile"), JSON.stringify(profile));
     report.profile = join(dir, "aircraft.cpuprofile");
