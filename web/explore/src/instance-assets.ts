@@ -149,7 +149,7 @@ export function shadowProxyLOD(levels: number[], lod0Triangles: number) {
 
 interface Instance extends InstancePlacement { order: number; matrix: Matrix4; tint: Color; sphere: { centre: Vector3; radius: number }; lod: number; lodDistanceFactor: number; lodSizeScale: number }
 interface Part { mesh: InstancedMesh; local: Matrix4; reflection?: InstancedMesh; shadow?: InstancedMesh }
-interface AssetBatch { id: string; parts: Part[][]; chunks: Chunk<Instance>[]; size: number; maxDistance: number; lodScale: number; lodRatio: number; aerialLODScale: number; reflectionIndex: number; reflectionMode: "lod0" | "all" | "none"; shadowIndex: number; shadowLODs: number; partSignatures?: number[]; reflectionSignature?: number; shadowSignature?: number }
+interface AssetBatch { id: string; parts: Part[][]; chunks: Chunk<Instance>[]; written: Int32Array; castsShadowByLod: boolean[]; size: number; maxDistance: number; lodScale: number; lodRatio: number; aerialLODScale: number; reflectionIndex: number; reflectionMode: "lod0" | "all" | "none"; shadowIndex: number; shadowLODs: number; partSignatures?: number[]; reflectionSignature?: number; shadowSignature?: number }
 
 export class InstanceAssets {
   readonly group = new Group();
@@ -157,6 +157,7 @@ export class InstanceAssets {
   #frustum = new Frustum();
   #projection = new Matrix4();
   #matrix = new Matrix4();
+  #planes = Array.from({ length: 6 }, () => ({ x: 0, y: 0, z: 0, constant: 0 }));
   #updated = -Infinity;
   stats = { assets: 0, total: 0, lods: [] as number[], visibleChunks: 0, chunks: 0, byAsset: {} as Record<string, { lods: number[]; reflections: number; shadows: number }>, contentSignature: 0 };
 
@@ -204,7 +205,25 @@ export class InstanceAssets {
             : new Vector3().setScalar(p.scale);
           const matrix = new Matrix4().compose(new Vector3(p.x, p.y, p.z), rotation, scaling);
           const sphere = localSphere.clone().applyMatrix4(matrix);
-          return { ...p, order, matrix, sphere: { centre: sphere.center, radius: sphere.radius }, tint: new Color(...instanceTint(p.x, p.z, settings.tintVariation)), lod: -1, lodDistanceFactor: instanceLODDistanceFactor(p.x, p.z), lodSizeScale: p.scale * (shape?.maxScale ?? 1) };
+          return {
+            asset: p.asset,
+            x: p.x,
+            z: p.z,
+            yaw: p.yaw,
+            scale: p.scale,
+            y_offset: p.y_offset,
+            pitch: p.pitch,
+            roll: p.roll,
+            y: p.y,
+            normal: p.normal,
+            order,
+            matrix,
+            sphere: { centre: sphere.center, radius: sphere.radius },
+            tint: new Color(...instanceTint(p.x, p.z, settings.tintVariation)),
+            lod: -1,
+            lodDistanceFactor: instanceLODDistanceFactor(p.x, p.z),
+            lodSizeScale: p.scale * (shape?.maxScale ?? 1),
+          };
         });
         const renderLevels = ordered.filter((level) => level <= settings.maxLOD);
         // Canopy and hero assets both reflect through one coarse, mirror-frustum-culled proxy for every
@@ -362,7 +381,7 @@ export class InstanceAssets {
           return parts;
         });
         const chunks = spatialChunks(instances, (p) => rootRadius * p.scale);
-        result.#batches.push({ id, parts, chunks, size, maxDistance: settings.maxDistance, lodScale: settings.lodScale, lodRatio: settings.lodRatio, aerialLODScale: settings.aerialLODScale, reflectionIndex, reflectionMode, shadowIndex, shadowLODs: settings.shadowLODs });
+        result.#batches.push({ id, parts, chunks, written: new Int32Array(parts.length), castsShadowByLod: parts.map((lodParts) => lodParts.some((part) => part.mesh.castShadow)), size, maxDistance: settings.maxDistance, lodScale: settings.lodScale, lodRatio: settings.lodRatio, aerialLODScale: settings.aerialLODScale, reflectionIndex, reflectionMode, shadowIndex, shadowLODs: settings.shadowLODs });
       }
     result.stats.assets = result.#batches.length;
     result.stats.total = placements.length;
@@ -383,21 +402,30 @@ export class InstanceAssets {
     camera.updateMatrixWorld();
     this.#projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     this.#frustum.setFromProjectionMatrix(this.#projection, camera.coordinateSystem);
-    const planes = this.#frustum.planes.map((p) => ({ ...p.normal, constant: p.constant }));
+    const planes = this.#planes;
+    for (let i = 0; i < planes.length; i++) {
+      const source = this.#frustum.planes[i], target = planes[i];
+      target.x = source.normal.x;
+      target.y = source.normal.y;
+      target.z = source.normal.z;
+      target.constant = source.constant;
+    }
     const counts: number[] = [];
     const byAsset: Record<string, { lods: number[]; reflections: number; shadows: number }> = {};
     let visibleChunks = 0, chunks = 0, contentSignature = 0;
     const mixSignature = (a: number, b: number) => Math.imul(a ^ (b + 0x9E3779B9), 16777619);
     for (const batch of this.#batches) {
       const distances = aerialLODDistances(lodDistances(batch.size * batch.lodScale, batch.parts.length, viewportHeight, camera.fov, batch.maxDistance, batch.lodRatio), heightAboveGround, batch.aerialLODScale);
-      const written = batch.parts.map(() => 0);
+      const written = batch.written;
+      written.fill(0);
       const batchCounts = batch.parts.map(() => 0);
       const partSignatures = batch.parts.map(() => 0);
       let reflectionWritten = 0;
       let reflectionSignature = 0;
       let shadowWritten = 0;
       let shadowSignature = 0;
-      for (const chunk of batch.chunks) {
+      for (let chunkIndex = 0; chunkIndex < batch.chunks.length; chunkIndex++) {
+        const chunk = batch.chunks[chunkIndex];
         chunks++;
         // Reflection proxies must not depend on the main view frustum: a landmark behind the
         // camera can still be visible in the lake in front of it. Distance stays relative to the
@@ -406,11 +434,13 @@ export class InstanceAssets {
         const mirrorChunkVisible = mirror ? chunkVisible(chunk, camera.position, mirror.planes, batch.maxDistance * 1.12, 0.25) : false;
         if (!mainChunkVisible && !mirrorChunkVisible) continue;
         visibleChunks++;
-        for (const instance of chunk.items) {
-          const distance = Math.hypot(instance.x - camera.position.x, instance.y - camera.position.y, instance.z - camera.position.z);
+        for (let itemIndex = 0; itemIndex < chunk.items.length; itemIndex++) {
+          const instance = chunk.items[itemIndex];
+          const dx = instance.x - camera.position.x, dy = instance.y - camera.position.y, dz = instance.z - camera.position.z;
+          const distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
           const lod = instance.lod = instanceLOD(distance, distances, instance.lod, instance.lodSizeScale, instance.lodDistanceFactor, batch.maxDistance);
           if (lod === batch.parts.length) continue;
-          const castsShadow = batch.shadowIndex >= 0 ? lod < batch.shadowLODs : batch.parts[lod].some((part) => part.mesh.castShadow);
+          const castsShadow = batch.shadowIndex >= 0 ? lod < batch.shadowLODs : batch.castsShadowByLod[lod];
           const inCamera = mainChunkVisible && chunkVisible(instance.sphere, camera.position, planes, Infinity);
           const inMirror = mirror ? chunkVisible(instance.sphere, camera.position, mirror.planes, Infinity, 0.25) : true;
           const writesReflection = (batch.reflectionMode === "all" || lod === 0) && batch.reflectionIndex >= 0 && inMirror;
@@ -418,7 +448,9 @@ export class InstanceAssets {
           if (batch.shadowIndex >= 0 && castsShadow) {
             shadowSignature = Math.imul(shadowSignature ^ (instance.order + 1), 16777619);
             const proxyIndex = shadowWritten++;
-            for (const part of batch.parts[batch.shadowIndex]) {
+            const shadowParts = batch.parts[batch.shadowIndex];
+            for (let partIndex = 0; partIndex < shadowParts.length; partIndex++) {
+              const part = shadowParts[partIndex];
               if (!part.shadow) continue;
               this.#matrix.multiplyMatrices(instance.matrix, part.local);
               part.shadow.setMatrixAt(proxyIndex, this.#matrix);
@@ -428,7 +460,9 @@ export class InstanceAssets {
           if (writesReflection) {
             reflectionSignature = Math.imul(reflectionSignature ^ (instance.order + 1), 16777619);
             const proxyIndex = reflectionWritten++;
-            for (const part of batch.parts[batch.reflectionIndex]) {
+            const reflectionParts = batch.parts[batch.reflectionIndex];
+            for (let partIndex = 0; partIndex < reflectionParts.length; partIndex++) {
+              const part = reflectionParts[partIndex];
               if (!part.reflection) continue;
               this.#matrix.multiplyMatrices(instance.matrix, part.local);
               part.reflection.setMatrixAt(proxyIndex, this.#matrix);
@@ -439,16 +473,18 @@ export class InstanceAssets {
           partSignatures[lod] = Math.imul(partSignatures[lod] ^ (instance.order + 1), 16777619);
           const index = written[lod]++;
           batchCounts[lod]++;
-          for (const part of batch.parts[lod]) {
+          const lodParts = batch.parts[lod];
+          for (let partIndex = 0; partIndex < lodParts.length; partIndex++) {
+            const part = lodParts[partIndex];
             this.#matrix.multiplyMatrices(instance.matrix, part.local);
             part.mesh.setMatrixAt(index, this.#matrix);
             part.mesh.setColorAt(index, instance.tint);
           }
         }
       }
-      written.forEach((count, lod) => {
-        partSignatures[lod] = Math.imul(partSignatures[lod] ^ (count + 1), 16777619);
-      });
+      for (let lod = 0; lod < written.length; lod++) {
+        partSignatures[lod] = Math.imul(partSignatures[lod] ^ (written[lod] + 1), 16777619);
+      }
       reflectionSignature = Math.imul(reflectionSignature ^ (reflectionWritten + 1), 16777619);
       shadowSignature = Math.imul(shadowSignature ^ (shadowWritten + 1), 16777619);
       const partUnchanged = partSignatures.map((signature, lod) => batch.partSignatures?.[lod] === signature);
@@ -457,9 +493,9 @@ export class InstanceAssets {
       batch.partSignatures = partSignatures;
       batch.reflectionSignature = reflectionSignature;
       batch.shadowSignature = shadowSignature;
-      for (const signature of [...partSignatures, reflectionSignature, shadowSignature]) {
-        contentSignature = mixSignature(contentSignature, signature);
-      }
+      for (let lod = 0; lod < partSignatures.length; lod++) contentSignature = mixSignature(contentSignature, partSignatures[lod]);
+      contentSignature = mixSignature(contentSignature, reflectionSignature);
+      contentSignature = mixSignature(contentSignature, shadowSignature);
       batch.parts.forEach((parts, lod) => {
         counts[lod] = (counts[lod] ?? 0) + written[lod];
         for (const part of parts) {

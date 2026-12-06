@@ -6,18 +6,21 @@ export interface Hydrology { lakes: Lake[]; rivers: River[] }
 export interface WaterSegment { a: number[]; b: number[] }
 export interface WaterRegion { lakes: Lake[]; segments: WaterSegment[]; bounds: Bounds }
 
-export function segmentSample(x: number, z: number, a: number[], b: number[]) {
+export function segmentSample(x: number, z: number, a: number[], b: number[], out = { distance: 0, t: 0 }) {
   const dx = b[0] - a[0], dz = b[1] - a[1];
   const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz || 1)));
-  return { distance: Math.hypot(x - a[0] - t * dx, z - a[1] - t * dz), t };
+  out.distance = Math.hypot(x - a[0] - t * dx, z - a[1] - t * dz);
+  out.t = t;
+  return out;
 }
 
 export function polygonDistance(x: number, z: number, polygon: number[][]) {
   let inside = false, distance = Infinity;
+  const sample = { distance: 0, t: 0 };
   for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
     const a = polygon[i], b = polygon[j];
     if ((a[1] > z) !== (b[1] > z) && x < (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1]) + a[0]) inside = !inside;
-    distance = Math.min(distance, segmentSample(x, z, a, b).distance);
+    distance = Math.min(distance, segmentSample(x, z, a, b, sample).distance);
   }
   return inside ? -distance : distance;
 }
@@ -64,7 +67,8 @@ export function waterSampler(region: Pick<WaterRegion, "lakes" | "segments">) {
   const lakes = region.lakes.map((lake) => ({ lake, bounds: boundsOf(lake.outline) }));
   const segments = region.segments.map(({ a, b }) => ({ a, b, bounds: boundsOf([a, b]), radius: Math.max(a[3], b[3]) / 2 }));
   const lowerBound = (b: Bounds, x: number, z: number) => Math.max(b.minX - x, x - b.maxX, b.minZ - z, z - b.maxZ);
-  return (x: number, z: number) => {
+  const segment = { distance: 0, t: 0 };
+  return (x: number, z: number, out?: { distance: number; height: number; lakeDistance: number }): { distance: number; height: number; lakeDistance: number } => {
     let distance = Infinity, height = 0, lakeDistance = Infinity;
     for (const { lake, bounds } of lakes) {
       const lower = lowerBound(bounds, x, z);
@@ -76,11 +80,15 @@ export function waterSampler(region: Pick<WaterRegion, "lakes" | "segments">) {
     }
     for (const { a, b, bounds, radius } of segments) {
       if (lowerBound(bounds, x, z) - radius >= distance) continue;
-      const sample = segmentSample(x, z, a, b);
+      const sample = segmentSample(x, z, a, b, segment);
       const d = sample.distance - (a[3] + sample.t * (b[3] - a[3])) / 2;
       if (d < distance) { distance = d; height = a[2] + sample.t * (b[2] - a[2]); }
     }
-    return { distance, height, lakeDistance };
+    const result = out ?? { distance: 0, height: 0, lakeDistance: 0 };
+    result.distance = distance;
+    result.height = height;
+    result.lakeDistance = lakeDistance;
+    return result;
   };
 }
 

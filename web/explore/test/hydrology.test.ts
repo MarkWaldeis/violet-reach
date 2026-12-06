@@ -44,6 +44,16 @@ test("placement water broadphase preserves exact segment interpolation and conca
   assert.equal(placementWaterAt({ lakes: [], rivers: [] })(0, 0), 0);
 });
 
+test("bounded water sampling can reuse caller scratch without changing the sample", () => {
+  const bounded = waterSampler(region);
+  const scratch = { distance: 0, height: 0, lakeDistance: 0 };
+  const result = bounded(4, 12, scratch);
+  assert.equal(result, scratch);
+  assert.deepEqual(result, waterSample(region, 4, 12));
+  bounded(-3, 20, scratch);
+  assert.deepEqual(scratch, waterSample(region, -3, 20));
+});
+
 test("bounding-box water sampling exactly matches brute force across lakes and rivers", () => {
   const hydrologyRegion = {
     lakes: [
