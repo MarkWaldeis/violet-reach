@@ -37,6 +37,7 @@ interface TileBuild {
   kind: BuildKind;
   lod: number;
   purpose: BuildPurpose;
+  prewarmCounted: boolean;
   priority: number;
   promise: Promise<TerrainArrays>;
 }
@@ -412,7 +413,7 @@ export class TerrainStream {
         this.#meshBuilder.prioritize?.(existing.id, priority);
       }
       if (existing.purpose === "prewarm" && purpose !== "prewarm") {
-        this.#prewarmBuildsOutstanding--;
+        this.#uncountPrewarmBuild(existing);
         existing.purpose = purpose;
       }
       return existing;
@@ -428,14 +429,14 @@ export class TerrainStream {
       tolerance: kind === "rtin" ? TERRAIN_RTIN_TOLERANCE_M[lod] : undefined,
       priority,
     });
-    const build: TileBuild = { id, key, kind, lod, purpose, priority, promise };
-    if (purpose === "prewarm") this.#prewarmBuildsOutstanding++;
+    const build: TileBuild = { id, key, kind, lod, purpose, prewarmCounted: purpose === "prewarm", priority, promise };
+    if (build.prewarmCounted) this.#prewarmBuildsOutstanding++;
     (tile.builds ??= new Map()).set(key, build);
     promise.then(
       (arrays) => this.#finishArrays(tile, build, arrays),
       (error) => {
         tile.builds?.delete(key);
-        if (build.purpose === "prewarm") this.#prewarmBuildsOutstanding--;
+        this.#uncountPrewarmBuild(build);
         if (this.#active.get(tile.key) === tile) console.warn(`Geländekachel ${tile.key} LOD${lod}:`, error);
       },
     );
@@ -444,7 +445,7 @@ export class TerrainStream {
 
   #finishArrays(tile: Tile, build: TileBuild, arrays: TerrainArrays) {
     tile.builds?.delete(build.key);
-    if (build.purpose === "prewarm") this.#prewarmBuildsOutstanding--;
+    this.#uncountPrewarmBuild(build);
     if (this.#active.get(tile.key) !== tile || !tile.data) return;
     if (build.kind === "rtin") (tile.rtinArrays ??= new Map()).set(build.lod, arrays);
     if (this.#directMatches(tile, build.kind, build.lod)) this.#enqueueSwap(tile, build.kind, build.lod, "direct", arrays);
@@ -552,6 +553,7 @@ export class TerrainStream {
   #remove(tile: Tile) {
     tile.pending?.abort();
     this.#meshBuilder?.forget(tile.key);
+    for (const build of tile.builds?.values() ?? []) this.#uncountPrewarmBuild(build);
     tile.builds?.clear();
     tile.rtinArrays?.clear();
     for (let i = this.#readySwaps.length - 1; i >= 0; i--) {
@@ -613,6 +615,12 @@ export class TerrainStream {
       queue.length -= start;
       this.#rtinPrewarmQueueStart = 0;
     }
+  }
+
+  #uncountPrewarmBuild(build: TileBuild) {
+    if (!build.prewarmCounted) return;
+    build.prewarmCounted = false;
+    this.#prewarmBuildsOutstanding--;
   }
 
   #prewarmOutstanding() {
