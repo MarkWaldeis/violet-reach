@@ -268,7 +268,7 @@ export class TerrainHorizon {
   occluded(x: number, yTop: number, z: number, margin = 0.004): boolean {
     const data = this.#ready;
     if (!data) return false;
-    const c = this.#readyCentre, dx = x - c.x, dz = z - c.z, d = Math.hypot(dx, dz);
+    const c = this.#readyCentre, dx = x - c.x, dz = z - c.z, d = Math.sqrt(dx * dx + dz * dz);
     if (d < this.minDistance) return false;
     // last radial sample at least ``safety`` metres in front of the instance
     const limit = d - this.safety;
@@ -306,6 +306,7 @@ interface VariantBatch {
   parts: FarvegPart[];
   instances: RuntimeInstance[];
   chunks: Chunk<RuntimeInstance>[];
+  written: Int32Array;
   size: number;
   signature?: number;
   /** last refresh time (ms); batches are refreshed round-robin, one per frame */
@@ -336,12 +337,20 @@ export class FarVegetation {
   #frustum = new Frustum();
   #projection = new Matrix4();
   #matrix = new Matrix4();
+  #planes = Array.from({ length: 6 }, () => ({ x: 0, y: 0, z: 0, constant: 0 }));
   #white = new Color(1, 1, 1);
   #options: ResolvedFarvegOptions;
   #horizon: TerrainHorizon | undefined;
   #heightAt: HeightSampler | undefined;
   #horizonSwapped = false;
   #restartHorizon = false;
+  #occlusionStats = {
+    ready: false,
+    building: false,
+    revision: 0,
+    centreDistance: null as number | null,
+    pendingBatches: 0,
+  };
   stats = {
     instances: 0,
     occludedInstances: 0,
@@ -481,7 +490,14 @@ export class FarVegetation {
             );
             const sphere = localSphere.clone().applyMatrix4(matrix);
             return {
-              ...p,
+              x: p.x,
+              y: p.y,
+              z: p.z,
+              variant: p.variant,
+              scale: p.scale,
+              yaw: p.yaw,
+              priority: p.priority,
+              embed: p.embed,
               order,
               matrix,
               sphere: { centre: sphere.center, radius: sphere.radius },
@@ -541,7 +557,7 @@ export class FarVegetation {
           if (!parts.length) throw new Error(`${variant}: keine renderbaren LOD-Materialgruppen`);
           const conservativeRadius = localSphere.center.length() + localSphere.radius;
           const chunks = spatialChunks(instances, (p) => conservativeRadius * p.scale, options.cellSize);
-          result.#batches.push({ id: understory ? `${variant}_understory` : variant, parts, instances, chunks, size, updated: -Infinity, horizonRevision: 0 });
+          result.#batches.push({ id: understory ? `${variant}_understory` : variant, parts, instances, chunks, written: new Int32Array(parts.length), size, updated: -Infinity, horizonRevision: 0 });
         }
       }
     result.stats.instances = payload.instance_count;
@@ -570,12 +586,18 @@ export class FarVegetation {
       const occlusionMargin = horizon ? 0.004 + horizon.centre.distanceTo(camera.position) / 400 : 0;
       this.#projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
       this.#frustum.setFromProjectionMatrix(this.#projection, camera.coordinateSystem);
-      const planes = this.#frustum.planes.map((p) => ({ ...p.normal, constant: p.constant }));
-      this.#updateBatch(pick, camera.position, planes, horizon, occlusionMargin);
+      for (let i = 0; i < this.#planes.length; i++) {
+        const source = this.#frustum.planes[i], target = this.#planes[i];
+        target.x = source.normal.x;
+        target.y = source.normal.y;
+        target.z = source.normal.z;
+        target.constant = source.constant;
+      }
+      this.#updateBatch(pick, camera.position, this.#planes, horizon, occlusionMargin);
     }
 
     let visibleInstances = 0, triangles = 0, drawCalls = 0, visibleChunks = 0, occludedInstances = 0, contentSignature = 0;
-    const variants: Record<string, { total: number; visible: number; triangles: number }> = {};
+    const variants = this.stats.variants;
     for (const batch of this.#batches) {
       contentSignature = Math.imul(contentSignature ^ ((batch.signature ?? 0) + 0x9e3779b9), 16777619);
       const b = batch.stats;
@@ -585,31 +607,51 @@ export class FarVegetation {
       drawCalls += b.drawCalls;
       visibleChunks += b.visibleChunks;
       occludedInstances += b.occluded;
-      variants[batch.id] = { total: batch.instances.length, visible: b.visible, triangles: b.triangles };
+      let variant = variants[batch.id];
+      if (!variant) variant = variants[batch.id] = { total: batch.instances.length, visible: 0, triangles: 0 };
+      variant.total = batch.instances.length;
+      variant.visible = b.visible;
+      variant.triangles = b.triangles;
     }
     const activeHorizon = this.#horizon;
     const activeRevision = activeHorizon?.ready ? activeHorizon.revision : 0;
-    const occlusion = activeHorizon ? {
-      ready: activeHorizon.ready,
-      building: activeHorizon.building,
-      revision: activeRevision,
-      centreDistance: activeHorizon.ready ? activeHorizon.centre.distanceTo(camera.position) : null,
-      pendingBatches: activeHorizon.ready ? this.#batches.filter((batch) => batch.horizonRevision !== activeRevision).length : this.#batches.length,
-    } : null;
-    this.stats = { ...this.stats, visibleInstances, triangles, drawCalls, visibleChunks, variants, occludedInstances, contentSignature, occlusion };
+    let occlusion = null as typeof this.stats.occlusion;
+    if (activeHorizon) {
+      let pendingBatches = 0;
+      for (const batch of this.#batches) if (!activeHorizon.ready || batch.horizonRevision !== activeRevision) pendingBatches++;
+      const target = this.#occlusionStats;
+      target.ready = activeHorizon.ready;
+      target.building = activeHorizon.building;
+      target.revision = activeRevision;
+      target.centreDistance = activeHorizon.ready ? activeHorizon.centre.distanceTo(camera.position) : null;
+      target.pendingBatches = pendingBatches;
+      occlusion = target;
+    }
+    const stats = this.stats;
+    stats.visibleInstances = visibleInstances;
+    stats.triangles = triangles;
+    stats.drawCalls = drawCalls;
+    stats.visibleChunks = visibleChunks;
+    stats.occludedInstances = occludedInstances;
+    stats.contentSignature = contentSignature;
+    stats.occlusion = occlusion;
   }
 
   #updateBatch(batch: VariantBatch, position: Vector3, planes: Array<{ x: number; y: number; z: number; constant: number }>, horizon: TerrainHorizon | undefined, occlusionMargin: number) {
     batch.horizonRevision = horizon?.revision ?? 0;
     const options = this.#options;
-    const written = batch.parts.map(() => 0);
+    const written = batch.written;
+    written.fill(0);
     let batchVisible = 0, batchTriangles = 0, drawCalls = 0, visibleChunks = 0, occluded = 0;
     let signature = 0;
-    for (const chunk of batch.chunks) {
+    for (let chunkIndex = 0; chunkIndex < batch.chunks.length; chunkIndex++) {
+      const chunk = batch.chunks[chunkIndex];
       if (!chunkVisible(chunk, position, planes, options.maxDistance * 1.05)) continue;
       visibleChunks++;
-      for (const instance of chunk.items) {
-        const distance = Math.hypot(instance.x - position.x, instance.y - position.y, instance.z - position.z);
+      for (let itemIndex = 0; itemIndex < chunk.items.length; itemIndex++) {
+        const instance = chunk.items[itemIndex];
+        const dx = instance.x - position.x, dy = instance.y - position.y, dz = instance.z - position.z;
+        const distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
         if (distance > options.maxDistance) continue;
         if (!farvegPriorityVisible(instance.priority, distance, options.maxDistance, options.distantPriorityCut)) continue;
         if (!chunkVisible(instance.sphere, position, planes, Infinity)) continue;
@@ -651,6 +693,11 @@ export class FarVegetation {
         }
       }
     });
-    batch.stats = { visible: batchVisible, triangles: batchTriangles, drawCalls, visibleChunks, occluded };
+    const stats = batch.stats ?? (batch.stats = { visible: 0, triangles: 0, drawCalls: 0, visibleChunks: 0, occluded: 0 });
+    stats.visible = batchVisible;
+    stats.triangles = batchTriangles;
+    stats.drawCalls = drawCalls;
+    stats.visibleChunks = visibleChunks;
+    stats.occluded = occluded;
   }
 }

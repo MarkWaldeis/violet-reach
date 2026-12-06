@@ -104,9 +104,9 @@ declare global { interface Window { __vr?: VRProbe } }
 
 /** Counts consecutive frames with an identical state signature. */
 export class FrameStability {
-  #signature = "";
+  #signature: string | number = "";
   frames = 0;
-  observe(signature: string) {
+  observe(signature: string | number) {
     this.frames = signature === this.#signature ? this.frames + 1 : 0;
     this.#signature = signature;
     return this.frames;

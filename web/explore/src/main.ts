@@ -194,8 +194,9 @@ async function main() {
       river.polyline.slice(1).map((b, idx) => ({ a: river.polyline[idx], b })),
     );
     const fullWaterSampler = waterSampler({ lakes: hydrology.lakes, segments: allSegments });
+    const waterSampleScratch = { distance: 0, height: 0, lakeDistance: 0 };
     waterLevelAt = (x, z) => {
-      const sample = fullWaterSampler(x, z);
+      const sample = fullWaterSampler(x, z, waterSampleScratch);
       return sample.lakeDistance <= 0 || sample.distance <= 0 ? sample.height : undefined;
     };
     const region = selectWater(hydrology, slice.bounds);
@@ -595,6 +596,22 @@ async function main() {
   let frames = 0;
   const history = new FrameHistory();
   const stability = new FrameStability();
+  const signatureBits = new DataView(new ArrayBuffer(8));
+  const mixSignatureValue = (hash: number, value: unknown): number => {
+    if (Array.isArray(value)) {
+      hash = Math.imul(hash ^ (value.length + 0x11), 16777619);
+      for (const item of value) hash = mixSignatureValue(hash, item);
+      return hash;
+    }
+    if (typeof value === "number") {
+      signatureBits.setFloat64(0, value);
+      hash = Math.imul(hash ^ signatureBits.getInt32(0), 16777619);
+      return Math.imul(hash ^ signatureBits.getInt32(4), 16777619);
+    }
+    if (value === undefined) return Math.imul(hash ^ 0x2b992dd1, 16777619);
+    if (value === null) return Math.imul(hash ^ 0x3fd4f519, 16777619);
+    return Math.imul(hash ^ (value ? 0x5bd1e995 : 0x27d4eb2d), 16777619);
+  };
   let probeReady = false;
   let frameId = 0;
   let driver: ((now: number, last: FrameRecord | undefined) => void) | undefined;
@@ -763,13 +780,30 @@ async function main() {
     const grassPending = g?.suspended ? 0 : g?.pendingVisible ?? 0;
     const occlusion = f?.occlusion;
     const farvegSettled = !occlusion || (!occlusion.building && occlusion.ready && occlusion.pendingBatches === 0 && (occlusion.centreDistance ?? 0) <= 6.5);
-    const signature = [
-      ready, t.complete, t.lods, t.pending,
-      a?.lods, a?.visibleChunks, a?.contentSignature,
-      grassPending, g?.cells, g?.visibleInstances, g?.triangles, g?.building,
-      f?.visibleInstances, f?.contentSignature, occlusion?.revision, occlusion?.pendingBatches, occlusion?.building,
-      p.x, p.y, p.z, nav.yaw, nav.pitch, camera.fov,
-    ].join("|");
+    let signature = 2166136261;
+    signature = mixSignatureValue(signature, ready);
+    signature = mixSignatureValue(signature, t.complete);
+    signature = mixSignatureValue(signature, t.lods);
+    signature = mixSignatureValue(signature, t.pending);
+    signature = mixSignatureValue(signature, a?.lods);
+    signature = mixSignatureValue(signature, a?.visibleChunks);
+    signature = mixSignatureValue(signature, a?.contentSignature);
+    signature = mixSignatureValue(signature, grassPending);
+    signature = mixSignatureValue(signature, g?.cells);
+    signature = mixSignatureValue(signature, g?.visibleInstances);
+    signature = mixSignatureValue(signature, g?.triangles);
+    signature = mixSignatureValue(signature, g?.building);
+    signature = mixSignatureValue(signature, f?.visibleInstances);
+    signature = mixSignatureValue(signature, f?.contentSignature);
+    signature = mixSignatureValue(signature, occlusion?.revision);
+    signature = mixSignatureValue(signature, occlusion?.pendingBatches);
+    signature = mixSignatureValue(signature, occlusion?.building);
+    signature = mixSignatureValue(signature, p.x);
+    signature = mixSignatureValue(signature, p.y);
+    signature = mixSignatureValue(signature, p.z);
+    signature = mixSignatureValue(signature, nav.yaw);
+    signature = mixSignatureValue(signature, nav.pitch);
+    signature = mixSignatureValue(signature, camera.fov);
     probeReady = ready && stage2Complete && worldSystemsComplete && t.complete && grassPending === 0 && farvegSettled && stability.observe(signature) >= STABLE_FRAMES;
     const record = {
       now, frameMs, cpuMs: performance.now() - cpuStart, triangles: renderer.info.render.triangles, drawCalls: renderer.info.render.drawCalls,

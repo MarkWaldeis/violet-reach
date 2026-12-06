@@ -265,6 +265,11 @@ export class TransporterAircraft {
   #previousYaw = 0;
   #smoothedYawRate = 0;
   #hoverTime = 0;
+  #canLandSpot = false;
+  #canLandSpotAt = -Infinity;
+  #canLandSpotX = NaN;
+  #canLandSpotZ = NaN;
+  #canLandSpotYaw = NaN;
   #hintMessage = "";
   #hintUntil = 0;
 
@@ -377,7 +382,7 @@ export class TransporterAircraft {
   get yaw(): number { return this.#yaw; }
   get pitch(): number { return this.#pitch; }
   get roll(): number { return this.#roll; }
-  get speed(): number { return Math.hypot(this.velocity.x, this.velocity.z); }
+  get speed(): number { return Math.sqrt(this.velocity.x * this.velocity.x + this.velocity.z * this.velocity.z); }
   get verticalSpeed(): number { return this.velocity.y; }
   get currentActionName(): string { return this.#currentAction.getClip().name; }
 
@@ -394,7 +399,19 @@ export class TransporterAircraft {
     if (currentAgl === null || currentAgl > AIRCRAFT_MAX_LANDING_AGL || this.speed > AIRCRAFT_MAX_LANDING_SPEED) {
       return false;
     }
-    return evaluateLandingSpot(this.root.position.x, this.root.position.z, this.#yaw, this.#groundAt, this.#waterLevelAt).ok;
+    const now = performance.now() / 1000;
+    const dx = this.root.position.x - this.#canLandSpotX, dz = this.root.position.z - this.#canLandSpotZ;
+    if (
+      now - this.#canLandSpotAt < 0.1
+      && dx * dx + dz * dz <= 1
+      && Math.abs(shortestAngleDelta(this.#canLandSpotYaw, this.#yaw)) < 0.0001
+    ) return this.#canLandSpot;
+    this.#canLandSpot = evaluateLandingSpot(this.root.position.x, this.root.position.z, this.#yaw, this.#groundAt, this.#waterLevelAt).ok;
+    this.#canLandSpotAt = now;
+    this.#canLandSpotX = this.root.position.x;
+    this.#canLandSpotZ = this.root.position.z;
+    this.#canLandSpotYaw = this.#yaw;
+    return this.#canLandSpot;
   }
 
   get activeHint(): string {
@@ -402,7 +419,8 @@ export class TransporterAircraft {
   }
 
   horizontalDistanceTo(x: number, z: number): number {
-    return Math.hypot(x - this.root.position.x, z - this.root.position.z);
+    const dx = x - this.root.position.x, dz = z - this.root.position.z;
+    return Math.sqrt(dx * dx + dz * dz);
   }
 
   parkAt(x: number, z: number, yaw: number) {
