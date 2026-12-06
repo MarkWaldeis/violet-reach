@@ -2,6 +2,20 @@
 
 Diese Datei reicht, damit eine neue Session nahtlos weitermacht. Nach jedem Arbeitspaket aktualisieren.
 
+## Flugzeug-60-FPS-Paket (06.12.2026, `main`) — NEUESTE MESSUNG
+
+Ziel: mit dem Transporter ohne Ruckler über die ganze Karte fliegen. Messwerkzeug: `node tools/qa/aircraft-bench.mjs [--route full|short] [--extra "buildlog=1"] [--profile] [--heap all|live] [--trace]` — echter Spieler-Einstieg, Start, Autopilot mit Tasteneingaben (W/Shift/A/D/Space/C) über 8 Wegpunkte (Boost bis 96 m/s, Tiefflüge 22 m, Steigflug 220 m, Ausrollen+Schweben mit Gras), Frame-Aufschlüsselung, Long Tasks, Heap pro Frame. Ziel: Ø ≥ 59,5, 1 %-Low ≥ 55, längstes Bild < 34 ms.
+
+- **Vorher (`a20d358`):** Ø 59,74 / 1 %-Low **44,9** / max **100–167 ms**, 7 Long Tasks (bis 123 ms), wiederkehrend an festen Orten.
+- **Nachher:** bester Lauf Ø 59,94 / 1 %-Low **59,47** / max **17,1 ms**, 0 Frames > 20 ms, 0 Long Tasks, 0 Pipeline-/Shaderbauten im Flug (`buildlog=1`). In den Abschlussläufen 3 von 5 mit Ziel erreicht; die übrigen hatten 1–3 isolierte 130–180-ms-Stalls im GPU-Prozess ohne Main-Thread-Last. Ein Chrome-Trace zeigt dafür `BrowserRasterWorker`/`DoEndRasterCHROMIUM::Flush` (Browser-UI-Raster) direkt nach einem Fenster-Event (Rechtsklick ins QA-Fenster) — Umgebung, nicht Spiel.
+- **Ursache 1 (größter Hebel):** three r186 hat **eine LightsNode pro Szene**; der verschachtelte Wasser-Reflexionsrender (nur REFLECTION_LAYER-Lichter) überschrieb deren Lichtliste und das `callHashCache`-Memo. Alle Hauptpass-Objekte nach dem Wasser liefen mit 2 statt 8 Lichtern und wechselten bei jedem Ein-/Austritt des Sees ins Bild den Cache-Key → Node-Rebuild 50–120 ms. Fix in `water.ts` (Lichtliste + Memo nach dem Reflexionspass zurücksetzen). Nebenwirkung: Objekte nach dem Wasser bekommen jetzt korrekt die Landmarken-Punktlichter.
+- **Ursache 2:** three nimmt `object.uuid` in den Node-Cache-Key jedes InstancedMesh; `scene-warmup` deduplizierte nach Material+Geometrie → LOD1/LOD2-Teile kompilierten erst beim ersten Anblick im Flug (25–50 ms). Jetzt wird jedes InstancedMesh gewärmt (`ready` ca. +5 s, `compile:assets` 26 → 31 s).
+- **Ursache 3:** RTIN-/Grid-Kachelbau auf dem Main-Thread (14–60 ms, plus ein RTIN-Prewarm pro Frame). Jetzt `terrain-worker.ts` + `WorkerTerrainMeshBuilder` (pure Array-Builder `terrain-mesh-core.ts`/`terrain-rtin-core.ts`, bytegleich getestet), alte Geometrie bleibt bis zum Swap (≤ 2 Swaps/Frame), Prewarm ≤ 2 ausstehend, Prioritätsanhebung. `?terrainworker=0` = alter synchroner Pfad.
+- **Ursache 4:** ~67 MB/s Allokations-Churn im Renderloop (Fernvegetation-Instanzen mit Megamorph-Shapes, `Math.hypot`, Frustum-`map`, Water-Sampler-Ergebnisobjekte, AGL/canLand mehrfach pro Frame, String-Kachelschlüssel) → volle GCs 36–71 ms. Jetzt ~30 MB/s, verbleibend kurzlebige Boxen (Scavenges alle ~50 Frames, unsichtbar).
+- QA-Falle behoben: Windows-Native-Occlusion drosselte verdeckte QA-Fenster auf 1 Hz (1001-ms-Frames) → `--disable-features=CalculateNativeWinOcclusion` in `tools/qa/lib.mjs`.
+- Routen-Bench: flight 59,94 / 59,44; ground schwankt heute stark (Kalibrierung `a20d358`: 33,4 / 44,7; jetzt 37,7–49,3) — keine messbare Regression, Ground-1 %-Low bleibt aber der Wackelkandidat.
+- **Offen:** Sporadisch erreicht `__vr.ready` im Kamera-Bench im allerersten Seitenaufruf eines frischen Chrome nicht (stableFrames 0 nach 180 s; 2 von ~8 Bench-Starts, auch mit `terrainworker=0`, in 9 Einzeltests nicht reproduzierbar). Wiederholung hilft; Ursache noch nicht gefunden.
+
 ## T5-Startladezeit (04.12.2026, Branch `integration/t5-load`) — NEUESTE MESSUNG
 
 Ausgang auf aktuellem `main` vor T5 war deutlich schlechter als der ältere Loadperf-Stand: frisches Chrome-Profil `visible` **85,8 s** / `ready` **114,5 s**, warme Prozesswiederholungen **63–90 s** / `ready` **98–119 s**. Nach Integration des Instant-Load-Stands, progressivem Boot und Vite-/Launcher-Entzerrung auf `integration/t5-load`:

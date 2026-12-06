@@ -149,6 +149,7 @@ export async function launchChrome() {
       "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows",
       // Without this, Windows' native occlusion tracking hides a covered QA window and throttles rAF to 1 Hz.
       "--disable-features=CalculateNativeWinOcclusion",
+      "--enable-precise-memory-info",
     ],
   });
   const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1 });

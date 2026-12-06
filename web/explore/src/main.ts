@@ -1020,6 +1020,14 @@ function installBuildLog(renderer: WebGPURenderer) {
     });
     return key;
   };
+  const backend = renderer.backend as unknown as { createRenderPipeline: (ro: RO, promises: unknown) => unknown };
+  const createPipeline = backend.createRenderPipeline.bind(backend);
+  backend.createRenderPipeline = (ro, promises) => {
+    const t0 = performance.now();
+    const result = createPipeline(ro, promises);
+    log.push({ kind: "gpuPipeline", async: !!promises, ms: Math.round((performance.now() - t0) * 10) / 10, at: Math.round(t0), object: path(ro.object), material: `${ro.material.type}:${ro.material.name ?? ""}:${ro.material.uuid.slice(0, 8)}`, rt: (() => { const c = (ro as unknown as { context: { renderTarget?: { width: number; height: number; texture?: { name?: string } } | null } }).context; return c.renderTarget ? `${c.renderTarget.texture?.name ?? "rt"}:${c.renderTarget.width}x${c.renderTarget.height}` : "canvas"; })() });
+    return result;
+  };
   wrap(internals._nodes as unknown as Record<string, unknown>, "getForRender", "nodes");
   wrap(internals._pipelines as unknown as Record<string, unknown>, "getForRender", "pipeline");
 }

@@ -1,14 +1,14 @@
 // Real aircraft flight benchmark: the player boards the Transporter, takes off and an autopilot flies a fixed
 // waypoint route with real key input (W/Shift/A/D/Space/C) across the 8 km map at boost speed, including low passes.
-//   node tools/qa/aircraft-bench.mjs [--run <name>] [--quality high] [--extra "a=1&b=2"] [--route full|short] [--profile] [--heap all|live] [--timeout <s>]
-// --profile writes a CPU profile, --heap all: sampling allocation profile incl. collected objects (allocation churn); live: retained allocations only.
+//   node tools/qa/aircraft-bench.mjs [--run <name>] [--quality high] [--extra "a=1&b=2"] [--route full|short] [--profile] [--heap all|live] [--trace] [--timeout <s>]
+// --trace writes a Chrome trace (toplevel/gpu/viz) of the flight, --profile writes a CPU profile, --heap all: sampling allocation profile incl. collected objects (allocation churn); live: retained allocations only.
 // Writes <run>/aircraft-bench.json (per-frame records, per-leg summaries, worst frames with CPU breakdown, long tasks).
 // Exit codes: 0 ok, 1 error, 3 invalid backend, 4 smoothness target missed.
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ensureServer, launchChrome, openApp, parseArgs, parseExtraQuery, runDir, timestamp, validateBackend } from "./lib.mjs";
 
-const args = parseArgs(process.argv.slice(2), { run: "value", quality: "value", extra: "value", route: "value", profile: "flag", heap: "value", timeout: "value" });
+const args = parseArgs(process.argv.slice(2), { run: "value", quality: "value", extra: "value", route: "value", profile: "flag", heap: "value", trace: "flag", timeout: "value" });
 const quality = args.quality ?? "high";
 const run = args.run ?? `aircraft-${timestamp()}`;
 const timeout = Number(args.timeout ?? 240) * 1000;
@@ -97,6 +97,7 @@ try {
   await page.waitForFunction(() => window.__vr.player.state().aircraft.state === "flying", null, { timeout: 15_000 });
 
   let cdp = null;
+  if (args.trace) await browser.startTracing(page, { path: join(dir, "aircraft.trace.json"), categories: ["toplevel", "gpu", "viz", "disabled-by-default-gpu.service", "v8.gc", "devtools.timeline"] });
   if (args.profile || args.heap) cdp = await context.newCDPSession(page);
   if (args.heap) {
     await cdp.send("HeapProfiler.enable");
@@ -124,7 +125,7 @@ try {
     let snap = player.state().aircraft;
     vr.drive((now, last) => {
       frame++;
-      if (last && frame > 2) records.push({ ...last, leg, x: snap.position[0], y: snap.position[1], z: snap.position[2], speed: snap.speed, agl: snap.agl });
+      if (last && frame > 2) records.push({ ...last, leg, x: snap.position[0], y: snap.position[1], z: snap.position[2], speed: snap.speed, agl: snap.agl, heapMB: (performance.memory?.usedJSHeapSize ?? 0) / 1048576 });
       if (frame % 2 === 0) snap = player.state().aircraft;
       const wp = route[leg];
       legT0 ??= now;
@@ -159,6 +160,7 @@ try {
     });
   }), waypoints);
 
+  if (args.trace) { await browser.stopTracing(); report.trace = join(dir, "aircraft.trace.json"); }
   if (args.heap) {
     const { profile } = await cdp.send("HeapProfiler.stopSampling");
     writeFileSync(join(dir, "aircraft.heapprofile"), JSON.stringify(profile));
@@ -183,8 +185,8 @@ try {
   report.legs = waypoints.map((wp, i) => ({ leg: i, label: wp.label, ...summarise(records.slice(legStart[i], legStart[i + 1] ?? records.length)) }));
   report.worstFrames = [...records].sort((a, b) => b.frameMs - a.frameMs).slice(0, 25).map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, typeof v === "number" ? r2(v) : v])));
   report.longTasks = { count: longTasks.length, totalMs: r2(sum(longTasks.map((t) => t.ms))), maxMs: r2(Math.max(0, ...longTasks.map((t) => t.ms))), top: longTasks.sort((a, b) => b.ms - a.ms).slice(0, 15).map((t) => ({ start: r2(t.start - result.t0), ms: r2(t.ms) })) };
-  report.records = records.map((r) => [r2(r.frameMs), r2(r.cpuMs), r2(r.terrainMs ?? 0), r2(r.grassMs ?? 0), r2(r.farvegMs ?? 0), r2(r.assetsMs ?? 0), r2(r.renderMs ?? 0), r.leg, Math.round(r.x), Math.round(r.y), Math.round(r.z), r2(r.speed), r.agl === null ? null : Math.round(r.agl), r.triangles, r.drawCalls]);
-  report.recordColumns = ["frameMs", "cpuMs", "terrainMs", "grassMs", "farvegMs", "assetsMs", "renderMs", "leg", "x", "y", "z", "speed", "agl", "triangles", "drawCalls"];
+  report.records = records.map((r) => [r2(r.frameMs), r2(r.cpuMs), r2(r.terrainMs ?? 0), r2(r.grassMs ?? 0), r2(r.farvegMs ?? 0), r2(r.assetsMs ?? 0), r2(r.renderMs ?? 0), r.leg, Math.round(r.x), Math.round(r.y), Math.round(r.z), r2(r.speed), r.agl === null ? null : Math.round(r.agl), r.triangles, r.drawCalls, r2(r.heapMB)]);
+  report.recordColumns = ["frameMs", "cpuMs", "terrainMs", "grassMs", "farvegMs", "assetsMs", "renderMs", "leg", "x", "y", "z", "speed", "agl", "triangles", "drawCalls", "heapMB"];
   report.errors = errors;
   await page.screenshot({ path: join(dir, "aircraft-end.png") });
   await page.close();
