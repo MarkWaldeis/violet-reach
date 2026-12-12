@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { test } from "node:test";
+import { PerspectiveCamera, Scene } from "three/webgpu";
+import { warmScene } from "../src/scene-warmup.ts";
 
 if (typeof globalThis.ImageData === "undefined") {
   (globalThis as Record<string, unknown>).ImageData = class ImageData {
@@ -740,13 +742,25 @@ test("macro no-grass sectors complete empty without allocating a render slot", (
 });
 
 
-test("preallocated grass slots stay hidden in the scene as warm-up targets and prevent pool growth", () => {
+test("preallocated grass slots all render during warmup, then hide and prevent pool growth", async () => {
   const preallocated = grassSectorSlotUpperBound(20, 32);
   assert.ok(preallocated >= 10, `konservative Obergrenze für den kleinen Testring: ${preallocated}`);
   const sys = new GrassSystem(uniformGrassSampler(), () => 10, {
     sectorSize: 32, viewDistance: 20, density: 0.01, buildBudgetMs: 8, maxBuildPerFrame: 8, preallocateSlots: preallocated,
   });
   assert.equal(sys.group.children.length, preallocated, "vorab allokierte Slots sind bereits Warm-up-Kandidaten im Szenengraph");
+  const scene = new Scene();
+  scene.add(sys.group);
+  let warmed = 0;
+  await warmScene({
+    async compileAsync() {},
+    render() {
+      scene.traverseVisible((node) => {
+        if (node.name === "grass_sector_slot" && !node.frustumCulled && "count" in node && node.count === 1) warmed++;
+      });
+    },
+  }, scene, new PerspectiveCamera());
+  assert.equal(warmed, preallocated, "every pooled InstancedMesh must build its own render state before streaming");
   for (const child of sys.group.children as unknown as Array<{ name: string; visible: boolean; count: number }>) {
     assert.equal(child.name, "grass_sector_slot");
     assert.equal(child.visible, false, "freie Slots kosten im Normalrender keinen Render-Object-Pass");
