@@ -1,5 +1,5 @@
 import {
-  ACESFilmicToneMapping, AgXToneMapping, NeutralToneMapping, RenderPipeline,
+  ACESFilmicToneMapping, AgXToneMapping, NeutralToneMapping, NodeUpdateType, RenderPipeline,
   Vector2, Vector3, type Camera, type Node, type Scene, type ToneMapping, type WebGPURenderer,
 } from "three/webgpu";
 import {
@@ -298,10 +298,19 @@ export function createPostProcessing(
     const overlayPass = pass(overlay.scene, overlay.camera, { samples: 1 } as never);
     (overlayPass as unknown as { options: { samples?: number }; renderTarget: { samples: number } }).options.samples = 1;
     (overlayPass as unknown as { renderTarget: { samples: number } }).renderTarget.samples = 1;
+    // An invisible scene still clears a full-size HDR target. Keep the pass in the graph
+    // for disembarking, but skip both that render and its texture reads in flight.
+    overlayPass.getUpdateBeforeType = () => overlayActive.value ? NodeUpdateType.FRAME : NodeUpdateType.NONE;
     const vmColor = overlayPass.getTextureNode("output").rgb;
     const vmDepth = overlayPass.getTextureNode("depth").r;
-    const vmOpaque = vmDepth.lessThan(0.9999).toFloat().mul(overlayActive);
-    colorOut = mix(colorOut.add(vmColor.mul(overlayActive)), vmColor, vmOpaque);
+    const worldColor = colorOut;
+    colorOut = Fn(() => {
+      const result = worldColor.toVar();
+      If(overlayActive.greaterThan(0.5), () => {
+        result.assign(mix(worldColor.add(vmColor), vmColor, vmDepth.lessThan(0.9999).toFloat()));
+      });
+      return result;
+    })();
   }
 
   const pipeline = new RenderPipeline(renderer, vec4(colorOut, 1.0));

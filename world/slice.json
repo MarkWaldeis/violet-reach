@@ -498,6 +498,7 @@
     },
     "rock_slab_a": {
       "maxDistance": 600,
+      "lodRatio": 1.8,
       "shadowLODs": 1
     },
     "fern_lush_a": {
@@ -587,6 +588,7 @@
     },
     "boulder_chalk_c": {
       "maxDistance": 520,
+      "lodRatio": 1.8,
       "shadowLODs": 1
     },
     "scree_pile_a": {
@@ -682,9 +684,9 @@
     },
     "bush_lavender_bloom_a": {
       "maxDistance": 220,
-      "lodScale": 3.5,
+      "lodScale": 1.15,
       "lodRatio": 3,
-      "maxLOD": 0,
+      "maxLOD": 2,
       "shadowLODs": 0,
       "tintVariation": 0.08
     }

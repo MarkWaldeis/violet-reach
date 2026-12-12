@@ -421,6 +421,9 @@ export class TransporterAircraft {
       mesh.castShadow = !/Door|Ramp/i.test(mesh.name);
       mesh.receiveShadow = true;
       mesh.frustumCulled = false;
+      // Fill the hull's depth before shading landscape tiles whose centres can
+      // sort ahead of the aircraft even when the chase camera is above them.
+      mesh.renderOrder = -1;
       const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       for (const material of materials) {
         const std = material as MeshStandardMaterial | undefined;
