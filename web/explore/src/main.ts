@@ -330,6 +330,8 @@ async function main() {
     ]);
     if (loadedAssets) {
       assets = loadedAssets;
+      nav.walkways = assets.walkways;
+      if (loadedPlayer) loadedPlayer.walkways = assets.walkways;
       scene.add(assets.group);
       compileQueue.add(assets.group, "assets");
     }

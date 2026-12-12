@@ -7,6 +7,8 @@ import { playerAssetFiles, worldFiles } from "../scripts/world-content.mjs";
 import { pathMask } from "../src/hydrology.ts";
 import { decodeTile, sampleTile, tileKey, worldTile, type TerrainManifest } from "../src/heightfield.ts";
 import type { Slice } from "../src/slice.ts";
+import { walkwayHeight, walkwaysFor } from "../src/walkways.ts";
+import { interpolateKeys } from "../../../tools/qa/lib.mjs";
 
 const vegetation = ["tree_oak_a", "tree_beech_a", "tree_ancient_a", "tree_willow_a", "bush_lush_a", "fern_cluster_a", "fern_lush_a", "reed_cluster_a", "log_fallen_a", "stump_roots_a"];
 const monuments = ["gate_white_a", "column_white_a", "stair_terrace_a", "monument_split_disc_a", "monument_rib_crown_a"];
@@ -74,6 +76,26 @@ function createWorldHeightSampler(files: Map<string, string>) {
     return sampleTile(tiles.get(key)!, manifest.samples, 1, (x - manifest.originX) / manifest.tileSize - coords.x, (z - manifest.originZ) / manifest.tileSize - coords.z);
   };
 }
+
+test("the ground-route camera clears the arch from landing to landing on real R16 terrain", () => {
+  const files = sharedWorldFiles();
+  const height = createWorldHeightSampler(files);
+  const { placements } = JSON.parse(readFileSync(files.get("placements.json")!, "utf8"));
+  const p = placements.find(({ asset }) => asset === "bridge_arch_a");
+  const decks = walkwaysFor([{ ...p, y: height(p.x, p.z) + p.y_offset }]);
+  const routes = JSON.parse(readFileSync(new URL("../../../world/bookmarks.json", import.meta.url), "utf8")).routes;
+  const { keys } = routes.find(({ id }) => id === "ground");
+  let overDeck = 0;
+  for (let i = 0; i <= 5 * 60; i++) {
+    const { x, z, agl } = interpolateKeys(keys, 24 + i / 60);
+    const deck = walkwayHeight(decks, x, z);
+    if (deck === undefined) continue;
+    const clearance = height(x, z) + agl - deck;
+    assert.ok(clearance >= 1.45 && clearance < 1.95, `${clearance} m above bridge at ${x},${z}`);
+    overDeck++;
+  }
+  assert.ok(overDeck >= 235, "the 10 m/s route traverses all 41 m of the deck");
+});
 
 test("western and pit spires form two distinct buried crystal landmarks", () => {
   const { placements } = JSON.parse(readFileSync(sharedWorldFiles().get("placements.json")!, "utf8"));

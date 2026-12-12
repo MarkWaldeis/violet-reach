@@ -4,6 +4,7 @@ import {
 } from "three/webgpu";
 import { loadAssetGLB } from "./asset-gltf.ts";
 import type { InstancePlacement } from "./placements.ts";
+import { walkwaysFor, type Walkway } from "./walkways.ts";
 import { placementRotation } from "./placement-rotation.ts";
 import { aerialLODDistances, assetRenderOptions, chunkVisibleScalars, instanceLOD, instanceLODDistanceFactor, instanceTint, lodDistances, vegetationInstanceShape, spatialChunks, type AssetRenderOptions, type Chunk } from "./instance-lod.ts";
 import { applyAssetDetailMap, prepareDetailMapsForAssets } from "./detail-maps.ts";
@@ -153,6 +154,12 @@ interface AssetBatch { id: string; parts: Part[][]; chunks: Chunk<Instance>[]; w
 
 export class InstanceAssets {
   readonly group = new Group();
+  readonly walkways: Walkway[];
+
+  constructor(placements: InstancePlacement[] = []) {
+    this.walkways = walkwaysFor(placements);
+  }
+
   #batches: AssetBatch[] = [];
   #frustum = new Frustum();
   #projection = new Matrix4();
@@ -168,7 +175,7 @@ export class InstanceAssets {
     renderer?: WebGPURenderer,
     detailMaps = true,
   ) {
-    const result = new InstanceAssets();
+    const result = new InstanceAssets(placements);
     const ids = [...new Set(placements.map((p) => p.asset))];
     const detail = detailMaps ? prepareDetailMapsForAssets(ids) : undefined;
     const loads = ids.map((id) => loadAssetGLB(id, renderer));

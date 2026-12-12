@@ -80,11 +80,14 @@ Uferterrassen über; beide vollständigen Landungsflächen stehen darauf.
 Seeumriss, Review-Wasser und R16 verwenden dieselbe deterministische Form.
 Das ist kein Übergang über den ganzen Fluss und keine Laufzeit-Verformung.
 
-`y_offset: 0.75` setzt den Ursprung bei rund 180,10 m; die unteren Stufen
-schließen an die rund 180,14 m hohen Uferterrassen an. Der bestehende Fußpfad
-führt bis zur südwestlichen Landung, ein zweiter kurzer Abschnitt von der
-nordöstlichen Landung zurück in die Wiese. Die Laufkamera folgt weiterhin dem
-Gelände, nicht der Brückentreppe; Objektkollision ist noch nicht implementiert.
+`y_offset: 1.5144` setzt den Ursprung auf 180,14 m. Die Fußwege schließen an
+beide Landungen an. Spieler und Laufkamera nutzen geglättete Trittprofile aus
+`web/explore/src/walkways.ts` mit dem tatsächlich geladenen Ursprung, Winkel
+und Maßstab. Auf der Brücke begrenzen die Brüstungen den Laufbereich, unter
+dem Bogen bleibt die Furt passierbar. Die Terrassentreppe hat zwei Läufe und
+ein Zwischenpodest. Das sind lokale Gehflächen, keine allgemeine Objektphysik.
+`bookmarks.json` verwendet weiter Höhen über dem **Gelände** (inkl. Seeboden);
+die Stützstellen der Bodenroute berücksichtigen die Deckhöhe ausdrücklich.
 
 ## Freigegebenes Ufermodul
 

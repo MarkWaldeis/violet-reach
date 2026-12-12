@@ -1,5 +1,6 @@
 import { MathUtils, PerspectiveCamera } from "three/webgpu";
 import type { TerrainManifest } from "./heightfield.ts";
+import { constrainBridge, walkwayHeight, type Walkway } from "./walkways.ts";
 
 export const EYE_HEIGHT = 1.8;
 export const FLY_CLEARANCE = 2.6;
@@ -10,6 +11,7 @@ export class Navigation {
   mode: Mode = "fly";
   landing = false;
   readonly keys = new Set<string>();
+  walkways: readonly Walkway[] = [];
   #manifest: TerrainManifest;
   #camera: PerspectiveCamera;
   #ground: GroundHeight;
@@ -111,14 +113,18 @@ export class Navigation {
       const y = p.y + (up + forward * Math.sin(this.#pitch)) * dtSpeed;
       p.set(x, MathUtils.clamp(y, nextGround + FLY_CLEARANCE, this.#manifest.maxHeight + 950), z);
     } else if (this.landing) {
-      const ground = this.#ground(p.x, p.z)! + EYE_HEIGHT;
+      const ground = Math.max(this.#ground(p.x, p.z)!, walkwayHeight(this.walkways, p.x, p.z) ?? -Infinity) + EYE_HEIGHT;
       p.y = Math.max(ground, MathUtils.damp(p.y, ground, 5.2, dt));
       if (p.y - ground < 0.12) {
         p.y = ground;
         this.landing = false;
       }
     } else {
-      p.set(x, nextGround + EYE_HEIGHT, z);
+      const oldX = p.x, oldZ = p.z, feetY = p.y - EYE_HEIGHT;
+      p.set(x, p.y, z);
+      constrainBridge(this.walkways, oldX, oldZ, feetY, p);
+      const deck = walkwayHeight(this.walkways, p.x, p.z, feetY);
+      p.y = Math.max(nextGround, deck ?? -Infinity) + EYE_HEIGHT;
     }
   }
 

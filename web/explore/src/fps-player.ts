@@ -39,6 +39,7 @@ import {
   type WaterSampler,
 } from "./aircraft-controller.ts";
 import type { Bounds } from "./slice.ts";
+import { constrainBridge, walkwayHeight, type Walkway } from "./walkways.ts";
 
 export const PLAYER_EYE_HEIGHT = 1.68;
 export const WALK_SPEED = 5.2;
@@ -71,6 +72,7 @@ export interface FootMovementInput {
   bounds: Bounds;
   groundAt: GroundSampler;
   waterLevelAt: WaterSampler;
+  walkways?: readonly Walkway[];
   aircraftCollider?: { x: number; z: number; yaw: number; active: boolean };
 }
 
@@ -87,7 +89,9 @@ export function stepFootMovement(input: FootMovementInput): FootMovementResult {
   const { position, velocity, yaw, forward, right, sprint, jump, dt, bounds, groundAt, waterLevelAt, aircraftCollider } = input;
   let { verticalVelocity, grounded } = input;
 
-  const groundHere = groundAt(position.x, position.z);
+  const { x, z } = position;
+  const deck = input.walkways && walkwayHeight(input.walkways, x, z, position.y);
+  const groundHere = deck ?? groundAt(x, z);
   const waterHere = waterLevelAt(position.x, position.z);
   const inWater = waterHere !== undefined && (groundHere === undefined || groundHere < waterHere - 0.15);
 
@@ -118,10 +122,13 @@ export function stepFootMovement(input: FootMovementInput): FootMovementResult {
     resolveAircraftCollision(position, aircraftCollider, aircraftCollider.yaw);
   }
 
+  if (input.walkways) constrainBridge(input.walkways, x, z, position.y, position);
+  const nextDeck = input.walkways && walkwayHeight(input.walkways, position.x, position.z, position.y);
   const nextGround = groundAt(position.x, position.z);
   const nextWater = waterLevelAt(position.x, position.z);
   const floorY = Math.max(
     nextGround ?? -Infinity,
+    nextDeck ?? -Infinity,
     nextWater !== undefined ? nextWater - 0.55 : -Infinity,
   );
 
@@ -222,6 +229,7 @@ export class FpsPlayer {
   readonly velocity = new Vector3();
   readonly cameraPosition = new Vector3();
   readonly cameraQuaternion = new Quaternion();
+  walkways: readonly Walkway[] = [];
 
   #mainScene: Scene;
   #bounds: Bounds;
@@ -465,7 +473,8 @@ export class FpsPlayer {
     const clampedZ = MathUtils.clamp(z, this.#bounds.minZ + 4, this.#bounds.maxZ - 4);
     const groundY = this.#groundAt(clampedX, clampedZ) ?? 0;
     const waterY = this.#waterLevelAt(clampedX, clampedZ);
-    const y = Math.max(groundY, waterY !== undefined ? waterY - 0.55 : -Infinity);
+    const deck = walkwayHeight(this.walkways, clampedX, clampedZ);
+    const y = Math.max(groundY, deck ?? -Infinity, waterY !== undefined ? waterY - 0.55 : -Infinity);
     this.position.set(clampedX, y, clampedZ);
     this.velocity.set(0, 0, 0);
     this.#verticalVelocity = 0;
@@ -592,6 +601,7 @@ export class FpsPlayer {
         bounds: this.#bounds,
         groundAt: this.#groundAt,
         waterLevelAt: this.#waterLevelAt,
+        walkways: this.walkways,
         aircraftCollider,
       });
       this.#verticalVelocity = step.verticalVelocity;
