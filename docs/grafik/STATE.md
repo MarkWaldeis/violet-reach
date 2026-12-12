@@ -2,7 +2,12 @@
 
 Diese Datei reicht, damit eine neue Session nahtlos weitermacht. Nach jedem Arbeitspaket aktualisieren.
 
-## Flugzeug-60-FPS-Paket (06.12.2026, `main`) — NEUESTE MESSUNG
+## Transporter: Testwelt-Antrieb im Explorer (12.12.2026)
+
+- Die LOD1-Gondeln tragen die ovalen Düsen bei `(0.016, +/-0.228, -0.264)` in Bone-Koordinaten. Der Controller steuert Schwenkung und Leistung unabhängig vom Clip; Kontakt bei Frame 104/120. Die drei Grok/Blender-Teile in `Flugzeug/export/Transporter_FlightFX.glb` werden über `player/flight-fx.glb` geladen. Volumenschub in TSL, Kurvenspuren, Grasdruck, Bodenlicht, Staub bzw. Gischt und dynamischer Ton. RMB: Umsehen, M: Ton.
+- QA: `node tools/qa/aircraft-vfx-qa.mjs` (auch `--orbit`), `?noaircraftvfx=1` als Kontrolle. Chrome/WebGPU AMD, 377 Tests, Weltprüfung, Build und 56er-Gate grün. Zwei komplette High-Flüge im Build: Ø 59,88/59,78 FPS, max 33,5 ms, keine VFX-Builds oder Long Tasks. **Offen:** 1%-Low 54,21/46,86 statt 55, überwiegend beim Rückflug über den Spiegelsee. Parallele GPU-Last; auch ohne VFX im kurzen Kontrollabschnitt einzelne Aussetzer.
+
+## Flugzeug-60-FPS-Paket (06.12.2026, `main`)
 
 Ziel: mit dem Transporter ohne Ruckler über die ganze Karte fliegen. Messwerkzeug: `node tools/qa/aircraft-bench.mjs [--route full|short] [--extra "buildlog=1"] [--profile] [--heap all|live] [--trace]` — echter Spieler-Einstieg, Start, Autopilot mit Tasteneingaben (W/Shift/A/D/Space/C) über 8 Wegpunkte (Boost bis 96 m/s, Tiefflüge 22 m, Steigflug 220 m, Ausrollen+Schweben mit Gras), Frame-Aufschlüsselung, Long Tasks, Heap pro Frame. Ziel: Ø ≥ 59,5, 1 %-Low ≥ 55, längstes Bild < 34 ms.
 

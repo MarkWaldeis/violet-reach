@@ -26,7 +26,7 @@ function overrideForWarmup(root: Object3D) {
       const material = Array.isArray(mesh.material) ? mesh.material.map((m) => m.uuid).join("+") : mesh.material?.uuid ?? "none";
       // three includes object.uuid in the node cache key of every InstancedMesh, so each one needs its
       // own build; deduplicating them left LOD1/LOD2 parts to build on first sight in flight.
-      const key = `${material}|${warmupGeometryKey(mesh)}${instanced ? `|${node.uuid}` : ""}`;
+      const key = `${material}|${warmupGeometryKey(mesh)}${instanced || node.userData.warmupUnique ? `|${node.uuid}` : ""}`;
       if (compiled.has(key)) {
         node.visible = false;
         return;

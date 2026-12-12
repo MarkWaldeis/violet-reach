@@ -6,6 +6,7 @@ import {
 } from "three/webgpu";
 import type { CameraPose } from "./qa-params.ts";
 import type { AircraftSnapshot } from "./aircraft-controller.ts";
+import type { AircraftVfxStats } from "./aircraft-vfx.ts";
 import type { FpsPlayerSnapshot } from "./fps-player.ts";
 
 /** Frames without any load/LOD/pose change before __vr.ready turns true. */
@@ -79,6 +80,8 @@ export interface VRPlayerProbe {
   exitAircraft(): boolean;
   startTakeoff(): boolean;
   startLanding(force?: boolean): boolean;
+  /** Live Transporter VFX pool/intensity counters; null while the VFX system is disabled or not loaded. */
+  vfxStats(): AircraftVfxStats | null;
   setUnarmed(next: boolean): boolean;
   fire(): boolean;
   reload(): boolean;

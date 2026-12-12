@@ -11,6 +11,7 @@ import { sunDirection } from "./atmosphere.ts";
 import { swatch } from "./palette.ts";
 import type { SurfaceData } from "./surface-data.ts";
 import type { TerrainContactMap } from "./terrain-contacts.ts";
+import { washLight } from "./aircraft-wash.ts";
 
 interface GroundManifestEntry {
   tile_m: number;
@@ -1455,6 +1456,7 @@ export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContact
           ? vec3(cliffMask, screeBand, farScree)
           : finalColor;
   if (debugDetail === "albedo" || debugDetail === "normal" || debugDetail === "contact" || debugDetail === "geology") material.emissiveNode = material.colorNode;
+  else material.emissiveNode = washLight(positionWorld);
 
   return material;
 }

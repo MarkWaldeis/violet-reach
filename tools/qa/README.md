@@ -3,6 +3,21 @@
 This directory contains the GPU capture harness (`capture.mjs`, `bench.mjs`, `shot.mjs`) and the
 offline analysis layer added for reset-reuse validation and high-throughput ablation work.
 
+## Transporter VFX QA
+
+`aircraft-vfx-qa.mjs` checks the Transporter in Chrome/WebGPU. It verifies loading `player/flight-fx.glb`, thrust vectoring, both wakes, spray and the landing veto over Spiegelsee, touchdown bursts, repeat landings and the `window.__vr.player.vfxStats()` kill switch. Use `--orbit` for side views; both runs include portrait framing and a short performance sample.
+
+```sh
+node tools/qa/aircraft-vfx-qa.mjs --run aircraft-vfx-check
+```
+
+Use `?noaircraftvfx=1` through `--extra` for A/B attribution. The full smoothness regression remains `aircraft-bench.mjs`; run it with build logging when changing VFX materials or warmup behavior:
+
+```sh
+node tools/qa/aircraft-bench.mjs --extra "buildlog=1" --run aircraft-vfx-bench
+node tools/qa/aircraft-bench.mjs --extra "buildlog=1&noaircraftvfx=1" --run aircraft-vfx-control
+```
+
 ## Startup load-time measurement
 
 `loadtime.mjs` is the objective harness for the <15 s startup target. It starts its own Vite server

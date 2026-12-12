@@ -440,8 +440,8 @@ test("world content rejects non-exported and unknown assets, empty placements wo
 
 test("playerAssetFiles serves fps_viewmodel and transporter GLBs without altering gated worldFiles", () => {
   const playerFiles = playerAssetFiles();
-  assert.equal(playerFiles.size, 2);
-  for (const key of ["player/fps_viewmodel.glb", "player/transporter.glb"]) {
+  assert.equal(playerFiles.size, 3);
+  for (const key of ["player/fps_viewmodel.glb", "player/transporter.glb", "player/flight-fx.glb"]) {
     const filePath = playerFiles.get(key);
     assert.ok(filePath, `missing ${key}`);
     const header = readFileSync(filePath).subarray(0, 4).toString("ascii");

@@ -16,11 +16,14 @@ import {
 } from "three/webgpu";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import type { Bounds } from "./slice.ts";
+import { createFlightAudio } from "./aircraft-audio.ts";
 
 export const AIRCRAFT_SCALE = 5.0;
 export const AIRCRAFT_INTERACT_DISTANCE = 8.5;
 export const AIRCRAFT_TAKEOFF_DURATION = 3.2;
 export const AIRCRAFT_LANDING_DURATION = 3.2;
+// The skids touch at frame 104 of 120. The remainder of the clip is suspension travel.
+export const AIRCRAFT_CONTACT_TIME = AIRCRAFT_LANDING_DURATION * 104 / 120;
 export const AIRCRAFT_CRUISE_SPEED = 52.0;
 export const AIRCRAFT_BOOST_SPEED = 96.0;
 export const AIRCRAFT_REVERSE_SPEED = -10.0;
@@ -62,6 +65,17 @@ export interface AircraftSnapshot {
   action: string;
   canLand: boolean;
   hint: string;
+  forwardInput: number;
+  verticalInput: number;
+  boostInput: boolean;
+  stateTime: number;
+}
+
+export interface AircraftControlInput {
+  forwardInput: number;
+  turnOrStrafeInput: number;
+  verticalInput: number;
+  boostInput: boolean;
 }
 
 export function smooth01(value: number): number {
@@ -71,6 +85,47 @@ export function smooth01(value: number): number {
 
 export function shortestAngleDelta(from: number, to: number): number {
   return Math.atan2(Math.sin(to - from), Math.cos(to - from));
+}
+
+/** Shared drive for pod emission, downwash and sound. The clip is authored at 30 Hz. */
+export function thrusterIntensityTarget(t: Pick<TransporterAircraft, "state" | "inAircraft" | "stateTime" | "landingTime" |
+  "speed" | "verticalSpeed" | "roll" | "forwardInput" | "boost">) {
+  if (t.state === "grounded") return t.inAircraft ? 0.055 : 0;
+  if (t.state === "takingOff") {
+    const time = t.stateTime * 4 / AIRCRAFT_TAKEOFF_DURATION;
+    return MathUtils.smoothstep(time, 0.04, 0.55) * (0.98 - 0.37 * MathUtils.smoothstep(time, 0.9, 2.8));
+  }
+  if (t.state === "landing") {
+    const time = t.landingTime * 4 / AIRCRAFT_LANDING_DURATION;
+    const flare = MathUtils.smoothstep(time, 1.75, 3.22) * (1 - MathUtils.smoothstep(time, 3.42, 3.88));
+    return 0.055 + (0.405 + 0.41 * flare) * (1 - MathUtils.smoothstep(time, 104 / 30, 3.92));
+  }
+  const lift = MathUtils.clamp(t.verticalSpeed * 0.011, -0.15, 0.21);
+  const drive = t.forwardInput > 0 ? 0.13 + 0.23 * t.boost : -0.19 * smooth01(t.speed / 45);
+  return MathUtils.clamp(0.56 + lift + Math.abs(t.roll) * 0.15 + drive, 0.25, 1.1);
+}
+
+/**
+ * Map raw KeyboardEvent.code values to Transporter control axes.
+ * forwardInput: +1 = W/ArrowUp, -1 = S/ArrowDown.
+ * turnOrStrafeInput: +1 = A/ArrowLeft (left), -1 = D/ArrowRight (right).
+ * verticalInput: +1 = Space, -1 = KeyC/KeyQ/either Control.
+ * boostInput: either Shift. Conflicting key pairs cancel to neutral.
+ */
+export function aircraftControlInputs(keys: ReadonlySet<string>, target?: AircraftControlInput): AircraftControlInput {
+  const out = target ?? { forwardInput: 0, turnOrStrafeInput: 0, verticalInput: 0, boostInput: false };
+  const wDown = keys.has("KeyW") || keys.has("ArrowUp");
+  const sDown = keys.has("KeyS") || keys.has("ArrowDown");
+  const aDown = keys.has("KeyA") || keys.has("ArrowLeft");
+  const dDown = keys.has("KeyD") || keys.has("ArrowRight");
+  const spaceDown = keys.has("Space");
+  const downHeld = keys.has("KeyC") || keys.has("ControlLeft") || keys.has("ControlRight") || keys.has("KeyQ");
+  const boostHeld = keys.has("ShiftLeft") || keys.has("ShiftRight");
+  out.forwardInput = (wDown ? 1 : 0) - (sDown ? 1 : 0);
+  out.turnOrStrafeInput = (aDown ? 1 : 0) - (dDown ? 1 : 0);
+  out.verticalInput = (spaceDown ? 1 : 0) - (downHeld ? 1 : 0);
+  out.boostInput = boostHeld;
+  return out;
 }
 
 
@@ -114,9 +169,12 @@ export function computeGroundAttitude(x: number, z: number, yaw: number, groundA
   const rx = Math.cos(yaw);
   const rz = -Math.sin(yaw);
 
-  const hn = groundAt(x + fx * 3.2, z + fz * 3.2) ?? hc;
-  const hl = groundAt(x - fx * 2.8 - rx * 2.5, z - fz * 2.8 - rz * 2.5) ?? hc;
-  const hr = groundAt(x - fx * 2.8 + rx * 2.5, z - fz * 2.8 + rz * 2.5) ?? hc;
+  const hn = groundAt(x + fx * 3.2, z + fz * 3.2);
+  const hl = groundAt(x - fx * 2.8 - rx * 2.5, z - fz * 2.8 - rz * 2.5);
+  const hr = groundAt(x - fx * 2.8 + rx * 2.5, z - fz * 2.8 + rz * 2.5);
+  if (hn === undefined || hl === undefined || hr === undefined) {
+    return { valid: false, height: hc, pitch: 0, roll: 0, slopeDeg: 90 };
+  }
   const hRear = 0.5 * (hl + hr);
 
   const pitch = MathUtils.clamp(Math.atan2(hn - hRear, 6.0), -0.26, 0.26);
@@ -129,7 +187,7 @@ export function computeGroundAttitude(x: number, z: number, yaw: number, groundA
   const hzp = groundAt(x, z + 2) ?? hc;
   const hzm = groundAt(x, z - 2) ?? hc;
   const slopeLocalDeg = Math.atan(Math.hypot((hxp - hxm) / 4, (hzp - hzm) / 4)) * (180 / Math.PI);
-  const slopePadsDeg = Math.acos(MathUtils.clamp(Math.cos(pitch) * Math.cos(roll), -1, 1)) * (180 / Math.PI);
+  const slopePadsDeg = Math.atan(Math.hypot((hn - hRear) / 6, (hr - hl) / 5)) * (180 / Math.PI);
 
   return {
     valid: true,
@@ -151,8 +209,14 @@ export function evaluateLandingSpot(
   const attitude = computeGroundAttitude(x, z, yaw, groundAt);
   if (!attitude.valid) return { ok: false, reason: "missing_terrain", attitude };
 
-  const waterY = waterLevelAt(x, z);
-  if (waterY !== undefined && attitude.height < waterY + AIRCRAFT_MIN_WATER_CLEARANCE) {
+  const s = Math.sin(yaw), c = Math.cos(yaw);
+  const wet = (px: number, pz: number) => {
+    const water = waterLevelAt(px, pz);
+    return water !== undefined && (groundAt(px, pz) ?? -Infinity) < water + AIRCRAFT_MIN_WATER_CLEARANCE;
+  };
+  if (wet(x, z) || wet(x - s * 3.2, z - c * 3.2)
+    || wet(x + s * 2.8 - c * 2.5, z + c * 2.8 + s * 2.5)
+    || wet(x + s * 2.8 + c * 2.5, z + c * 2.8 - s * 2.5)) {
     return { ok: false, reason: "over_water", attitude };
   }
   if (attitude.slopeDeg > AIRCRAFT_MAX_LANDING_SLOPE_DEG) {
@@ -222,25 +286,32 @@ export function stepFlightVelocity(params: {
   const hoverFactor = 1 - MathUtils.clamp(Math.abs(currentForward) / 14.0, 0, 1);
   const strafeSpeed = strafeInput * AIRCRAFT_STRAFE_SPEED * hoverFactor;
 
-  const desiredVx = fx * targetSpeed + rx * strafeSpeed;
-  const desiredVz = fz * targetSpeed + rz * strafeSpeed;
   const climbTarget = (verticalInput > 0 ? 24.0 : verticalInput < 0 ? -18.0 : 0)
     + Math.sin(pitch) * Math.max(0, currentForward) * 0.85;
 
-  velocity.x = MathUtils.damp(velocity.x, desiredVx, horizDamp, dt);
-  velocity.z = MathUtils.damp(velocity.z, desiredVz, horizDamp, dt);
+  // Bounded acceleration along the nose, with a separate, faster lateral
+  // stabiliser. During a turn the trajectory follows the bank, not a sideways skid.
+  const acceleration = boost ? 58 : 42;
+  const dv = MathUtils.damp(currentForward, targetSpeed, horizDamp, dt) - currentForward;
+  const along = currentForward + MathUtils.clamp(dv, -48 * dt, acceleration * dt);
+  const across = MathUtils.damp(velocity.x * rx + velocity.z * rz, strafeSpeed, 4.1, dt);
+  velocity.x = fx * along + rx * across;
+  velocity.z = fz * along + rz * across;
   velocity.y = MathUtils.damp(velocity.y, climbTarget, 3.2, dt);
 
   return {
     targetSpeed,
-    forwardSpeed: velocity.x * fx + velocity.z * fz,
+    forwardSpeed: along,
     hoverFactor,
   };
 }
 
-function withoutRootTranslation(clip: AnimationClip): AnimationClip {
+function flightClip(clip: AnimationClip): AnimationClip {
   const stripped = clip.clone();
-  stripped.tracks = stripped.tracks.filter((track) => !track.name.includes("root.position"));
+  // Keep suspension, hull and gear. Altitude and the independent tilt servos
+  // must not be blended back to the baked cruise pose on vertical launches.
+  stripped.tracks = stripped.tracks.filter((track) =>
+    track.name !== "root.position" && !/^nacelle_(port|starboard)\.quaternion$/.test(track.name));
   return stripped;
 }
 
@@ -263,6 +334,16 @@ export class TransporterAircraft {
   readonly chaseQuaternion = new Quaternion();
   readonly velocity = new Vector3();
   chaseFovOffset = 0;
+  tilt = 0;
+  power = 0;
+  boost = 0;
+  ignition = 0;
+  #pods;
+  #launchHeld = false;
+  #cameraYaw = 0;
+  #orbit = false;
+  #orbitYaw = 0;
+  #orbitPitch = 0;
 
   #bounds: Bounds;
   #maxHeight: number;
@@ -281,8 +362,14 @@ export class TransporterAircraft {
 
   #state: AircraftState = "grounded";
   #stateTimer = 0;
+  #forwardInput = 0;
+  #verticalInput = 0;
+  #boostInput = false;
+  #controlInput: AircraftControlInput = { forwardInput: 0, turnOrStrafeInput: 0, verticalInput: 0, boostInput: false };
   #takeoffStartY = 0;
   #landingStartY = 0;
+  #arrivalSpeed = 0;
+  #approach = 0;
   #inAircraft = false;
   #yaw = 0;
   #targetYaw = 0;
@@ -309,11 +396,8 @@ export class TransporterAircraft {
   #rightVec = new Vector3();
 
   #audioContext: AudioContext | null = null;
-  #turbineOsc: OscillatorNode | null = null;
-  #subOsc: OscillatorNode | null = null;
-  #turbineGain: GainNode | null = null;
-  #turbineFilter: BiquadFilterNode | null = null;
-  #audioStarted = false;
+  #audio?: ReturnType<typeof createFlightAudio>;
+  #muted = false;
 
   private constructor(visual: Group, animations: AnimationClip[], options: TransporterOptions) {
     this.visual = visual;
@@ -328,6 +412,7 @@ export class TransporterAircraft {
     this.visual.scale.setScalar(AIRCRAFT_SCALE);
     this.visual.rotation.y = -Math.PI / 2;
     this.root.add(this.visual);
+    this.#pods = ["nacelle_port", "nacelle_starboard"].map((name) => visual.getObjectByName(name));
 
     const maxAnisotropy = options.renderer ? Math.min(8, options.renderer.getMaxAnisotropy()) : 4;
     this.visual.traverse((object) => {
@@ -365,10 +450,11 @@ export class TransporterAircraft {
     }
 
     const makeAction = (name: string, loopOnce = false) => {
-      const action = this.#mixer.clipAction(withoutRootTranslation(clips.get(name)!));
+      const action = this.#mixer.clipAction(flightClip(clips.get(name)!));
       if (loopOnce) {
         action.setLoop(LoopOnce, 1);
         action.clampWhenFinished = true;
+        action.setDuration(name.endsWith("Landing") ? AIRCRAFT_LANDING_DURATION : AIRCRAFT_TAKEOFF_DURATION);
       } else {
         action.setLoop(LoopRepeat, Infinity);
       }
@@ -413,6 +499,15 @@ export class TransporterAircraft {
   get speed(): number { return Math.sqrt(this.velocity.x * this.velocity.x + this.velocity.z * this.velocity.z); }
   get verticalSpeed(): number { return this.velocity.y; }
   get currentActionName(): string { return this.#currentAction.getClip().name; }
+  /** Last real forward axis read by update(): +1 = W/ArrowUp, -1 = S/ArrowDown, 0 neutral. */
+  get forwardInput(): number { return this.#forwardInput; }
+  /** Last real vertical axis read by update(): +1 = Space, -1 = KeyC/KeyQ/Ctrl, 0 neutral. */
+  get verticalInput(): number { return this.#verticalInput; }
+  /** Last real boost flag read by update(): either Shift key held. */
+  get boostInput(): boolean { return this.#boostInput; }
+  /** Seconds since entering the current AircraftState. */
+  get stateTime(): number { return this.#stateTimer; }
+  get landingTime(): number { return this.#state === "landing" ? this.#stateTimer - this.#approach : 0; }
 
   get agl(): number | null {
     const position = this.root.position;
@@ -449,6 +544,9 @@ export class TransporterAircraft {
     this.#state = "grounded";
     this.#stateTimer = 0;
     this.#inAircraft = false;
+    this.#launchHeld = false;
+    this.tilt = this.boost = this.ignition = this.power = 0;
+    for (const pod of this.#pods) if (pod) pod.rotation.y = 0;
     this.#yaw = yaw;
     this.#targetYaw = yaw;
     this.#previousYaw = yaw;
@@ -475,6 +573,9 @@ export class TransporterAircraft {
     this.#targetYaw = yaw;
     this.#previousYaw = yaw;
     this.#smoothedYawRate = 0;
+    this.#targetPitch = 0;
+    this.#hintUntil = 0;
+    this.#canLandSpotAt = -Infinity;
     this.velocity.set(0, 0, 0);
     this.root.rotation.set(this.#pitch, this.#yaw, this.#roll);
     this.#snapChaseCamera();
@@ -554,37 +655,56 @@ export class TransporterAircraft {
 
     this.#state = "landing";
     this.#stateTimer = 0;
+    this.#hintUntil = 0;
     this.#landingStartY = this.root.position.y;
-    this.#targetPitch = MathUtils.clamp(this.#targetPitch, -0.14, 0.12);
-    this.#switchAction(this.#landingAction, 0.24);
+    this.#arrivalSpeed = Math.min(0, this.velocity.y);
+    this.#targetPitch = 0;
+    this.#targetYaw = this.#yaw;
+    this.#approach = Math.max(0, (this.speed - 16) / 22, ((currentAgl ?? 0) - 16) / 7);
+    if (!this.#approach) this.#switchAction(this.#landingAction, 0.24);
     return true;
   }
 
   steer(dx: number, dy: number) {
+    if (this.#inAircraft && this.#orbit) {
+      this.#orbitYaw -= dx * 0.004;
+      this.#orbitPitch = MathUtils.clamp(this.#orbitPitch + dy * 0.003, -0.32, 0.84);
+      return;
+    }
     if (!this.#inAircraft || this.#state === "grounded") return;
     this.#targetYaw -= dx * 0.0018;
     this.#targetPitch = MathUtils.clamp(this.#targetPitch - dy * 0.0014, -0.56, 0.50);
+  }
+
+  orbit(active: boolean) {
+    this.#orbit = this.#inAircraft && active;
   }
 
   silenceAudio() {
     this.#silenceAudio();
   }
 
+  toggleAudio() {
+    this.#muted = !this.#muted;
+    this.#hintMessage = this.#muted ? "Triebwerkston aus" : "Triebwerkston an";
+    this.#hintUntil = performance.now() / 1000 + 1.6;
+    if (!this.#muted) this.#ensureAudio();
+  }
+
   update(dt: number, keys: ReadonlySet<string>) {
     this.#mixer.update(dt);
     this.#hoverTime += dt;
+    // #stateTimer counts seconds since state entry for every state; takingOff/landing
+    // derive their progress from it and every transition resets it to 0.
+    this.#stateTimer += dt;
 
+    // wDown/spaceDown stay direct reads: key conflicts (e.g. W+S) must still trigger takeoff.
     const wDown = keys.has("KeyW") || keys.has("ArrowUp");
-    const sDown = keys.has("KeyS") || keys.has("ArrowDown");
-    const aDown = keys.has("KeyA") || keys.has("ArrowLeft");
-    const dDown = keys.has("KeyD") || keys.has("ArrowRight");
     const spaceDown = keys.has("Space");
-    const downHeld = keys.has("KeyC") || keys.has("ControlLeft") || keys.has("ControlRight") || keys.has("KeyQ");
-    const boostHeld = keys.has("ShiftLeft") || keys.has("ShiftRight");
-
-    const forwardInput = (wDown ? 1 : 0) - (sDown ? 1 : 0);
-    const turnOrStrafeInput = (aDown ? 1 : 0) - (dDown ? 1 : 0); // +1 = left, -1 = right
-    const verticalInput = (spaceDown ? 1 : 0) - (downHeld ? 1 : 0);
+    const { forwardInput, turnOrStrafeInput, verticalInput, boostInput: boostHeld } = aircraftControlInputs(keys, this.#controlInput);
+    this.#forwardInput = forwardInput;
+    this.#verticalInput = verticalInput;
+    this.#boostInput = boostHeld;
 
     let hoverStrafeRoll = 0;
 
@@ -600,13 +720,12 @@ export class TransporterAircraft {
         this.#pitch = MathUtils.damp(this.#pitch, 0, 8, dt);
         this.#roll = MathUtils.damp(this.#roll, 0, 8, dt);
       }
-      if (this.#inAircraft && (wDown || spaceDown)) {
+      if (this.#inAircraft && !this.#launchHeld && (wDown || spaceDown)) {
         this.startTakeoff();
       }
     } else if (this.#state === "takingOff") {
-      this.#stateTimer += dt;
       const progress = MathUtils.clamp(this.#stateTimer / AIRCRAFT_TAKEOFF_DURATION, 0, 1);
-      const lift = smooth01(progress);
+      const lift = MathUtils.smoothstep(progress, 0.1075, 0.845);
       const groundNow = this.#groundAt(this.root.position.x, this.root.position.z) ?? this.#takeoffStartY;
       const waterNow = this.#waterLevelAt(this.root.position.x, this.root.position.z) ?? -Infinity;
       const safeStart = Math.max(this.#takeoffStartY, groundNow, waterNow);
@@ -617,13 +736,16 @@ export class TransporterAircraft {
       }
       this.#yaw += shortestAngleDelta(this.#yaw, this.#targetYaw) * (1 - Math.exp(-5.0 * dt));
 
-      const targetFwd = wDown ? 12.0 * lift : 3.5 * lift;
+      const targetFwd = forwardInput > 0 ? 12 * MathUtils.smoothstep(progress, 0.63, 0.94) : 0;
       this.#updateAxes(this.#yaw);
       this.velocity.x = MathUtils.damp(this.velocity.x, this.#forwardVec.x * targetFwd, 2.2, dt);
       this.velocity.z = MathUtils.damp(this.velocity.z, this.#forwardVec.z * targetFwd, 2.2, dt);
       this.root.position.x += this.velocity.x * dt;
       this.root.position.z += this.velocity.z * dt;
+      const oldY = this.root.position.y;
       this.root.position.y = MathUtils.lerp(safeStart, targetHoverY, lift);
+      this.velocity.y = dt > 0 && progress < 1 ? (this.root.position.y - oldY) / dt : 0;
+      if (progress > 0.63) this.#enforceFlightEnvelope(dt, this.speed);
       this.visual.position.y = 0;
 
       this.#pitch = MathUtils.damp(this.#pitch, 0.09 * Math.sin(progress * Math.PI), 4.5, dt);
@@ -638,7 +760,7 @@ export class TransporterAircraft {
       const currentSpeed = this.speed;
       const speedFactor = MathUtils.clamp((currentSpeed - 8.0) / (AIRCRAFT_BOOST_SPEED - 8.0), 0, 1);
       // Coordinated turning with A/D when flying fast, or lateral hover strafing when slow
-      const strafeMode = currentSpeed <= 10.0 && forwardInput <= 0;
+      const strafeMode = currentSpeed <= AIRCRAFT_STRAFE_SPEED + 0.1 && forwardInput <= 0;
       if (!strafeMode && turnOrStrafeInput !== 0) {
         this.#targetYaw += turnOrStrafeInput * (1.28 - 0.25 * speedFactor) * dt;
       }
@@ -660,11 +782,15 @@ export class TransporterAircraft {
         hoverStrafeRoll = turnOrStrafeInput * 0.16;
       }
 
+      if (this.velocity.y < 0 && this.agl !== null) {
+        this.velocity.y = Math.max(this.velocity.y, -Math.sqrt(30 * Math.max(this.agl, 0)));
+      }
       this.root.position.addScaledVector(this.velocity, dt);
       this.#enforceFlightEnvelope(dt, forwardSpeed);
 
       // Visual pitch tracks nose input + slight thrust/brake attitude
-      const thrustPitch = forwardInput > 0 ? -0.05 : forwardInput < 0 && forwardSpeed > 8 ? 0.08 : 0;
+      const acceleration = (this.speed - currentSpeed) / Math.max(0.001, dt);
+      const thrustPitch = MathUtils.clamp(this.velocity.y * 0.004 - acceleration * 0.0021, -0.12, 0.12);
       this.#pitch = MathUtils.damp(this.#pitch, MathUtils.clamp(this.#targetPitch + thrustPitch, -0.58, 0.52), 5.0, dt);
 
       // Subtle organic VTOL hover micro-float
@@ -678,17 +804,20 @@ export class TransporterAircraft {
       this.#switchAction(desiredAction, 0.38);
 
       // Gentle auto-touchdown when slowly descending onto safe dry flat terrain
-      if (forwardSpeed < 14.0 && this.velocity.y < -0.5) {
+      if (this.speed < 14.0 && this.velocity.y < -0.1) {
         const currentAgl = this.agl;
-        if (currentAgl !== null && currentAgl <= 1.35) {
+        if (currentAgl !== null && currentAgl <= 1.3 - this.velocity.y * 0.16) {
           const spot = evaluateLandingSpot(this.root.position.x, this.root.position.z, this.#yaw, this.#groundAt, this.#waterLevelAt);
           if (spot.ok) this.startLanding(true);
         }
       }
     } else if (this.#state === "landing") {
-      this.#stateTimer += dt;
-      const progress = MathUtils.clamp(this.#stateTimer / AIRCRAFT_LANDING_DURATION, 0, 1);
-      const remaining = 1 - smooth01(progress);
+      const progress = MathUtils.clamp(this.landingTime / AIRCRAFT_LANDING_DURATION, 0, 1);
+      if (this.landingTime >= 0 && this.#currentAction !== this.#landingAction) {
+        this.#switchAction(this.#landingAction, 0.24);
+        this.#landingAction.time = this.landingTime * this.#landingAction.timeScale;
+      }
+      const remaining = 1 - smooth01(this.#stateTimer / (this.#approach + AIRCRAFT_CONTACT_TIME));
 
       this.velocity.x = MathUtils.damp(this.velocity.x, 0, 2.6, dt);
       this.velocity.z = MathUtils.damp(this.velocity.z, 0, 2.6, dt);
@@ -697,9 +826,25 @@ export class TransporterAircraft {
       this.root.position.z += this.velocity.z * dt;
       this.visual.position.y = MathUtils.damp(this.visual.position.y, 0, 6, dt);
 
-      const attitude = computeGroundAttitude(this.root.position.x, this.root.position.z, this.#yaw, this.#groundAt);
-      const targetGroundY = attitude.valid ? attitude.height : this.#landingStartY - 4;
-      this.root.position.y = MathUtils.lerp(targetGroundY, this.#landingStartY, remaining);
+      // Momentum can carry the skids off a valid patch and into water during braking.
+      const spot = evaluateLandingSpot(this.root.position.x, this.root.position.z, this.#yaw, this.#groundAt, this.#waterLevelAt);
+      if (!spot.ok) {
+        this.#state = "flying";
+        this.#stateTimer = 0;
+        this.#targetPitch = 0;
+        this.#hintMessage = "Landeplatz unsicher — Landung abgebrochen";
+        this.#hintUntil = performance.now() / 1000 + 2.5;
+        this.#switchAction(this.#hoverAction);
+        this.#enforceFlightEnvelope(dt, this.speed);
+        this.#refreshAgl();
+        return;
+      }
+      const attitude = spot.attitude;
+      const targetGroundY = attitude.height;
+      const carry = this.#arrivalSpeed * (1 - Math.exp(-6 * this.#stateTimer)) / 6;
+      const previousY = this.root.position.y;
+      this.root.position.y = Math.max(targetGroundY, MathUtils.lerp(targetGroundY, this.#landingStartY + carry, remaining));
+      this.velocity.y = dt > 0 ? (this.root.position.y - previousY) / dt : 0;
       this.#pitch = MathUtils.damp(this.#pitch, attitude.valid ? attitude.pitch * (1 - remaining) : 0, 4.5, dt);
       this.#roll = MathUtils.damp(this.#roll, attitude.valid ? attitude.roll * (1 - remaining) : 0, 4.5, dt);
 
@@ -730,25 +875,49 @@ export class TransporterAircraft {
     }
 
     this.#updateBankClipWeights(dt);
+    this.#launchHeld = wDown || spaceDown;
+    const drive = forwardInput > 0 && (this.#state === "flying"
+      || (this.#state === "takingOff" && this.#stateTimer > 0.63 * AIRCRAFT_TAKEOFF_DURATION));
+    const previousBoost = this.boost;
+    const boosting = drive && boostHeld && this.#state === "flying";
+    this.boost = MathUtils.damp(this.boost, boosting ? MathUtils.smoothstep(this.speed, 24, 54) : 0, 5, dt);
+    this.ignition = Math.min(1, this.ignition * Math.exp(-5 * dt) + Math.max(0, this.boost - previousBoost) * 2.5);
+    const forward = -this.velocity.x * Math.sin(this.#yaw) - this.velocity.z * Math.cos(this.#yaw);
+    const cruise = MathUtils.smoothstep(forward, 0, 44);
+    const braking = forwardInput < 0 || this.#state === "landing";
+    const vector = drive ? 0.28 + 0.72 * cruise : cruise * (braking ? 0.46 : 0.94);
+    this.tilt = MathUtils.damp(this.tilt, vector * 1.38, 3.7, dt);
+    const differential = MathUtils.clamp(this.#smoothedYawRate, -1.6, 1.6) * 0.056 * (1 - cruise * 0.6);
+    if (this.#pods[0]) this.#pods[0].rotation.y = -this.tilt - differential;
+    if (this.#pods[1]) this.#pods[1].rotation.y = -this.tilt + differential;
     this.root.rotation.set(this.#pitch, this.#yaw, this.#roll);
-    this.#updateAudio(dt, boostHeld);
+    this.power = MathUtils.damp(this.power, thrusterIntensityTarget(this), 8, dt);
+    if (this.#audio && this.#inAircraft) {
+      this.#audio.update(this, this.landingTime >= AIRCRAFT_CONTACT_TIME, this.#muted || document.hidden || !document.hasFocus());
+    }
     this.#refreshAgl();
   }
 
-  updateCamera(dt: number) {
-    this.#updateAxes(this.#yaw);
+  updateCamera(dt: number, aspect = 16 / 9) {
+    if (!this.#orbit) {
+      this.#orbitYaw = MathUtils.damp(shortestAngleDelta(0, this.#orbitYaw), 0, 5, dt);
+      this.#orbitPitch = MathUtils.damp(this.#orbitPitch, 0, 5, dt);
+    }
+    this.#cameraYaw += shortestAngleDelta(this.#cameraYaw, this.#yaw) * (1 - Math.exp(-4.6 * dt));
+    this.#updateAxes(this.#cameraYaw + this.#orbitYaw);
     const speed = this.speed;
     const speedNorm = MathUtils.clamp((speed - 10) / (AIRCRAFT_BOOST_SPEED - 10), 0, 1);
     const desiredFovOffset = this.#state === "flying" ? speedNorm * 6.0 : 0;
     this.chaseFovOffset = MathUtils.damp(this.chaseFovOffset, desiredFovOffset, 4.0, dt);
 
-    const trailDist = 11.5 + speedNorm * 3.5;
-    const heightOffset = 3.6 + speedNorm * 0.7;
+    const radius = (12.3 + speedNorm * 1.95 + Math.abs(this.#roll) * 3.4) * Math.max(1, 1.24 / aspect);
+    const elevation = 0.165 + this.#orbitPitch + 0.13 * speedNorm - this.#pitch * 0.45;
+    const trailDist = radius * Math.cos(elevation);
+    const heightOffset = 2.15 + radius * Math.sin(elevation);
 
     this.#desiredCamPos
       .copy(this.root.position)
-      .addScaledVector(this.#forwardVec, -trailDist)
-      .addScaledVector(this.#rightVec, -this.#roll * 1.6);
+      .addScaledVector(this.#forwardVec, -trailDist);
     this.#desiredCamPos.y += heightOffset;
 
     const camGround = this.#groundAt(this.#desiredCamPos.x, this.#desiredCamPos.z);
@@ -758,15 +927,11 @@ export class TransporterAircraft {
       this.#desiredCamPos.y = Math.max(this.#desiredCamPos.y, minCamY + 1.85);
     }
 
-    const followRate = this.#state === "grounded" ? 6.5 : 5.2;
-    this.chasePosition.x = MathUtils.damp(this.chasePosition.x, this.#desiredCamPos.x, followRate, dt);
-    this.chasePosition.y = MathUtils.damp(this.chasePosition.y, this.#desiredCamPos.y, followRate, dt);
-    this.chasePosition.z = MathUtils.damp(this.chasePosition.z, this.#desiredCamPos.z, followRate, dt);
+    // Lag the heading, not the world position. At 96 m/s the old camera fell 18 m behind.
+    this.chasePosition.copy(this.#desiredCamPos);
 
-    this.#chaseTarget
-      .copy(this.root.position)
-      .addScaledVector(this.#forwardVec, 3.2 + speedNorm * 2.5);
-    this.#chaseTarget.y += 1.55;
+    this.#chaseTarget.copy(this.root.position);
+    this.#chaseTarget.y += 1.8 + this.#pitch * 1.15;
 
     // Gentle horizon bank so turns feel connected without disorienting the camera
     const camBank = this.#roll * 0.14;
@@ -794,11 +959,16 @@ export class TransporterAircraft {
       action: this.currentActionName,
       canLand: this.canLand,
       hint: this.activeHint,
+      forwardInput: this.#forwardInput,
+      verticalInput: this.#verticalInput,
+      boostInput: this.#boostInput,
+      stateTime: this.#stateTimer,
     };
   }
 
   dispose() {
     this.#silenceAudio();
+    this.#audio?.stop();
     if (this.#audioContext) {
       void this.#audioContext.close().catch(() => undefined);
       this.#audioContext = null;
@@ -812,33 +982,28 @@ export class TransporterAircraft {
     const maxX = this.#bounds.maxX - 6;
     const minZ = this.#bounds.minZ + 6;
     const maxZ = this.#bounds.maxZ - 6;
-    const cushion = 55;
-
-    if (pos.x < minX + cushion && this.velocity.x < 0) {
-      const f = MathUtils.clamp((minX + cushion - pos.x) / cushion, 0, 1);
-      this.velocity.x *= Math.max(0, 1 - f * 4 * dt);
-      pos.x = Math.max(minX, pos.x);
-    } else if (pos.x > maxX - cushion && this.velocity.x > 0) {
-      const f = MathUtils.clamp((pos.x - (maxX - cushion)) / cushion, 0, 1);
-      this.velocity.x *= Math.max(0, 1 - f * 4 * dt);
-      pos.x = Math.min(maxX, pos.x);
-    }
-    if (pos.z < minZ + cushion && this.velocity.z < 0) {
-      const f = MathUtils.clamp((minZ + cushion - pos.z) / cushion, 0, 1);
-      this.velocity.z *= Math.max(0, 1 - f * 4 * dt);
-      pos.z = Math.max(minZ, pos.z);
-    } else if (pos.z > maxZ - cushion && this.velocity.z > 0) {
-      const f = MathUtils.clamp((pos.z - (maxZ - cushion)) / cushion, 0, 1);
-      this.velocity.z *= Math.max(0, 1 - f * 4 * dt);
-      pos.z = Math.min(maxZ, pos.z);
-    }
+    // Limit only the outward component, using braking distance v^2 / (2a).
+    // Undo excess displacement too, so held boost cannot creep over the edge.
+    const vx = this.velocity.x, vz = this.velocity.z;
+    this.velocity.x = limitAtEdge(vx, pos.x - vx * dt, minX, maxX);
+    this.velocity.z = limitAtEdge(vz, pos.z - vz * dt, minZ, maxZ);
+    pos.x = MathUtils.clamp(pos.x + (this.velocity.x - vx) * dt, minX, maxX);
+    pos.z = MathUtils.clamp(pos.z + (this.velocity.z - vz) * dt, minZ, maxZ);
 
     const groundNow = this.#groundAt(pos.x, pos.z);
     const waterNow = this.#waterLevelAt(pos.x, pos.z);
     const surfaceY = Math.max(groundNow ?? -Infinity, waterNow ?? -Infinity);
     if (Number.isFinite(surfaceY)) {
-      const minClearance = forwardSpeed > 15 ? 2.6 : 0.95;
-      const floorY = surfaceY + minClearance;
+      const minClearance = 0.95 + 1.65 * MathUtils.smoothstep(forwardSpeed, 10, 20);
+      let floorY = surfaceY + minClearance;
+      if (pos.y < surfaceY + 18 && forwardSpeed > 12) {
+        // Look ahead along actual momentum. Account for the lowered outboard pod in a bank.
+        const lead = Math.min(0.14, 9 / forwardSpeed);
+        const x = pos.x + this.velocity.x * lead, z = pos.z + this.velocity.z * lead;
+        const next = Math.max(this.#groundAt(x, z) ?? surfaceY, this.#waterLevelAt(x, z) ?? -Infinity);
+        const bank = Math.abs(Math.sin(this.#roll)) * 4.2;
+        floorY = Math.max(floorY, next + Math.max(1, bank));
+      }
       if (pos.y < floorY) {
         pos.y = floorY;
         if (this.velocity.y < 0) this.velocity.y = 0;
@@ -867,6 +1032,9 @@ export class TransporterAircraft {
   }
 
   #snapChaseCamera() {
+    this.#cameraYaw = this.#yaw;
+    this.#orbit = false;
+    this.#orbitYaw = this.#orbitPitch = 0;
     this.#updateAxes(this.#yaw);
     this.chasePosition
       .copy(this.root.position)
@@ -913,53 +1081,16 @@ export class TransporterAircraft {
     if (this.#audioContext.state === "suspended") {
       void this.#audioContext.resume().catch(() => undefined);
     }
-    if (this.#audioStarted) return;
-    const ctx = this.#audioContext;
-    const osc = ctx.createOscillator();
-    const sub = ctx.createOscillator();
-    const filter = ctx.createBiquadFilter();
-    const gain = ctx.createGain();
-    osc.type = "sawtooth";
-    osc.frequency.value = 64;
-    sub.type = "triangle";
-    sub.frequency.value = 32;
-    filter.type = "lowpass";
-    filter.frequency.value = 180;
-    gain.gain.value = 0.0001;
-    osc.connect(filter);
-    sub.connect(filter);
-    filter.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start();
-    sub.start();
-    this.#turbineOsc = osc;
-    this.#subOsc = sub;
-    this.#turbineFilter = filter;
-    this.#turbineGain = gain;
-    this.#audioStarted = true;
-  }
-
-  #updateAudio(dt: number, boost: boolean) {
-    if (!this.#audioContext || !this.#turbineGain || !this.#turbineOsc || !this.#subOsc || !this.#turbineFilter) return;
-    const active = this.#inAircraft && this.#state !== "grounded";
-    const speedFactor = MathUtils.clamp(this.speed / AIRCRAFT_BOOST_SPEED, 0, 1);
-    const targetGain = !active ? 0.0001
-      : this.#state === "takingOff" ? 0.040
-      : this.#state === "landing" ? 0.025
-      : 0.028 + speedFactor * 0.036 + (boost ? 0.012 : 0);
-    const targetFreq = !active ? 55 : 64 + speedFactor * 95 + (boost ? 22 : 0);
-    const targetFilter = !active ? 140 : 210 + speedFactor * 640;
-
-    const t = this.#audioContext.currentTime;
-    const tc = Math.max(0.04, dt * 2.5);
-    this.#turbineGain.gain.setTargetAtTime(targetGain, t, tc);
-    this.#turbineOsc.frequency.setTargetAtTime(targetFreq, t, tc);
-    this.#subOsc.frequency.setTargetAtTime(targetFreq * 0.5, t, tc);
-    this.#turbineFilter.frequency.setTargetAtTime(targetFilter, t, tc);
+    this.#audio ??= createFlightAudio(this.#audioContext);
   }
 
   #silenceAudio() {
-    if (!this.#audioContext || !this.#turbineGain) return;
-    this.#turbineGain.gain.setTargetAtTime(0.0001, this.#audioContext.currentTime, 0.05);
+    this.#audio?.silence();
   }
+}
+
+function limitAtEdge(v: number, position: number, min: number, max: number) {
+  const remaining = Math.max(0, v < 0 ? position - min : max - position);
+  // Include a 0.4 s glide-out in the stopping distance: d = v^2 / 56 + 0.4v.
+  return Math.sign(v) * Math.min(Math.abs(v), Math.sqrt(56 * remaining + 11.2 ** 2) - 11.2);
 }

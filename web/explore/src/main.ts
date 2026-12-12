@@ -31,6 +31,8 @@ import {
   TransporterAircraft,
   type WaterSampler,
 } from "./aircraft-controller.ts";
+import { AircraftVfxSystem } from "./aircraft-vfx.ts";
+import { loadFlightPlates } from "./aircraft-plasma.ts";
 import { DEFAULT_VIEWMODEL_FOV, FpsPlayer, PLAYER_EYE_HEIGHT } from "./fps-player.ts";
 
 const stage = document.querySelector<HTMLElement>("#stage")!;
@@ -58,7 +60,7 @@ const toggle = document.querySelector<HTMLButtonElement>("#toggle")!;
 const reset = document.querySelector<HTMLButtonElement>("#reset")!;
 const params = new URLSearchParams(location.search);
 const controls = new Set([
-  "KeyW", "KeyA", "KeyS", "KeyD", "KeyQ", "KeyE", "KeyF", "KeyR", "KeyC", "KeyX",
+  "KeyW", "KeyA", "KeyS", "KeyD", "KeyQ", "KeyE", "KeyF", "KeyR", "KeyC", "KeyX", "KeyM",
   "Digit1", "Digit2", "Space", "ControlLeft", "ControlRight",
   "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "ShiftLeft", "ShiftRight",
 ]);
@@ -257,7 +259,7 @@ async function main() {
     ? { x: 432.0, z: 1518.0, yaw: -1.66, pitch: -0.02 }
     : { x: demoCenterX, z: demoCenterZ, yaw: 0.0, pitch: -0.02 };
   const spawnAircraft = slice
-    ? { x: 445.0, z: 1521.0, yaw: -1.22 }
+    ? { x: 445.0, z: 1521.0, yaw: -1.90 } // clear the arch and the island monument on departure
     : { x: demoCenterX + 7.0, z: demoCenterZ - 12.0, yaw: -0.5 };
 
   const groundAt = (x: number, z: number) => terrain.fullHeightAt(x, z) ?? terrain.heightAt(x, z);
@@ -270,6 +272,12 @@ async function main() {
 
   let fpsPlayer: FpsPlayer | undefined;
   let aircraft: TransporterAircraft | undefined;
+  let aircraftVfx: AircraftVfxSystem | undefined;
+  const flightPlates = interactiveMode && !qaFlag(params.get("noaircraftvfx"))
+    ? loadFlightPlates().catch((error) => {
+      console.warn("Transporter: Flugeffekte nicht verfügbar", error);
+      return undefined;
+    }) : undefined;
   let playerSystemsReady = false;
   let cameraBlend = 0;
   let unarmedBeforeAircraft = false;
@@ -314,10 +322,11 @@ async function main() {
   let grass: GrassSystem | undefined;
   let worldSystemsComplete = false;
   const worldSystemsPromise = (async () => {
-    const [loadedAssets, loadedAircraft, loadedPlayer] = await Promise.all([
+    const [loadedAssets, loadedAircraft, loadedPlayer, plates] = await Promise.all([
       assetsPromise ?? Promise.resolve(undefined),
       aircraftPromise ?? Promise.resolve(undefined),
       fpsPlayerPromise ?? Promise.resolve(undefined),
+      flightPlates,
     ]);
     if (loadedAssets) {
       assets = loadedAssets;
@@ -328,6 +337,11 @@ async function main() {
       aircraft = loadedAircraft;
       aircraft.parkAt(spawnAircraft.x, spawnAircraft.z, spawnAircraft.yaw);
       scene.add(aircraft.root);
+      if (plates) {
+        aircraftVfx = new AircraftVfxSystem({ visual: aircraft.visual, quality: quality.name, plates, groundAt, waterLevelAt });
+        scene.add(aircraftVfx.group);
+        compileQueue.add(aircraftVfx.group, "aircraft-vfx");
+      }
       compileQueue.add(aircraft.root, "aircraft");
     }
     if (loadedPlayer) {
@@ -438,6 +452,7 @@ async function main() {
       camera.fov = qa.fov;
       camera.updateProjectionMatrix();
       aircraft?.parkAt(spawnAircraft.x, spawnAircraft.z, spawnAircraft.yaw);
+      aircraftVfx?.reset();
       fpsPlayer?.teleport(spawnPlayer.x, spawnPlayer.z, spawnPlayer.yaw, spawnPlayer.pitch);
       fpsPlayer?.setUnarmedMode(false);
     }
@@ -469,6 +484,8 @@ async function main() {
     if (!e.repeat && ready) {
       if (interactiveMode) {
         if (e.code === "KeyE") handleAircraftInteraction();
+        else if (e.code === "KeyM" && aircraft?.inAircraft) aircraft.toggleAudio();
+        else if (aircraft?.inAircraft && (e.code === "KeyW" || e.code === "ArrowUp" || e.code === "Space")) aircraft.startTakeoff();
         else if (e.code === "KeyR" && !aircraft?.inAircraft) fpsPlayer?.startReload();
         else if (e.code === "KeyX" && !aircraft?.inAircraft && fpsPlayer) fpsPlayer.setUnarmedMode(!fpsPlayer.unarmedMode);
         else if (e.code === "Digit1" && !aircraft?.inAircraft) fpsPlayer?.setUnarmedMode(false);
@@ -482,6 +499,7 @@ async function main() {
   addEventListener("keyup", (e) => nav.keys.delete(e.code));
   addEventListener("blur", () => {
     nav.keys.clear();
+    aircraft?.orbit(false);
     mouseDown = false;
     aircraft?.silenceAudio();
   });
@@ -492,7 +510,16 @@ async function main() {
   });
 
   let dragging = false, moved = false;
+  canvas.addEventListener("contextmenu", (e) => { if (aircraft?.inAircraft) e.preventDefault(); });
   canvas.addEventListener("pointerdown", (e) => {
+    if (e.button === 2 && aircraft?.inAircraft) {
+      aircraft.orbit(true);
+      if (document.pointerLockElement !== canvas) {
+        dragging = true;
+        canvas.setPointerCapture(e.pointerId);
+      }
+      return;
+    }
     if (e.button !== 0) return;
     if (document.pointerLockElement === canvas) {
       if (interactiveMode && ready && !aircraft?.inAircraft && fpsPlayer) {
@@ -509,6 +536,7 @@ async function main() {
   canvas.addEventListener("lostpointercapture", () => { dragging = false; });
   addEventListener("mouseup", (e) => {
     if (e.button === 0) mouseDown = false;
+    if (e.button === 2) aircraft?.orbit(false);
   });
   canvas.addEventListener("click", () => {
     if (moved || document.pointerLockElement === canvas) return;
@@ -523,6 +551,7 @@ async function main() {
     lockLabel.textContent = locked ? "Esc löst Maus" : "Klicken oder ziehen";
     if (!locked) {
       nav.keys.clear();
+      aircraft?.orbit(false);
       mouseDown = false;
     }
   });
@@ -676,6 +705,7 @@ async function main() {
         exitAircraft: () => exitAircraft(),
         startTakeoff: () => aircraft?.startTakeoff() ?? false,
         startLanding: (force = false) => aircraft?.startLanding(force) ?? false,
+        vfxStats: () => aircraftVfx?.stats() ?? null,
         setUnarmed: (next: boolean) => fpsPlayer?.setUnarmedMode(next) ?? false,
         fire: () => (fpsPlayer && !aircraft?.inAircraft ? fpsPlayer.tryFire(camera, true) : false),
         reload: () => (fpsPlayer && !aircraft?.inAircraft ? fpsPlayer.startReload() : false),
@@ -739,12 +769,13 @@ async function main() {
           active: aircraft.state === "grounded",
         });
         aircraft.update(dt, nav.keys);
-        aircraft.updateCamera(dt);
+        aircraft.updateCamera(dt, camera.aspect);
 
         cameraBlend = MathUtils.damp(cameraBlend, aircraft.inAircraft ? 1 : 0, 3.1, dt);
         const blend = smooth01(cameraBlend);
         camera.position.lerpVectors(fpsPlayer.cameraPosition, aircraft.chasePosition, blend);
         camera.quaternion.slerpQuaternions(fpsPlayer.cameraQuaternion, aircraft.chaseQuaternion, blend);
+        aircraftVfx?.update(dt, aircraft, camera.position);
         const nextFov = qa.fov + aircraft.chaseFovOffset * blend;
         if (Math.abs(camera.fov - nextFov) > 0.01) {
           camera.fov = nextFov;
@@ -882,7 +913,7 @@ async function main() {
             ? "START"
             : aircraft.state === "landing"
               ? "LANDUNG"
-              : (nav.keys.has("ShiftLeft") || nav.keys.has("ShiftRight")) && aircraft.speed > 38
+              : aircraft.boost > 0.45
                 ? "BOOST"
                 : aircraft.speed > 11
                   ? "REISEFLUG"
@@ -894,7 +925,7 @@ async function main() {
         prevControlMode = nextControlMode;
         if (nextControlMode === "ship") {
           keysPrimary.innerHTML = '<span><kbd>W S</kbd> Schub/Bremse</span><span><kbd>A D</kbd> Kurve/Schweben</span><span><kbd>⇧</kbd> Boost</span>';
-          keysSecondaryMain.innerHTML = '<span><kbd>Space</kbd><kbd>C</kbd> Höhe</span><span><kbd>E</kbd> Aussteigen/Landen</span>';
+          keysSecondaryMain.innerHTML = '<span><kbd>Space</kbd><kbd>C</kbd> Höhe</span><span><kbd>E</kbd> Aussteigen/Landen</span><span><kbd>RMB</kbd> Umsehen</span><span><kbd>M</kbd> Ton</span>';
         } else {
           keysPrimary.innerHTML = '<span><kbd>W A S D</kbd> Laufen</span><span><kbd>Space</kbd> Springen</span><span><kbd>⇧</kbd> Sprint</span>';
           keysSecondaryMain.innerHTML = '<span><kbd>LMB</kbd> <kbd>R</kbd> Schießen/Laden</span><span><kbd>X</kbd> Hände · <kbd>E</kbd> Fliegen</span>';

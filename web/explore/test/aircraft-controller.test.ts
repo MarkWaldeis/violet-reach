@@ -1,16 +1,22 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Vector3 } from "three/webgpu";
+import { AnimationClip, Group, Vector3 } from "three/webgpu";
 import {
   AIRCRAFT_BOOST_SPEED,
   AircraftAglCache,
+  aircraftControlInputs,
   AIRCRAFT_CRUISE_SPEED,
+  AIRCRAFT_LANDING_DURATION,
+  AIRCRAFT_TAKEOFF_DURATION,
   computeGroundAttitude,
   evaluateLandingSpot,
   landingSpotCacheValid,
   resolveAircraftCollision,
   shortestAngleDelta,
   stepFlightVelocity,
+  TransporterAircraft,
+  type AircraftControlInput,
+  type TransporterOptions,
 } from "../src/aircraft-controller.ts";
 
 test("computeGroundAttitude seats Transporter evenly on flat and sloped terrain", () => {
@@ -146,4 +152,224 @@ test("stepFlightVelocity builds smooth 3D cruise/boost momentum and aerodynamic 
 test("shortestAngleDelta wraps cleanly across ±π", () => {
   const delta = shortestAngleDelta(Math.PI - 0.1, -Math.PI + 0.1);
   assert.ok(Math.abs(delta - 0.2) < 1e-9);
+});
+
+test("aircraftControlInputs maps every control key and its arrow alternative exactly", () => {
+  const neutral: AircraftControlInput = { forwardInput: 0, turnOrStrafeInput: 0, verticalInput: 0, boostInput: false };
+  assert.deepEqual(aircraftControlInputs(new Set()), neutral);
+
+  const expect = (codes: string[], want: AircraftControlInput, label: string) =>
+    assert.deepEqual(aircraftControlInputs(new Set(codes)), want, label);
+
+  expect(["KeyW"], { forwardInput: 1, turnOrStrafeInput: 0, verticalInput: 0, boostInput: false }, "W = forward");
+  expect(["ArrowUp"], { forwardInput: 1, turnOrStrafeInput: 0, verticalInput: 0, boostInput: false }, "ArrowUp = forward");
+  expect(["KeyS"], { forwardInput: -1, turnOrStrafeInput: 0, verticalInput: 0, boostInput: false }, "S = reverse");
+  expect(["ArrowDown"], { forwardInput: -1, turnOrStrafeInput: 0, verticalInput: 0, boostInput: false }, "ArrowDown = reverse");
+  expect(["KeyA"], { forwardInput: 0, turnOrStrafeInput: 1, verticalInput: 0, boostInput: false }, "A = +1 (left)");
+  expect(["ArrowLeft"], { forwardInput: 0, turnOrStrafeInput: 1, verticalInput: 0, boostInput: false }, "ArrowLeft = left");
+  expect(["KeyD"], { forwardInput: 0, turnOrStrafeInput: -1, verticalInput: 0, boostInput: false }, "D = -1 (right)");
+  expect(["ArrowRight"], { forwardInput: 0, turnOrStrafeInput: -1, verticalInput: 0, boostInput: false }, "ArrowRight = right");
+  expect(["Space"], { forwardInput: 0, turnOrStrafeInput: 0, verticalInput: 1, boostInput: false }, "Space = up");
+  for (const down of ["KeyC", "KeyQ", "ControlLeft", "ControlRight"]) {
+    expect([down], { forwardInput: 0, turnOrStrafeInput: 0, verticalInput: -1, boostInput: false }, `${down} = down`);
+  }
+  expect(["ShiftLeft"], { forwardInput: 0, turnOrStrafeInput: 0, verticalInput: 0, boostInput: true }, "ShiftLeft = boost");
+  expect(["ShiftRight"], { forwardInput: 0, turnOrStrafeInput: 0, verticalInput: 0, boostInput: true }, "ShiftRight = boost");
+  expect(
+    ["KeyW", "KeyA", "Space", "ShiftLeft"],
+    { forwardInput: 1, turnOrStrafeInput: 1, verticalInput: 1, boostInput: true },
+    "combined W+A+Space+Shift",
+  );
+});
+
+test("aircraftControlInputs can reuse a caller-owned target object", () => {
+  const target: AircraftControlInput = { forwardInput: 0, turnOrStrafeInput: 0, verticalInput: 0, boostInput: false };
+  const first = aircraftControlInputs(new Set(["KeyW", "ShiftLeft"]), target);
+  assert.equal(first, target);
+  assert.equal(target.forwardInput, 1);
+  assert.equal(target.boostInput, true);
+  const second = aircraftControlInputs(new Set(["KeyS", "KeyC"]), target);
+  assert.equal(second, target);
+  assert.deepEqual(target, { forwardInput: -1, turnOrStrafeInput: 0, verticalInput: -1, boostInput: false });
+});
+
+test("aircraftControlInputs resolves conflicting keys to neutral", () => {
+  assert.equal(aircraftControlInputs(new Set(["KeyW", "KeyS"])).forwardInput, 0, "W+S cancels");
+  assert.equal(aircraftControlInputs(new Set(["ArrowUp", "KeyS"])).forwardInput, 0, "mixed alternatives cancel");
+  assert.equal(aircraftControlInputs(new Set(["KeyA", "KeyD"])).turnOrStrafeInput, 0, "A+D cancels");
+  assert.equal(aircraftControlInputs(new Set(["Space", "KeyC"])).verticalInput, 0, "Space+C cancels");
+  assert.equal(aircraftControlInputs(new Set(["Space", "KeyQ"])).verticalInput, 0, "Space+Q cancels");
+  assert.equal(aircraftControlInputs(new Set(["Space", "ControlLeft"])).verticalInput, 0, "Space+Ctrl cancels");
+  const partial = aircraftControlInputs(new Set(["KeyW", "KeyS", "KeyA", "ShiftRight"]));
+  assert.equal(partial.forwardInput, 0);
+  assert.equal(partial.turnOrStrafeInput, 1, "unrelated axes are unaffected by a conflict");
+  assert.equal(partial.boostInput, true, "conflict does not mask boost");
+});
+
+// The controller is instantiable without the GLB runtime: a bare Group stands in for
+// the visual and empty AnimationClips with the required names satisfy the mixer map.
+// The private constructor is reached through a test-only cast.
+const AIRCRAFT_TEST_CLIP_NAMES = [
+  "AN_Transporter_Idle_Ground",
+  "AN_Transporter_Takeoff",
+  "AN_Transporter_Landing",
+  "AN_Transporter_Hover_Idle",
+  "AN_Transporter_Flight_Cruise",
+  "AN_Transporter_Flight_Boost",
+];
+
+function makeTestAircraft(options: Partial<TransporterOptions> = {}): TransporterAircraft {
+  const TestCtor = TransporterAircraft as unknown as {
+    new (visual: Group, animations: AnimationClip[], options: TransporterOptions): TransporterAircraft;
+  };
+  return new TestCtor(
+    new Group(),
+    AIRCRAFT_TEST_CLIP_NAMES.map((name) => new AnimationClip(name, 1, [])),
+    {
+      bounds: { minX: -1000, minZ: -1000, maxX: 1000, maxZ: 1000 },
+      maxHeight: 400,
+      groundAt: () => 100,
+      waterLevelAt: () => undefined,
+      startX: 0,
+      startZ: 0,
+      startYaw: 0,
+      ...options,
+    },
+  );
+}
+
+test("TransporterAircraft telemetry getters report real inputs and neutral defaults", () => {
+  const aircraft = makeTestAircraft();
+  assert.equal(aircraft.state, "grounded");
+  assert.equal(aircraft.forwardInput, 0);
+  assert.equal(aircraft.verticalInput, 0);
+  assert.equal(aircraft.boostInput, false);
+  assert.equal(aircraft.stateTime, 0);
+
+  // Not inside the aircraft, so KeyW cannot trigger takeoff — inputs are still recorded.
+  aircraft.update(0.25, new Set(["KeyW", "ShiftLeft"]));
+  assert.equal(aircraft.state, "grounded");
+  assert.equal(aircraft.forwardInput, 1);
+  assert.equal(aircraft.boostInput, true);
+  assert.equal(aircraft.verticalInput, 0);
+  assert.ok(Math.abs(aircraft.stateTime - 0.25) < 1e-9, `stateTime accumulates on ground, got ${aircraft.stateTime}`);
+
+  aircraft.update(0.25, new Set(["Space", "KeyC"]));
+  assert.equal(aircraft.forwardInput, 0, "released keys return to neutral");
+  assert.equal(aircraft.verticalInput, 0, "Space+C conflict reads neutral");
+  assert.equal(aircraft.boostInput, false);
+  assert.ok(Math.abs(aircraft.stateTime - 0.5) < 1e-9);
+
+  const snap = aircraft.snapshot();
+  assert.equal(snap.forwardInput, aircraft.forwardInput);
+  assert.equal(snap.verticalInput, aircraft.verticalInput);
+  assert.equal(snap.boostInput, aircraft.boostInput);
+  assert.equal(snap.stateTime, aircraft.stateTime);
+});
+
+test("stateTime resets on every state transition and counts since entry", () => {
+  const aircraft = makeTestAircraft();
+  aircraft.update(0.5, new Set());
+  assert.ok(Math.abs(aircraft.stateTime - 0.5) < 1e-9, "grounded timer counts since spawn");
+
+  assert.equal(aircraft.enter(), true);
+  aircraft.update(0.1, new Set(["KeyW"]));
+  assert.equal(aircraft.state, "takingOff");
+  assert.equal(aircraft.stateTime, 0, "takeoff entry resets the clock");
+  assert.equal(aircraft.forwardInput, 1);
+
+  aircraft.update(0.4, new Set(["KeyW"]));
+  assert.ok(Math.abs(aircraft.stateTime - 0.4) < 1e-9, "takeoff timer drives progress and telemetry");
+
+  aircraft.update(AIRCRAFT_TAKEOFF_DURATION, new Set());
+  assert.equal(aircraft.state, "flying");
+  assert.equal(aircraft.stateTime, 0, "flying entry resets the clock");
+  aircraft.update(0.3, new Set());
+  assert.ok(Math.abs(aircraft.stateTime - 0.3) < 1e-9, "flying timer accumulates");
+
+  assert.equal(aircraft.startLanding(true), true);
+  assert.equal(aircraft.state, "landing");
+  assert.equal(aircraft.stateTime, 0, "landing entry resets the clock");
+
+  aircraft.update(AIRCRAFT_LANDING_DURATION, new Set());
+  assert.equal(aircraft.state, "grounded");
+  assert.equal(aircraft.stateTime, 0, "touchdown resets the clock");
+  aircraft.update(0.2, new Set());
+  assert.ok(Math.abs(aircraft.stateTime - 0.2) < 1e-9);
+
+  aircraft.parkAt(10, 20, 0.5);
+  assert.equal(aircraft.state, "grounded");
+  assert.equal(aircraft.stateTime, 0, "parkAt resets the clock");
+});
+
+function airborne(options: Partial<TransporterOptions> = {}) {
+  const aircraft = makeTestAircraft(options);
+  aircraft.enter();
+  aircraft.startTakeoff();
+  for (let i = 0; i < 225; i++) aircraft.update(1 / 60, new Set());
+  assert.equal(aircraft.state, "flying");
+  return aircraft;
+}
+
+test("Space launch holds station, orbit does not steer, and forward flight turns both ways", () => {
+  const a = airborne();
+  assert.equal(a.speed, 0);
+  assert.equal(a.root.position.z, 0);
+  assert.equal(a.tilt, 0);
+  a.orbit(true);
+  a.steer(400, -100);
+  a.updateCamera(1 / 60);
+  assert.ok(Math.abs(a.chasePosition.x) > 10);
+  a.orbit(false);
+  for (let i = 0; i < 120; i++) a.update(1 / 60, new Set(["KeyW", "ShiftLeft"]));
+  assert.equal(a.yaw, 0);
+  assert.ok(a.boost > 0.9 && a.tilt > 1.3);
+  for (const key of ["KeyA", "KeyD"]) {
+    const before = a.yaw;
+    for (let i = 0; i < 80; i++) a.update(1 / 60, new Set(["KeyW", key]));
+    const sign = key === "KeyA" ? 1 : -1;
+    assert.ok((a.yaw - before) * sign > 0.4 && a.roll * sign > 0.3);
+  }
+});
+
+test("fast manual descent never rebounds or relaunches with throttle held through touchdown", () => {
+  const a = airborne();
+  a.setPosition(0, 132, 0);
+  for (let i = 0; i < 450; i++) {
+    const previous = a.root.position.y;
+    a.update(1 / 60, new Set(a.state === "flying" ? ["KeyC"] : ["Space", "KeyW"]));
+    assert.ok(a.root.position.y >= 100 && a.root.position.y <= previous + 1e-6);
+  }
+  assert.equal(a.state, "grounded");
+  a.update(1 / 60, new Set());
+  a.update(1 / 60, new Set(["Space"]));
+  assert.equal(a.state, "takingOff");
+});
+
+test("reject a single wet/missing skid and abort before braking into water", () => {
+  assert.equal(evaluateLandingSpot(0, 0, 0, () => 100, (x) => x > 2 ? 101 : undefined).reason, "over_water");
+  assert.equal(evaluateLandingSpot(0, 0, 0, (x) => x < -2 ? undefined : 100, () => undefined).reason, "missing_terrain");
+  const a = airborne({ waterLevelAt: (_, z) => z < -6 ? 101 : undefined });
+  a.velocity.z = -24;
+  assert.ok(a.startLanding());
+  for (let i = 0; i < 260; i++) a.update(1 / 60, new Set());
+  assert.equal(a.state, "flying");
+  assert.ok(a.root.position.y > 101);
+  assert.equal(a.startLanding(), false);
+});
+
+test("boost slows before the world boundary, with immediate thrust back into the world", () => {
+  const a = airborne();
+  let peak = 0;
+  const boost = new Set(["KeyW", "ShiftLeft"]);
+  for (let i = 0; i < 1000; i++) {
+    const prev = a.speed;
+    a.update(1 / 60, boost);
+    assert.ok(a.root.position.z >= -994 && a.speed >= prev - 0.6);
+    peak = Math.max(peak, a.speed);
+  }
+  assert.ok(peak > 94 && a.speed < 0.1);
+  a.steer(Math.PI / 0.0018, 0);
+  for (let i = 0; i < 130; i++) a.update(1 / 60, boost);
+  assert.ok(a.velocity.z > 38 && a.root.position.z > -955);
 });

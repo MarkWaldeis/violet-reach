@@ -79,6 +79,7 @@ export function playerAssetFiles(repo = root) {
   const candidates = [
     ["player/fps_viewmodel.glb", resolve(repo, "fps_assets/export/fps_viewmodel.glb")],
     ["player/transporter.glb", resolve(repo, "Flugzeug/export/Transporter_GameReady_LOD1.glb")],
+    ["player/flight-fx.glb", resolve(repo, "Flugzeug/export/Transporter_FlightFX.glb")],
   ];
   for (const [name, path] of candidates) {
     if (existsSync(path)) files.set(name, path);

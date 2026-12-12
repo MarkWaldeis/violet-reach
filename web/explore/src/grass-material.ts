@@ -15,6 +15,7 @@ import {
   sin, cos, smoothstep, sqrt, step, transformNormalToView, uniform, vec3, vertexStage, abs as tslAbs, attribute,
 } from "three/tsl";
 import type { InstancedBufferAttribute, Node } from "three/webgpu";
+import { washLight, washWind } from "./aircraft-wash.ts";
 
 export interface GrassInstanceData {
   aInfo: InstancedBufferAttribute;
@@ -141,10 +142,11 @@ export function grassMaterial(instanceData?: GrassInstanceData, options: GrassMa
   const dz = waveMain.mul(0.48).sub(waveGust.mul(0.32)).add(flutter.mul(0.65)).mul(windStrength).mul(hf);
   const dy = tslAbs(dx).add(tslAbs(dz)).mul(-0.22).mul(hFrac);
 
+  const gust = washWind(instPos);
   material.positionNode = vec3(
-    instPos.x.add(rx).add(dx),
-    instPos.y.add(ly).add(dy),
-    instPos.z.add(rz).add(dz),
+    instPos.x.add(rx).add(dx).add(gust.x.mul(ly)),
+    instPos.y.add(ly.div(gust.dot(gust).add(1))).add(dy),
+    instPos.z.add(rz).add(dz).add(gust.y.mul(ly)),
   );
 
   // fragment: root-to-tip gradient shaping. The macro tint arrives as proper linear colour
@@ -209,7 +211,8 @@ export function grassMaterial(instanceData?: GrassInstanceData, options: GrassMa
   const sunDot = clamp(dot(vec3(sunDirection), vec3(0, 1, 0)), 0, 1);
   const contreJour = clamp(dot(instPos.sub(cameraPosition).normalize(), vec3(sunDirection)), 0, 1).pow(3);
   const backlight = contreJour.mul(GRASS_BACKLIGHT_CONTRE_JOUR).add(1);
-  material.emissiveNode = albedoTip.mul(vec3(1.08, 1.14, 0.70)).mul(hclamped.mul(hclamped)).mul(sunDot).mul(backlight).mul(0.16);
+  material.emissiveNode = albedoTip.mul(vec3(1.08, 1.14, 0.70)).mul(hclamped.mul(hclamped)).mul(sunDot).mul(backlight).mul(0.16)
+    .add(vertexStage(washLight(instPos)));
 
   material.roughnessNode = mix(float(0.92), float(0.62), hclamped);
   return material;

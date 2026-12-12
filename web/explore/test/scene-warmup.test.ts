@@ -84,3 +84,17 @@ test("warmup compiles every InstancedMesh separately even when material and geom
   for (const node of [lod1, lod2, plainA, plainB]) { assert.equal(node.visible, true); node.geometry.dispose(); }
   material.dispose();
 });
+
+test("warmupUnique compiles same-material plain meshes separately when their render wrappers differ", async () => {
+  const scene = new Scene(), material = new MeshBasicMaterial();
+  const flameA = new Mesh(new BoxGeometry(), material), flameB = new Mesh(new BoxGeometry(), material);
+  flameA.userData.warmupUnique = flameB.userData.warmupUnique = true;
+  scene.add(flameA, flameB);
+  const seen: string[] = [];
+  await warmScene({ render() {}, async compileAsync() {
+    for (const [name, node] of [["flameA", flameA], ["flameB", flameB]] as const) if (node.visible) seen.push(name);
+  } }, scene, new PerspectiveCamera());
+  assert.deepEqual(seen, ["flameA", "flameB"]);
+  for (const node of [flameA, flameB]) { assert.equal(node.visible, true); node.geometry.dispose(); }
+  material.dispose();
+});
