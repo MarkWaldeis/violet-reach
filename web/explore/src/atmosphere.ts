@@ -283,11 +283,10 @@ export function setupAtmosphere(
   const sunCos = viewDir.dot(vec3(sunDirection));
   const forwardPhase = sunForwardPhaseNode(sunCos);
   const skyAlongRay = skyGradientNode(vec3(viewDir.x, viewDir.y.max(0.0), viewDir.z), forwardPhase);
-  // Height-separated local haze: aerosol-rich low ground is warm cream, high ridges lean cool
-  // blue-violet. The separation is intentionally blended back toward the r4 neutral colour.
+  // Blue skylight separates the ridges; warm light comes from the forward lobe below.
   const neutralPale = swatch("sky_blue").clone().lerp(swatch("cloud_cream"), 0.52);
-  const valleyPale = swatch("cloud_cream").clone().lerp(swatch("haze"), 0.30).lerp(swatch("accent_ochre"), 0.14).multiplyScalar(1.02);
-  const ridgePale = swatch("sky_blue").clone().lerp(swatch("cloud_cream"), 0.48).multiply(new Color(0.92, 0.98, 1.08));
+  const valleyPale = swatch("sky_blue").clone().lerp(swatch("haze"), 0.43).multiply(new Color(0.78, 0.92, 1.03));
+  const ridgePale = swatch("sky_blue").clone().lerp(swatch("cloud_cream"), 0.26).multiply(new Color(0.76, 0.92, 1.14));
   const altitudeHazeT = smoothstep(250, 520, positionWorld.y);
   const separationAmount = Math.min(1, Math.max(0, tuning.hazeSeparation * 0.78));
   // mix(mix) is linear, so fold the neutral/separated blend into constant endpoint colours:
@@ -295,7 +294,7 @@ export function setupAtmosphere(
   const localValleyPale = neutralPale.clone().lerp(valleyPale, separationAmount);
   const localRidgePale = neutralPale.clone().lerp(ridgePale, separationAmount);
   const localPale = mix(color(localValleyPale), color(localRidgePale), altitudeHazeT);
-  const hazeBase = mix(skyAlongRay, localPale, smoothstep(600, 4200, distance).oneMinus().mul(0.35).add(0.25));
+  const hazeBase = mix(skyAlongRay, localPale, smoothstep(600, 4200, distance).oneMinus().mul(0.26).add(0.51));
   // Physically inspired forward (Mie-like) inscatter: a broad rational lobe plus its square
   // as a narrow core. Away from the sun the haze stays cooler and slightly less luminous.
   const warmAerial = color(swatch("cloud_cream").clone().lerp(swatch("accent_ochre"), 0.55)).mul(1.08);

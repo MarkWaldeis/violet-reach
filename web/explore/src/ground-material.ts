@@ -12,6 +12,9 @@ import { swatch } from "./palette.ts";
 import type { SurfaceData } from "./surface-data.ts";
 import type { TerrainContactMap } from "./terrain-contacts.ts";
 import { washLight } from "./aircraft-wash.ts";
+import { bakePathDistances, PATH_INFLUENCE_M, PATH_MIN_M } from "./path-distance.ts";
+
+export { PATH_INFLUENCE_M };
 
 interface GroundManifestEntry {
   tile_m: number;
@@ -76,8 +79,6 @@ const MACRO_GROUND_BLEND_END = 1050;
 const MACRO_GROUND_BLEND_STRENGTH = 0.68;
 const MACRO_GROUND_ALPINE_BOOST = 0.18;
 const MACRO_GROUND_COLOR_MIX = 0.44;
-export const PATH_INFLUENCE_M = 4.5; // > shoulder reach 3.0 m + max edge jitter
-const PATH_CHUNK_SEGMENTS = 4;
 // Organic hydrology/path edges: a signed -1..1 break field shifts edge thresholds by bounded horizontal metres.
 const EDGE_BREAK_SMALL = 1.2;
 const EDGE_BREAK_GRAIN = 0.8;
@@ -848,12 +849,12 @@ export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContact
   const closeMeadowTint = mix(vec3(0.92, 0.97, 0.84), vec3(1.09, 1.05, 0.93), meadowPatchSignal);
   const closeMeadowFade = smoothstep(8, 90, dist).oneMinus().mul(0.82);
   const closeMeadowVariation = mix(vec3(1, 1, 1), closeMeadowTint, closeMeadowFade);
-  const grassBalanced = desatLinear(lGrassRaw.albedo.mul(vec3(0.96, 1.10, 0.82)), 0.18);
+  const grassBalanced = desatLinear(lGrassRaw.albedo.mul(vec3(0.88, 1.19, 0.86)), 0.12);
   const lGrass = { ...lGrassRaw, albedo: grassBalanced.mul(turfShade).mul(meadowMottle).mul(closeMeadowVariation) };
 
   // Warm sunlit golden-straw dry-grass sweeps (harmonious with olive grass, no chalky grey washout)
   const lDryRaw = samplePlanar(1, "dual");
-  const dryBalanced = desatLinear(lDryRaw.albedo.mul(vec3(1.16, 1.20, 1.16)), 0.25).mul(1.28);
+  const dryBalanced = desatLinear(lDryRaw.albedo.mul(vec3(1.08, 1.24, 1.08)), 0.20).mul(1.24);
   const lDry = { ...lDryRaw, albedo: dryBalanced.mul(turfShade).mul(meadowMottle).mul(closeMeadowVariation) };
 
   // Exposed warm earthy soil (#665548) connecting vegetation cushions & slope shoulders
@@ -884,7 +885,7 @@ export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContact
   const lSandWetRaw = samplePlanar(4, "single");
   const lSandWet = {
     ...lSandWetRaw,
-    albedo: lSandWetRaw.albedo.mul(vec3(0.46, 0.41, 0.34)),
+    albedo: lSandWetRaw.albedo.mul(vec3(0.68, 0.67, 0.60)),
     reliefXZ: lSandWetRaw.reliefXZ.mul(0.32),
   };
   // Dual-tiled warm shadowed olive-moss (eliminates 2 m checkerboard grid & cold pine-green blotches)
@@ -1146,7 +1147,7 @@ export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContact
       .mul(smoothstep(-0.12, 0.0, aboveWater))
       .mul(waterGuard).mul(dampZone.oneMinus())
       .mul(SHORE_LAND_WET_DARKEN);
-    shoreDampMul = mix(float(1), float(0.72), dampZone.mul(0.80)).mul(mix(float(1), submergedDark.mul(landWet.oneMinus()), inside));
+    shoreDampMul = mix(float(1), float(0.82), dampZone.mul(0.70)).mul(mix(float(1), submergedDark.mul(landWet.oneMinus()), inside));
 
     // Break upper cove beach margins (> 0.72 m) naturally with coastal dry-grass & earth tufts
     const upperBeachFringe = smoothstep(0.48, 1.35, edgeAboveWater)
@@ -1179,33 +1180,18 @@ export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContact
     wMoss = wMoss.add(riverBank.mul(0.32));
     wGrass = wGrass.mul(riverBank.mul(0.55).oneMinus());
 
-    // Segment distances run only inside padded per-path / per-chunk boxes (dynamic, texture-free branches).
-    // Beyond PATH_INFLUENCE_M every path smoothstep below is saturated, so the culling is output-identical.
-    const inBox = (minX: number, minZ: number, maxX: number, maxZ: number) =>
-      planar.x.greaterThanEqual(minX).and(planar.x.lessThanEqual(maxX)).and(planar.y.greaterThanEqual(minZ)).and(planar.y.lessThanEqual(maxZ));
-    let pathDistance: Node<"float"> = float(10000);
-    for (const path of surface.paths) {
-      const pad = path.width / 2 + PATH_INFLUENCE_M;
-      const pts = path.polyline;
-      let pathMin: Node<"float"> = float(10000);
-      for (let start = 1; start < pts.length; start += PATH_CHUNK_SEGMENTS) {
-        const end = Math.min(start + PATH_CHUNK_SEGMENTS, pts.length);
-        let chunkMin: Node<"float"> = float(10000);
-        for (let i = start; i < end; i++) {
-          const [ax, az] = pts[i - 1];
-          const ddx = pts[i][0] - ax, ddz = pts[i][1] - az;
-          const rel = planar.sub(vec2(ax, az));
-          const t = rel.dot(vec2(ddx, ddz)).mul(1 / Math.max(ddx * ddx + ddz * ddz, 0.0001)).clamp();
-          chunkMin = chunkMin.min(rel.sub(vec2(ddx, ddz).mul(t)).length().sub(path.width / 2));
-        }
-        const chunk = pts.slice(start - 1, end);
-        const box = [Math.min(...chunk.map((q) => q[0])) - pad, Math.min(...chunk.map((q) => q[1])) - pad,
-          Math.max(...chunk.map((q) => q[0])) + pad, Math.max(...chunk.map((q) => q[1])) + pad] as const;
-        pathMin = pathMin.min(select(inBox(...box), chunkMin, float(10000)));
+    // Select one packed trail patch before sampling. (0,0) is the empty outside gutter.
+    const paths = bakePathDistances(surface.paths);
+    let pathDistance: Node<"float"> = float(PATH_INFLUENCE_M);
+    if (paths) {
+      let pathUv: Node<"vec2"> = vec2(0, 0);
+      for (const r of paths.regions) {
+        const insidePatch = planar.x.greaterThanEqual(r.minX).and(planar.x.lessThanEqual(r.maxX))
+          .and(planar.y.greaterThanEqual(r.minZ)).and(planar.y.lessThanEqual(r.maxZ));
+        const pixel = planar.sub(vec2(r.minX, r.minZ)).div(paths.metres).add(vec2(r.start, 0));
+        pathUv = select(insidePatch, pixel.div(vec2(paths.width, paths.height)), pathUv);
       }
-      const pathBox = [Math.min(...pts.map((q) => q[0])) - pad, Math.min(...pts.map((q) => q[1])) - pad,
-        Math.max(...pts.map((q) => q[0])) + pad, Math.max(...pts.map((q) => q[1])) + pad] as const;
-      pathDistance = pathDistance.min(select(inBox(...pathBox), pathMin, float(10000)));
+      pathDistance = texture(paths.map, pathUv).r.mul(PATH_INFLUENCE_M - PATH_MIN_M).add(PATH_MIN_M);
     }
     // Cohesive, continuous earthy hiking trail with soft grass-tuft shoulders (never breaks in G1, never bright cream)
     const pathJitter = macro18.sub(0.5).mul(0.70).add(smallNoise.sub(0.5).mul(0.52));
@@ -1339,23 +1325,15 @@ export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContact
   const rimShadow = mix(vec3(1, 1, 1), vec3(0.64, 0.74, 0.56), rimLip.mul(0.34).mul(farLod.mul(0.6).add(0.4)));
   const nearAlbedo = mix(cappedPlanarAlbedo, cliffAlbedo, cliffMask).mul(rimShadow);
 
-  // Broad distant vegetation mottling. The playable slice has authored tree instances, but the
-  // surrounding 8-km terrain visible from H1/H2 does not; there the planar texture mips otherwise
-  // collapse into an empty green sheet. Reuse the already warped organic macro fields (no extra
-  // noise octave) and keep the effect below the alpine rock line, off cliffs and out of close range.
+  // Carry the grass's light/dark rhythm past the blade cutoff. Break the long, smooth
+  // slopes with the existing soil grain, cooler hollows and sunlit straw on the shoulders.
   const vegetationCover = bw0.add(bw1).add(bw6).clamp(0, 1);
-  const canopySignal = macro55.mul(0.62).add(macro18.mul(0.38));
-  const canopyPatch = smoothstep(0.48, 0.78, canopySignal);
-  const canopyDistance = smoothstep(55, 150, dist);
-  const canopyAltitude = smoothstep(420, 620, p.y).oneMinus();
-  const canopyMask = canopyPatch
-    .mul(canopyDistance)
-    .mul(canopyAltitude)
-    .mul(cliffMask.oneMinus())
-    .mul(vegetationCover)
-    .mul(0.38);
-  const canopyAlbedo = nearAlbedo.mul(vec3(0.72, 0.85, 0.60));
-  const landscapeAlbedo = mix(nearAlbedo, canopyAlbedo, canopyMask);
+  const turfMask = smoothstep(18, 78, dist).mul(vegetationCover).mul(cliffMask.oneMinus()).mul(mosaicGuard);
+  const turfSignal = macro55.mul(0.36).add(macro18.mul(0.36)).add(smallNoise.mul(0.18))
+    .add(macroGrainField.mul(0.10)).sub(mosaicMoist.mul(0.06));
+  const turfLight = smoothstep(0.32, 0.62, turfSignal);
+  const turfTint = mix(vec3(0.60, 0.80, 0.71), vec3(1.12, 1.24, 0.94), turfLight);
+  const landscapeAlbedo = nearAlbedo.mul(mix(vec3(1), turfTint, turfMask));
 
   // Keep lowland distant macro colour (forests/meadows in H1/H2), but do NOT overwrite ivory chalk
   // cliffs or elevated green plateau caps with stale/warm macro_color_ao RGB (macro_color_ao.a
@@ -1372,7 +1350,8 @@ export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContact
   // Keep cliff photogrammetry crevice AO active at mountain distances (only planar micro AO fades at 95 m).
   const farCliffAo = mix(float(0.58), float(1.04), cliffCreviceAo);
   const microAO = mix(mix(float(1), softOrhAo, microAoFade), mix(farCliffAo, cliffCreviceAo, microAoFade), cliffMask);
-  const macroAO = mix(mix(float(0.76), float(1.14), macroColorAo.a), mix(float(0.56), float(1.14), macroColorAo.a), cliffMask);
+  // Baked canopy and relief shade holds the trees down beyond the shadow LODs.
+  const macroAO = mix(mix(float(0.32), float(0.54), cliffMask), float(1.10), macroColorAo.a);
   const meadowLift = float(1.0).add(bw0.mul(0.06).add(bw1.mul(0.10)).mul(cliffMask.oneMinus()));
   const contactShade = mix(float(1), float(0.52), contactOcclusion);
   // Mosaic colour families survive the far macro blend; only vegetation-covered, guarded, non-rock ground.
@@ -1481,7 +1460,7 @@ export function terrainReflectionMaterial() {
   const groundFill = swatch("stone_weathered").clone().lerp(swatch("monument_shadow"), 0.35);
   const sunLit = color(new Color("#FFF4E0")).mul(ndotl.mul(1.15));
   const ambient = mix(color(groundFill), color(skyFill), hemiT).mul(0.74);
-  const macroAO = mix(float(0.76), float(1.10), macro.a);
+  const macroAO = mix(float(0.38), float(1.10), macro.a);
   material.colorNode = reflAlbedo.mul(sunLit.add(ambient)).mul(macroAO);
   return material;
 }

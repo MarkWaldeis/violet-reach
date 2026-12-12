@@ -158,9 +158,9 @@ export const WATER_REFLECTION_COVERAGE = Object.freeze({
 
 /** Depth colour ramp (sRGB hex) and its Beer-Lambert absorb thresholds. */
 export const WATER_DEPTH_TINT = Object.freeze({
-  shallowHex: "#74BDB2",
-  midHex: "#3A8A92",
-  deepHex: "#215668",
+  shallowHex: "#7AC6BA",
+  midHex: "#368E95",
+  deepHex: "#185769",
   absorbPerM: 0.56,
   midAbsorbLow: 0.07,
   midAbsorbHigh: 0.62,
@@ -263,7 +263,7 @@ export function waterReceivedShadow(shadow: number, tuning = WATER_SHADOW) {
 /** Shoreline/foam tuning shared by the shader and the pure Node test probes. */
 export const WATER_SHORE_TUNING = Object.freeze({
   edgeFadeWidthM: 2.40,
-  depthFadeWidthM: 1.0,
+  depthFadeWidthM: 0.56,
   foamBreakupLow: 0.40,
   foamBreakupHigh: 0.74,
   foamPatchLow: 0.28,
@@ -422,14 +422,9 @@ export function waterMaterial(
     .mul(smoothstep(0.0, 0.025, surfUv.y.oneMinus()));
   const terrainDepth = p.y.sub(field.r).max(0);
   const lake = attribute("lake", "float");
-  // field.b is zero at the visible waterline and negative inside both lakes and rivers.
-  // This narrow world-space coverage fade is shared by body alpha and foam: even where
-  // the bed drops quickly, the first metre stays slightly translucent instead of drawing
-  // a hard turquoise or white vector contour at aerial resolutions.
-  // lake_outline is exported 18 m outside the visible waterline and waterSample adds another 3 m.
-  // Correct that lake-only offset locally so edge coverage actually happens at the visible waterline;
-  // river field.b already uses the visible centreline semantics and must not be shifted.
-  const effectiveShoreB = mix(field.b, field.b.add(15.0), lake);
+  // The bed defines the shoreline. field.b is the *union* of the river and lake
+  // envelopes: in a mouth it can be a river distance even on a lake triangle.
+  // Offsetting just the lake side exposed wedges of dry ground across deep water.
   const footprint = lake.greaterThan(0.5).and(field.a.lessThanEqual(-3)).or(lake.lessThan(0.5).and(field.a.greaterThan(-3)));
   material.maskNode = p.y.sub(field.r).greaterThan(0.002).and(field.b.lessThan(0.30)).and(footprint);
 
@@ -495,7 +490,7 @@ export function waterMaterial(
   const shorePhaseWarp = windLarge.sub(0.5).mul(1.65)
     .add(windMed.sub(0.5).mul(0.85))
     .add(closeRippleNorm.sub(0.5).mul(0.72));
-  const warpedShoreB = effectiveShoreB.add(shorePhaseWarp);
+  const warpedShoreB = field.b.add(shorePhaseWarp);
   const waterEdgeFade = smoothstep(float(-WATER_SHORE_TUNING.edgeFadeWidthM), float(0), warpedShoreB).oneMinus();
 
   // Near-field detail normal maps faded cleanly out BEFORE periodic tiling becomes visible (dist 25..165 m)
@@ -895,7 +890,10 @@ export function waterMaterial(
   const shallowBand = smoothstep(0.05, 0.45, depth).mul(smoothstep(0.65, 2.8, depth).oneMinus());
   // Shallow-band single scattering keeps the turquoise shelf luminous under any sun angle.
   const waterScatter = waterBody.mul(mix(float(0.035), float(WATER_DEPTH_TINT.shallowScatter), shallowBand.mul(lake.mul(0.7).add(0.3)))).mul(foamFactor.oneMinus());
-  const depthAlpha = mix(float(0.06), float(0.94), effAbsorb.mul(shallowTrans.mul(0.55).add(0.45))).max(fresnel.mul(0.20).mul(shallowClear));
+  // Keep the shelf translucent from overhead, but show reflected sky at grazing
+  // angles even where the inlet is only a few decimetres deep.
+  const depthAlpha = mix(float(0.16), float(0.95), effAbsorb.mul(shallowTrans.mul(0.28).add(0.72)))
+    .max(fresnel.mul(0.64).mul(smoothstep(0.02, 0.30, depth)));
   const foamOpacity = foamFactor.mul(smoothstep(0.0, 0.015, depth)).mul(surfEdgeFade);
   material.opacityNode = shoreAlpha.mul(depthAlpha).max(foamOpacity).clamp(0, 0.98);
   material.specularIntensityNode = mix(float(0.14), float(0.34), slick).mul(shallowClear).mul(shoreAlpha);
