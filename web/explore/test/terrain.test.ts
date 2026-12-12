@@ -128,6 +128,18 @@ test("every render LOD stitches to the full-resolution edge without vertical ski
   for (const geometry of [a, ...mid, b]) geometry.dispose();
 });
 
+test("a short bank next to a long flat shore keeps its profile across both zipper strips", () => {
+  const bank = (x: number) => 178 + Math.min(5, Math.max(0, (x - 32) / 8));
+  const heights = Float32Array.from({ length: m.samples ** 2 }, (_, i) => bank((i % m.samples) * 2));
+  const mesh = buildTerrainMesh(m, { x: 9, z: 10 }, heights, 0);
+  for (const z of [1, 3, m.tileSize - 1, m.tileSize - 3]) {
+    for (let x = 8; x <= 172; x += 2) {
+      assert.ok(Math.abs(stitchedHeight(mesh, x, z)! - bank(x)) < 1e-5, `bank smeared at ${x},${z}`);
+    }
+  }
+  mesh.dispose();
+});
+
 test("flight has clearance, landing reaches eye height, and walk waits for terrain", () => {
   const camera = new PerspectiveCamera();
   const nav = new Navigation(camera, m, (x, z) => z < -48 ? undefined : 40 + x * 0.5);

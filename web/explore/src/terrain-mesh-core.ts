@@ -28,7 +28,7 @@ export function buildTerrainArrays(m: TerrainManifest, tile: TileCoords, heights
     indices.push(a, c, b, b, c, c + 1);
   }
   const coreIndices = indices.length;
-  // Every LOD shares the full-resolution boundary. Zipper strips replace skirts.
+  // Every LOD shares the same simplified boundary. Zipper strips replace skirts.
   const edges = [
     (v: number, inset: number) => [v, inset],
     (v: number, inset: number) => [n - 1 - inset, v],
@@ -41,8 +41,10 @@ export function buildTerrainArrays(m: TerrainManifest, tile: TileCoords, heights
   for (const [edgeIndex, edge] of edges.entries()) {
     const active = edgeMasks[edgeIndex];
     const outer: number[] = [];
+    const samples: number[] = [];
     for (let i = 0; i < n; i++) if (active[i]) {
       const [x, z] = edge(i, 0);
+      samples.push(i);
       outer.push(add(x, z));
     }
     const inner = Array.from({ length: width - 2 }, (_, i) => {
@@ -51,7 +53,9 @@ export function buildTerrainArrays(m: TerrainManifest, tile: TileCoords, heights
     });
     let a = 0, b = 0;
     while (a < outer.length - 1 || b < inner.length - 1) {
-      if (b === inner.length - 1 || (a < outer.length - 1 && (a + 1) / (outer.length - 1) <= (b + 1) / (inner.length - 1))) {
+      // Advance whichever segment has the nearer midpoint along the edge.
+      // Vertex counts are not a distance: long flat runs may have no outer samples.
+      if (b === inner.length - 1 || (a < outer.length - 1 && samples[a] + samples[a + 1] <= (2 * b + 3) * stride)) {
         indices.push(outer[a], inner[b], outer[a + 1]); a++;
       } else {
         indices.push(outer[a], inner[b], inner[b + 1]); b++;
