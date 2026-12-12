@@ -2,6 +2,14 @@
 
 Diese Datei reicht, damit eine neue Session nahtlos weitermacht. Nach jedem Arbeitspaket aktualisieren.
 
+## Spiegelsee: Brückenweg, Mündungen und Flugprofil (12.12.2026)
+
+- `5156cbe`: Die Wassertiefe bestimmt die Uferkante. Kein pauschaler See-Offset auf der gemeinsamen Fluss-/Seedistanz mehr (trockene Keile bei G1). Kühlere Luftperspektive, mehr Wiesenrelief und ein beim Laden berechneter R8-Pfadatlas (87 Segmente, drei Bereiche, 3090 × 1048 bei 20 cm/Rasterpunkt).
+- `85d85c1`: 205 Einzelplatzierungen aus 16 bereits exportierten Modellen, darunter 40 Bäume, Lavendel, Farne, Wegsteine und Kristallsockel. Der nächste neue Anker liegt 10,47 m vom Transporter entfernt. Terrain- und Kronenschatten liegen in den bestehenden Makrokarten. Bei Änderungen erst `farveg/farveg.json` aktualisieren, dann `python tools/world/build_macromap.py` mit den aktuellen Platzierungen ausführen. Kein neuer Schattenpass.
+- `2eb88b9`, `e845ce0`: Alle Gras-Slots vorwärmen (Three r186 nutzt die Objekt-UUID; vorher acht Node-Bauten am Streckenanfang). Lavendel nutzt seine exportierten LODs, kleine Felsen wechseln früher ins Fernmodell. Der Rumpf schreibt früh Tiefe; das inaktive Ego-Overlay rendert im Flug nicht. Sichtweiten, Schattenauflösung und Reflexionsmaßstab unverändert.
+- **Produktionsbuild High, 1920 × 1080, Chrome/WebGPU AMD RDNA 2** (Mittel / 1%-Low / längstes Bild): `map-1212-routes-final` Boden 59,94 / 59,20 / 17,2 ms, Kameraflug 59,94 / 59,45 / 17,1 ms. Transporter `map-1212-final-a` 59,94 / 59,50 / 17,1 ms, `map-1212-final-b` 59,93 / 58,82 / 33,4 ms. Beide vollständigen Flüge ohne Long Tasks oder Einträge im Flug-Buildlog (Schwelle 2 ms).
+- Isolierter Git-Stand: 378 Explorer-Tests, Build, 56er-Gate, Welt-, Makrokarten- und Fernvegetationsprüfung grün. Ein-/Ausstieg `map-1212-player-final`, Vergleich `map-1212-final/Spiegelsee-Vergleich.jpg`. Offen: Die feste Boden-Messkamera trifft bei ca. 26 s das Innere des Brückenbogens; die Strecke für den Leistungsvergleich nicht verändert.
+
 ## Transporter: Testwelt-Antrieb im Explorer (12.12.2026)
 
 - Die LOD1-Gondeln tragen die ovalen Düsen bei `(0.016, +/-0.228, -0.264)` in Bone-Koordinaten. Der Controller steuert Schwenkung und Leistung unabhängig vom Clip; Kontakt bei Frame 104/120. Die drei Grok/Blender-Teile in `Flugzeug/export/Transporter_FlightFX.glb` werden über `player/flight-fx.glb` geladen. Volumenschub in TSL, Kurvenspuren, Grasdruck, Bodenlicht, Staub bzw. Gischt und dynamischer Ton. RMB: Umsehen, M: Ton.
