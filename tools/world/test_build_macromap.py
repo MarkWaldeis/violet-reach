@@ -21,6 +21,15 @@ def expect(name, condition):
 
 
 def main():
+    plateau = np.full((96, 96), 180, dtype=np.float32)
+    expect("open plateau receives direct sun", np.all(macro.terrain_sun_visibility(plateau, 4) == 1))
+    plateau[24:40, 24:40] += 100
+    plateau[-3:, -3:] += 900
+    sunlight = macro.terrain_sun_visibility(plateau, 4)
+    expect("northwest cliff casts into the valley, not onto the rim", sunlight[49, 48] == 0 and sunlight[33, 33] == 1)
+    expect("the shadow ends beyond the cliff's reach", sunlight[85, 85] == 1)
+    expect("world edges do not wrap across the horizon", sunlight[1, 1] == 1)
+
     rng = np.random.default_rng(73129)
     arr = rng.random((37, 41, 4), dtype=np.float32)
     arr[..., 3] = 0.0  # legitimate packed data in RGB with a zero fourth channel

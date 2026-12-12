@@ -380,6 +380,27 @@ def compute_horizon_ao(h_2k: np.ndarray, pixel_size_m: float = 4.0) -> np.ndarra
     return sky_ao
 
 
+def terrain_sun_visibility(heights: np.ndarray, pixel_size_m: float) -> np.ndarray:
+    """Soft directional horizon for terrain beyond the cascaded shadow maps."""
+    sun_x, sun_y, sun_z = (float(v) for v in SUN_DIR)
+    horizon = np.zeros_like(heights)
+    # Close steps catch cliff lips; wider steps see mountain silhouettes up to 1.6 km away.
+    # Clip the overlapping slices rather than wrapping the opposite world edge onto the map.
+    for pixels in (2, 3, 4, 6, 8, 11, 15, 20, 26, 34, 44, 56, 71, 90, 113, 142, 177, 221, 275, 337, 400):
+        distance = pixels * pixel_size_m
+        dx = round(pixels * sun_x / math.hypot(sun_x, sun_z))
+        dz = round(pixels * sun_z / math.hypot(sun_x, sun_z))
+        if abs(dx) >= heights.shape[1] or abs(dz) >= heights.shape[0]:
+            continue
+        dst = np.s_[max(0, -dz):heights.shape[0] - max(0, dz), max(0, -dx):heights.shape[1] - max(0, dx)]
+        src = np.s_[max(0, dz):heights.shape[0] - max(0, -dz), max(0, dx):heights.shape[1] - max(0, -dx)]
+        # A small vertical bias rejects near self-occlusion on a sunlit slope.
+        tangent = (heights[src] - heights[dst] - 2.0) / distance
+        np.maximum(horizon[dst], tangent, out=horizon[dst])
+    slope = sun_y / math.hypot(sun_x, sun_z)
+    return 1.0 - smoothstep(slope - 0.09, slope + 0.10, horizon)
+
+
 def compute_canopy_shadow(
     x_axis_4k: np.ndarray,
     z_axis_4k: np.ndarray,
@@ -389,23 +410,28 @@ def compute_canopy_shadow(
     above_water_4k: np.ndarray,
     placements_data: dict,
     slice_bounds: dict,
-) -> np.ndarray:
-    """Compute canopy shadow factor in [0, 1] (1 = open sky, <1 = darkened under tree crowns)."""
+    far_trees: list[dict],
+) -> tuple[np.ndarray, np.ndarray]:
+    """Separate overhead cover (biome/moisture) from directional tree shadows (lighting only)."""
     H, W = len(z_axis_4k), len(x_axis_4k)
     canopy_dark = np.zeros((H, W), dtype=np.float32)
+    cast_dark = np.zeros_like(canopy_dark)
     min_x0 = float(x_axis_4k[0])
     min_z0 = float(z_axis_4k[0])
     spacing = float(x_axis_4k[1] - x_axis_4k[0])  # 2.0 m
 
-    # Sun shadow offset on the ground for an average ~8-11m high crown
-    sun_offset_x = -float(SUN_DIR[0]) / max(float(SUN_DIR[1]), 0.3) * 3.2
-    sun_offset_z = -float(SUN_DIR[2]) / max(float(SUN_DIR[1]), 0.3) * 3.2
+    sun_offset_x = -float(SUN_DIR[0]) / float(SUN_DIR[1])
+    sun_offset_z = -float(SUN_DIR[2]) / float(SUN_DIR[1])
 
-    def stamp_crown(cx: float, cz: float, radius: float, strength: float):
-        for ox, oz, mult in ((0.0, 0.0, 0.65), (sun_offset_x, sun_offset_z, 0.55)):
-            px = cx + ox * (radius / 7.0)
-            pz = cz + oz * (radius / 7.0)
-            r = radius * (1.05 if mult < 0.6 else 0.95)
+    def stamp_crown(cx: float, cz: float, radius: float, strength: float, *, distant=False):
+        # Distant impostors cast no live shadows. The contact lobe and displaced crown
+        # share a soft penumbra; max composition avoids black pools in dense groves.
+        for offset, mult in ((0.0, 0.65), (3.2, 0.55), (5.8, 1.0)):
+            if distant and offset == 3.2:
+                continue
+            px = cx + sun_offset_x * offset * (radius / 7.0)
+            pz = cz + sun_offset_z * offset * (radius / 7.0)
+            r = radius * (1.05 if offset else 0.95)
             x_lo = max(0, int(math.floor((px - r - min_x0) / spacing)))
             x_hi = min(W, int(math.ceil((px + r - min_x0) / spacing)) + 1)
             z_lo = max(0, int(math.floor((pz - r - min_z0) / spacing)))
@@ -416,8 +442,9 @@ def compute_canopy_shadow(
             zz = z_axis_4k[z_lo:z_hi, None]
             d2 = ((xx - px) ** 2 + (zz - pz) ** 2) / max(r * r, 1e-4)
             falloff = np.clip(1.0 - d2, 0.0, 1.0) ** 1.6
-            patch = canopy_dark[z_lo:z_hi, x_lo:x_hi]
-            canopy_dark[z_lo:z_hi, x_lo:x_hi] = np.maximum(patch, (falloff * strength * mult).astype(np.float32))
+            target = cast_dark if distant or offset == 5.8 else canopy_dark
+            patch = target[z_lo:z_hi, x_lo:x_hi]
+            np.maximum(patch, falloff * strength * mult, out=patch)
 
     for entry in placements_data.get("placements", []):
         asset = str(entry.get("asset", ""))
@@ -460,6 +487,9 @@ def compute_canopy_shadow(
             elif is_shrub:
                 stamp_crown(cx, cz, max(poly_rad * 0.85, 2.8 * mean_sc), 0.18)
 
+    for tree in far_trees:
+        stamp_crown(tree["x"], tree["z"], 6.6 * tree["scale"], 0.52, distant=True)
+
     # Also add world-wide procedural forest canopy shadow outside the 1x1 km hand-dressed slice
     # (matching build_world.py's forest distribution so distant 8x8 km woods have macro canopy shadows)
     slope_2k = downsample_2x(slope_deg_4k)
@@ -499,7 +529,7 @@ def compute_canopy_shadow(
     proc_canopy_4k = upsample_2x_bilinear(proc_canopy_2k, (H, W))
     canopy_dark = np.maximum(canopy_dark, proc_canopy_4k)
     canopy_ao = np.clip(1.0 - canopy_dark, 0.48, 1.0).astype(np.float32)
-    return canopy_ao
+    return canopy_ao, cast_dark
 
 
 # ---------------------------------------------------------------------------
@@ -699,7 +729,8 @@ def main(argv: list[str] | None = None) -> None:
     terrain_ao_4k = np.clip(sky_ao_4k * cavity_ao_4k, 0.18, 1.0).astype(np.float32)
 
     placements_data = json.loads((WORLD_DIR / "placements.json").read_text(encoding="utf-8"))
-    canopy_ao_4k = compute_canopy_shadow(
+    far_trees = json.loads((PUBLIC_GROUND_DIR.parent / "farveg" / "farveg.json").read_text(encoding="utf-8"))["instances"]
+    canopy_ao_4k, cast_dark_4k = compute_canopy_shadow(
         axis_4k,
         axis_4k,
         x_grid_2k,
@@ -708,8 +739,12 @@ def main(argv: list[str] | None = None) -> None:
         above_water_4k,
         placements_data,
         slice_data.get("bounds", {"minX": -100, "minZ": 1100, "maxX": 900, "maxZ": 2100}),
+        far_trees,
     )
-    combined_ao_4k = np.clip(terrain_ao_4k * canopy_ao_4k, 0.14, 1.0).astype(np.float32)
+    visibility = upsample_2x_bilinear(terrain_sun_visibility(h_2k, 4.0), h_4k.shape)
+    # Preserve sky fill and avoid counting a crown twice in the lee of a mountain.
+    direct = visibility * (1.0 - cast_dark_4k * smoothstep(0.0, 0.8, above_water_4k))
+    combined_ao_4k = np.clip(terrain_ao_4k * canopy_ao_4k * (0.38 + 0.62 * direct), 0.14, 1.0)
 
     print("[4/6] Evaluating biome moisture, layer weights & palette-aligned macro tint...", flush=True)
     # Multi-scale organic variation computed on 2k and upsampled + fine 4k detail
@@ -1088,7 +1123,7 @@ def main(argv: list[str] | None = None) -> None:
                     "R": "Macro ground & grass albedo tint R (sRGB, aligned with art/palette.json)",
                     "G": "Macro ground & grass albedo tint G (sRGB, aligned with art/palette.json)",
                     "B": "Macro ground & grass albedo tint B (sRGB, aligned with art/palette.json)",
-                    "A": "Combined large-scale 8-azimuth horizon sky-view AO x tree canopy shadow (0..255, 255 = full open sky)",
+                    "A": "Sky-view AO, sun occlusion and tree canopy shadow (0..255, 255 = full open sky)",
                 },
             },
             "macro_weights_a": {
