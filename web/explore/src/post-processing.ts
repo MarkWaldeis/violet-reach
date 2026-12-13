@@ -1,9 +1,10 @@
 import {
-  ACESFilmicToneMapping, AgXToneMapping, NeutralToneMapping, NodeUpdateType, RenderPipeline,
-  Vector2, Vector3, type Camera, type Node, type Scene, type ToneMapping, type WebGPURenderer,
+  ACESFilmicToneMapping, AgXToneMapping, NeutralToneMapping, NodeUpdateType, RedFormat, RenderPipeline,
+  Vector2, Vector3, WebGPUCoordinateSystem, type Camera, type Node, type PerspectiveCamera, type Scene,
+  type ToneMapping, type WebGPURenderer,
 } from "three/webgpu";
 import {
-  Fn, If, color, dot, float, interleavedGradientNoise, mix, pass, screenCoordinate,
+  Fn, If, color, dot, float, interleavedGradientNoise, mix, pass, rtt, screenCoordinate,
   screenUV, smoothstep, uniform, vec2, vec3, vec4,
 } from "three/tsl";
 import { ao } from "three/addons/tsl/display/GTAONode.js";
@@ -11,6 +12,7 @@ import { bloom } from "three/addons/tsl/display/BloomNode.js";
 import { sunDirection } from "./atmosphere.ts";
 import { swatch } from "./palette.ts";
 import type { QualityLevel } from "./quality.ts";
+import { highSceneScale, temporalResolve } from "./temporal-resolve.ts";
 
 export type ToneMappingName = "aces" | "neutral" | "agx";
 
@@ -151,7 +153,7 @@ export function resolvePostConfig(quality: QualityLevel, params: URLSearchParams
 export function createPostProcessing(
   renderer: WebGPURenderer,
   scene: Scene,
-  camera: Camera,
+  camera: PerspectiveCamera,
   quality: QualityLevel,
   params: URLSearchParams,
   overlay?: { scene: Scene; camera: Camera },
@@ -186,21 +188,26 @@ export function createPostProcessing(
     };
   }
 
-  // Single geometry pass (no separate normal/depth pre-pass so draw calls are never doubled).
+  // One HDR scene pass; depth-only occluders share its depth buffer.
   // Force samples = 1 on the pass renderTarget so depthTexture is single-sampled (texture_depth_2d),
   // which WGSL requires for GTAO's depth gather / textureLoad normal reconstruction.
   const scenePass = pass(scene, camera, { samples: 1 } as never);
   (scenePass as unknown as { options: { samples?: number }; renderTarget: { samples: number } }).options.samples = 1;
   (scenePass as unknown as { renderTarget: { samples: number } }).renderTarget.samples = 1;
 
+  const canResolve = renderer.coordinateSystem === WebGPUCoordinateSystem && quality.name === "high" &&
+    !parseBoolFlag(params, "native", false);
   const scenePassColor = scenePass.getTextureNode("output");
   const scenePassDepth = scenePass.getTextureNode("depth");
 
-  let colorOut: Node<"vec3"> = scenePassColor.rgb;
+  let temporal: ReturnType<typeof temporalResolve> | undefined;
+  let aoNode: ReturnType<typeof ao> | undefined;
+  let occlusion: Node<"float"> | undefined;
 
   // 1. Screen-Space Ambient Occlusion (GTAO tightened near camera so distant ridges never get dark halos)
   if (config.ao) {
     const aoPass = ao(scenePassDepth, null as unknown as Node, camera);
+    aoNode = aoPass;
     aoPass.resolutionScale = config.aoResolutionScale;
     aoPass.radius.value = 1.6;
     aoPass.thickness.value = 2.6;
@@ -217,7 +224,7 @@ export function createPostProcessing(
 
     const depthCenter = scenePassDepth.sample(screenUV).r;
     const nearAO = smoothstep(0.9978, 0.9942, depthCenter);
-    colorOut = colorOut.mul(mix(float(1.0), aoSmooth, nearAO.mul(0.56)));
+    occlusion = mix(float(1.0), aoSmooth, nearAO.mul(0.56));
   }
 
   // 2. Screen-Space Sunbeams / Godrays when looking toward the sun (e.g. G2 canopy backlight)
@@ -225,13 +232,15 @@ export function createPostProcessing(
   const sunVisibility = uniform(0);
   const camForward = new Vector3();
   const sunWorldPos = new Vector3();
+  let shafts: ReturnType<typeof rtt> | undefined;
+  let rays: Node<"vec3"> | undefined;
 
   if (config.godrays) {
     const computeShaft = Fn(() => {
       const shaftOut = float(0).toVar();
-      If(sunVisibility.greaterThan(0.01), () => {
-        const toSun = sunScreenUV.sub(screenUV);
-        const distToSun = toSun.length();
+      const toSun = sunScreenUV.sub(screenUV);
+      const distToSun = toSun.length();
+      If(sunVisibility.greaterThan(0.01).and(distToSun.lessThan(config.godrayExtent)), () => {
         const radialFalloff = smoothstep(config.godrayExtent, 0.0, distToSun);
         const clampedRay = toSun.div(distToSun.max(0.001)).mul(distToSun.min(config.godrayLength));
         const jitter = interleavedGradientNoise(screenCoordinate);
@@ -250,70 +259,51 @@ export function createPostProcessing(
           const sampleLuma = dot(sampleCol, vec3(0.2126, 0.7152, 0.0722)).clamp(0, 2.5);
           shaftAcc = shaftAcc.add(skyMask.mul(sampleLuma).mul(w));
         }
-        shaftOut.assign(shaftAcc.div(weightSum).mul(radialFalloff).mul(sunVisibility));
+        shaftOut.assign(shaftAcc.div(weightSum).mul(radialFalloff));
       });
       return shaftOut;
     });
     const rayColor = mix(color(swatch("cloud_cream")), color(swatch("accent_ochre")), 0.62);
-    colorOut = colorOut.add(rayColor.mul(computeShaft().mul(config.godrayStrength)));
+    // Shafts are low frequency. Filter their jittered irradiance, not the scene or the silhouettes.
+    shafts = rtt(computeShaft(), null, null, { depthBuffer: false, format: RedFormat });
+    const visibility = sunVisibility.greaterThan(0.01).select(sunVisibility, float(0));
+    rays = rayColor.mul(shafts.r.mul(visibility).mul(config.godrayStrength));
   }
 
   // 3. Soft sunlit highlight halation bloom at 1/5 resolution (cost independent of the tuning)
-  if (config.bloom) {
-    const bloomPass = bloom(scenePassColor, config.bloomStrength, config.bloomRadius, config.bloomThreshold);
-    bloomPass.setResolutionScale(BLOOM_SETTINGS.resolutionScale);
-    colorOut = colorOut.add(bloomPass.rgb);
-  }
+  const bloomPass = config.bloom ? bloom(scenePassColor, config.bloomStrength, config.bloomRadius, config.bloomThreshold) : undefined;
+  bloomPass?.setResolutionScale(BLOOM_SETTINGS.resolutionScale);
 
-  // 4. Color Grading: gentle shadow floor recovery + smooth highlight rolloff
-  if (config.grade) {
-    const luma = dot(colorOut, vec3(0.2126, 0.7152, 0.0722)).max(0.0001);
-    const blackLift = smoothstep(0.04, 0.0, luma).mul(0.008);
-    colorOut = colorOut.add(vec3(blackLift));
-    const lumaLifted = luma.add(blackLift);
-    const toe = mix(float(0.96), float(1.02), smoothstep(0.03, 0.25, lumaLifted));
-    const highlightCompress = mix(float(1.0), float(0.80), smoothstep(0.55, 1.18, lumaLifted));
-    colorOut = colorOut.mul(toe.mul(highlightCompress)).mul(vec3(1.015, 1.005, 0.975));
-    // Painterly warm/cool split: shadows lean sky-blue/violet, sunlit highlights lean golden.
-    const shadowTone = smoothstep(0.28, 0.02, lumaLifted).mul(GRADE_SPLIT.shadowAmount);
-    const highlightTone = smoothstep(0.35, 1.2, lumaLifted).mul(GRADE_SPLIT.highlightAmount);
-    colorOut = colorOut
-      .mul(mix(vec3(1), vec3(...GRADE_SPLIT.shadowTint), shadowTone))
-      .mul(mix(vec3(1), vec3(...GRADE_SPLIT.highlightTint), highlightTone));
-
-    const yGraded = dot(colorOut, vec3(0.2126, 0.7152, 0.0722));
-    colorOut = mix(vec3(yGraded), colorOut, float(1.05)).max(vec3(0));
-  }
-
-  // 5. Subtle Edge Vignette
-  if (config.vignette) {
-    const centered = screenUV.sub(vec2(0.5, 0.5)).mul(vec2(1.15, 1.0));
-    const vig = float(1.0).sub(dot(centered, centered).mul(0.24)).clamp(0.78, 1.0);
-    colorOut = colorOut.mul(vig);
-  }
-
-  // 6. Optional first-person viewmodel overlay composited via depth mask + additive glow
   const overlayActive = uniform(0);
-  if (overlay) {
-    const overlayPass = pass(overlay.scene, overlay.camera, { samples: 1 } as never);
-    (overlayPass as unknown as { options: { samples?: number }; renderTarget: { samples: number } }).options.samples = 1;
-    (overlayPass as unknown as { renderTarget: { samples: number } }).renderTarget.samples = 1;
-    // An invisible scene still clears a full-size HDR target. Keep the pass in the graph
-    // for disembarking, but skip both that render and its texture reads in flight.
+  const overlayPass = overlay ? pass(overlay.scene, overlay.camera, { samples: 1 } as never) : undefined;
+  if (overlayPass) {
+    overlayPass.renderTarget.samples = 1;
+    // Keep the pass in the graph for disembarking, but skip the HDR clear in flight.
     overlayPass.getUpdateBeforeType = () => overlayActive.value ? NodeUpdateType.FRAME : NodeUpdateType.NONE;
+  }
+
+  function composite(source: Node<"vec3">) {
+    let worldColor = occlusion ? source.mul(occlusion) : source;
+    if (rays) worldColor = worldColor.add(rays);
+    if (bloomPass) worldColor = worldColor.add(bloomPass.rgb);
+    const graded = grade(worldColor, config);
+    if (!overlayPass) return vec4(graded, 1);
+
+    // Composite the first-person overlay at native resolution, never into feedback.
     const vmColor = overlayPass.getTextureNode("output").rgb;
     const vmDepth = overlayPass.getTextureNode("depth").r;
-    const worldColor = colorOut;
-    colorOut = Fn(() => {
-      const result = worldColor.toVar();
+    return Fn(() => {
+      const result = graded.toVar();
       If(overlayActive.greaterThan(0.5), () => {
-        result.assign(mix(worldColor.add(vmColor), vmColor, vmDepth.lessThan(0.9999).toFloat()));
+        result.assign(mix(graded.add(vmColor), vmColor, vmDepth.lessThan(0.9999).toFloat()));
       });
-      return result;
+      return vec4(result, 1);
     })();
   }
 
-  const pipeline = new RenderPipeline(renderer, vec4(colorOut, 1.0));
+  const nativeOutput = composite(scenePassColor.rgb);
+  const pipeline = new RenderPipeline(renderer, nativeOutput);
+  const draw = () => pipeline.render();
 
   function updateSunUniforms() {
     if (!config.godrays) return;
@@ -343,10 +333,61 @@ export function createPostProcessing(
     },
     render: () => {
       updateSunUniforms();
-      pipeline.render();
+      const { width, height } = renderer.domElement;
+      if (!width || !height) return;
+      const scale = canResolve ? highSceneScale(width, height) : 1;
+      if ((scale < 1) !== !!temporal) {
+        temporal?.dispose();
+        temporal = scale < 1 ? temporalResolve(renderer, camera, scenePassColor, scenePassDepth) : undefined;
+        pipeline.outputNode = temporal ? composite(temporal.color) : nativeOutput;
+        pipeline.needsUpdate = true;
+      }
+      scenePass.setResolutionScale(scale);
+      if (aoNode) aoNode.resolutionScale = config.aoResolutionScale * scale;
+      if (shafts) {
+        shafts.setResolutionScale(temporal ? Math.min(1, 1080 / height) : 1);
+        shafts.autoUpdate = sunVisibility.value > 0.01;
+      }
+      if (temporal) temporal.render(scale, draw);
+      else draw();
     },
     dispose: () => {
       pipeline.dispose();
+      temporal?.dispose();
+      shafts?.dispose();
+      aoNode?.dispose();
+      bloomPass?.dispose();
+      overlayPass?.dispose();
+      scenePass.dispose();
     },
   };
+}
+
+function grade(colorOut: Node<"vec3">, config: PostProcessingConfig) {
+  // Gentle shadow floor recovery + smooth highlight rolloff
+  if (config.grade) {
+    const luma = dot(colorOut, vec3(0.2126, 0.7152, 0.0722)).max(0.0001);
+    const blackLift = smoothstep(0.04, 0.0, luma).mul(0.008);
+    colorOut = colorOut.add(vec3(blackLift));
+    const lumaLifted = luma.add(blackLift);
+    const toe = mix(float(0.96), float(1.02), smoothstep(0.03, 0.25, lumaLifted));
+    const highlightCompress = mix(float(1.0), float(0.80), smoothstep(0.55, 1.18, lumaLifted));
+    colorOut = colorOut.mul(toe.mul(highlightCompress)).mul(vec3(1.015, 1.005, 0.975));
+    // Painterly warm/cool split: shadows lean sky-blue/violet, sunlit highlights lean golden.
+    const shadowTone = smoothstep(0.28, 0.02, lumaLifted).mul(GRADE_SPLIT.shadowAmount);
+    const highlightTone = smoothstep(0.35, 1.2, lumaLifted).mul(GRADE_SPLIT.highlightAmount);
+    colorOut = colorOut
+      .mul(mix(vec3(1), vec3(...GRADE_SPLIT.shadowTint), shadowTone))
+      .mul(mix(vec3(1), vec3(...GRADE_SPLIT.highlightTint), highlightTone));
+
+    const yGraded = dot(colorOut, vec3(0.2126, 0.7152, 0.0722));
+    colorOut = mix(vec3(yGraded), colorOut, float(1.05)).max(vec3(0));
+  }
+
+  if (config.vignette) {
+    const centered = screenUV.sub(vec2(0.5, 0.5)).mul(vec2(1.15, 1.0));
+    const vig = float(1.0).sub(dot(centered, centered).mul(0.24)).clamp(0.78, 1.0);
+    colorOut = colorOut.mul(vig);
+  }
+  return colorOut;
 }

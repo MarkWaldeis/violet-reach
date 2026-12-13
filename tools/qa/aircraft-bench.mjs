@@ -1,14 +1,14 @@
 // Real aircraft flight benchmark: the player boards the Transporter, takes off and an autopilot flies a fixed
 // waypoint route with real key input (W/Shift/A/D/Space/C) across the 8 km map at boost speed, including low passes.
-//   node tools/qa/aircraft-bench.mjs [--run <name>] [--quality high] [--extra "a=1&b=2"] [--route full|short] [--profile] [--heap all|live] [--trace] [--timeout <s>]
+//   node tools/qa/aircraft-bench.mjs [--run <name>] [--quality high] [--uhd] [--extra "a=1&b=2"] [--route full|short] [--profile] [--heap all|live] [--trace] [--timeout <s>]
 // --trace writes a Chrome trace (toplevel/gpu/viz) of the flight, --profile writes a CPU profile, --heap all: sampling allocation profile incl. collected objects (allocation churn); live: retained allocations only.
 // Writes <run>/aircraft-bench.json (per-frame records, per-leg summaries, worst frames with CPU breakdown, long tasks).
 // Exit codes: 0 ok, 1 error, 3 invalid backend, 4 smoothness target missed.
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ensureServer, launchChrome, openApp, parseArgs, parseExtraQuery, runDir, timestamp, validateBackend } from "./lib.mjs";
+import { ensureServer, launchChrome, measureDisplay, openApp, parseArgs, parseExtraQuery, runDir, timestamp, validateBackend } from "./lib.mjs";
 
-const args = parseArgs(process.argv.slice(2), { run: "value", quality: "value", extra: "value", route: "value", profile: "flag", heap: "value", trace: "flag", timeout: "value" });
+const args = parseArgs(process.argv.slice(2), { run: "value", quality: "value", uhd: "flag", extra: "value", route: "value", profile: "flag", heap: "value", trace: "flag", timeout: "value" });
 const quality = args.quality ?? "high";
 const run = args.run ?? `aircraft-${timestamp()}`;
 const timeout = Number(args.timeout ?? 240) * 1000;
@@ -72,12 +72,14 @@ function summarise(records) {
 
 console.log(`Flugzeug-Messlauf ${run} (${quality}, Route ${args.route ?? "full"}) → ${dir}`);
 const server = await ensureServer();
-const { browser, context } = await launchChrome();
+const { browser, context } = await launchChrome({ uhd: args.uhd });
 const report = { run, created: new Date().toISOString(), quality, extra: args.extra ?? "", route: args.route ?? "full", target: TARGET, valid: null, renderer: null, summary: null, legs: [], worstFrames: [], longTasks: [], errors: [], verdict: null };
 let exitCode = 0;
 try {
   const { page, errors } = await openApp(context, { ...parseExtraQuery(args.extra ?? ""), quality, hud: 0, player: 1 }, { ready: false, timeout, label: "aircraft-bench" });
   const stats0 = await page.evaluate(() => window.__vr.stats());
+  Object.assign(report, await measureDisplay(page, args.uhd));
+  console.log(`${report.drawingBuffer} (${report.viewport}, DPR ${report.deviceScaleFactor})`);
   const verdict = validateBackend(stats0, false);
   Object.assign(report, { valid: verdict.valid, renderer: verdict.valid ? verdict.label : `UNGÜLTIG: ${verdict.reason}`, textureBytes: stats0.textureBytes });
   if (!verdict.valid) throw Object.assign(new Error(`Lauf UNGÜLTIG: ${verdict.reason}`), { invalid: true });

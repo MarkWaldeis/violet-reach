@@ -1,6 +1,6 @@
 import {
   Box3, BufferAttribute, Color, DoubleSide, Euler, FrontSide, Frustum, Group, InstancedMesh, Matrix4, Mesh,
-  PerspectiveCamera, Quaternion, Sphere, Vector3, type BufferGeometry, type Material, type WebGPURenderer,
+  MeshPhysicalNodeMaterial, PerspectiveCamera, Quaternion, Sphere, Vector3, type BufferGeometry, type Material, type WebGPURenderer,
 } from "three/webgpu";
 import { loadAssetGLB } from "./asset-gltf.ts";
 import type { InstancePlacement } from "./placements.ts";
@@ -8,7 +8,7 @@ import { walkwaysFor, type Walkway } from "./walkways.ts";
 import { placementRotation } from "./placement-rotation.ts";
 import { aerialLODDistances, assetRenderOptions, chunkVisibleScalars, instanceLOD, instanceLODDistanceFactor, instanceTint, lodDistances, vegetationInstanceShape, spatialChunks, type AssetRenderOptions, type Chunk } from "./instance-lod.ts";
 import { applyAssetDetailMap, prepareDetailMapsForAssets } from "./detail-maps.ts";
-import { applyTreeFoliageMaterial, configureFoliageTextureFiltering, shoreSedgeMaterial } from "./foliage-material.ts";
+import { applyTreeFoliageMaterial, canopyDepthMaterial, configureFoliageTextureFiltering, shoreSedgeMaterial } from "./foliage-material.ts";
 import { canopyResampleOptionsForAsset, resampleCanopyFoliage } from "./canopy-resample.ts";
 import { REFLECTION_LAYER, SHADOW_PROXY_LAYER } from "./quality.ts";
 import { qaFlag } from "./qa-params.ts";
@@ -150,7 +150,7 @@ export function shadowProxyLOD(levels: number[], lod0Triangles: number) {
 }
 
 interface Instance extends InstancePlacement { order: number; matrix: Matrix4; tint: Color; sphere: { centre: Vector3; radius: number }; lod: number; lodDistanceFactor: number; lodSizeScale: number }
-interface Part { mesh: InstancedMesh; local: Matrix4; reflection?: InstancedMesh; shadow?: InstancedMesh }
+interface Part { mesh: InstancedMesh; local: Matrix4; depth?: InstancedMesh; reflection?: InstancedMesh; shadow?: InstancedMesh }
 interface AssetBatch { id: string; parts: Part[][]; chunks: Chunk<Instance>[]; written: Int32Array; castsShadowByLod: boolean[]; size: number; maxDistance: number; lodScale: number; lodRatio: number; aerialLODScale: number; reflectionIndex: number; reflectionMode: "lod0" | "all" | "none"; shadowIndex: number; shadowLODs: number; partSignatures?: number[]; reflectionSignature?: number; shadowSignature?: number }
 
 export class InstanceAssets {
@@ -352,7 +352,7 @@ export class InstanceAssets {
               const mesh = new InstancedMesh(geometry, mat, instances.length);
               mesh.name = `${id}_LOD${level}`;
               // Three sorts a batch by the source mesh's centre, not the placed instances.
-              // Draw solids near-LOD first between the hull (-1) and ground (0), then cutouts.
+              // Solids between the hull (-1) and cutouts, after the early terrain depth.
               if (!mat.transparent && mat.depthWrite) {
                 mesh.renderOrder = mat.alphaTest > 0 || isFoliage(mat) ? 1 + level : -1 / (2 + level);
               }
@@ -364,6 +364,15 @@ export class InstanceAssets {
               mesh.castShadow = shadowIndex < 0 && index < settings.shadowLODs;
               result.group.add(mesh);
               const part: Part = { mesh, local: canopyTransformSource.matrixWorld.clone() };
+              if (level <= 1 && id.startsWith("tree_") && mat instanceof MeshPhysicalNodeMaterial && mat.alphaTestNode && mat.depthWrite) {
+                const depth = new InstancedMesh(geometry, canopyDepthMaterial(mat), 0);
+                depth.name = `${mesh.name}_depth`;
+                depth.instanceMatrix = mesh.instanceMatrix;
+                depth.frustumCulled = false;
+                depth.renderOrder = -0.1;
+                part.depth = depth;
+                result.group.add(depth);
+              }
               if (index === reflectionIndex) {
                 // Trees closest to the viewer use LOD0 in the main pass. Reflecting only their
                 // assigned LOD mesh would therefore omit exactly the nearest shoreline crowns.
@@ -517,6 +526,10 @@ export class InstanceAssets {
         for (const part of parts) {
           part.mesh.count = written[lod];
           part.mesh.visible = written[lod] > 0;
+          if (part.depth) {
+            part.depth.count = part.mesh.count;
+            part.depth.visible = part.mesh.visible;
+          }
           if (written[lod] && !partUnchanged[lod]) {
             const matrix = part.mesh.instanceMatrix, tint = part.mesh.instanceColor!;
             matrix.clearUpdateRanges();

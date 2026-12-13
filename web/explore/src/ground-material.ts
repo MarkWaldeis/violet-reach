@@ -524,9 +524,10 @@ function makeFallback2D(rgba: [number, number, number, number], colorSpace: type
   return tex;
 }
 
-let albedoArray = makeFallbackArray([112, 118, 72, 255], SRGBColorSpace);
-let normalArray = makeFallbackArray([128, 128, 255, 255], LinearSRGBColorSpace);
-let orhArray = makeFallbackArray([255, 224, 128, 255], LinearSRGBColorSpace);
+// Only the normal's XY channels are used. Distribute the three linear ORH
+// channels over the two unused normal channels and the (linear) sRGB alpha.
+let albedoHeightArray = makeFallbackArray([112, 118, 72, 128], SRGBColorSpace);
+let normalAoRoughnessArray = makeFallbackArray([128, 128, 255, 224], LinearSRGBColorSpace);
 
 let macroColorAoTex: Texture = makeFallback2D([112, 118, 72, 255], SRGBColorSpace);
 let macroWeightsATex: Texture = makeFallback2D([255, 0, 0, 0], LinearSRGBColorSpace);
@@ -644,7 +645,7 @@ export function waitForGroundTextures(timeoutMs = 8000): Promise<void> {
       const sliceBytes = ARRAY_RESOLUTION * ARRAY_RESOLUTION * 4;
       const albedoBuf = new Uint8Array(sliceBytes * LAYER_COUNT);
       const normalBuf = new Uint8Array(sliceBytes * LAYER_COUNT);
-      const orhBuf = new Uint8Array(sliceBytes * LAYER_COUNT);
+      const orhBuf = new Uint8Array(sliceBytes);
 
       await Promise.all([
         (async () => {
@@ -656,8 +657,14 @@ export function waitForGroundTextures(timeoutMs = 8000): Promise<void> {
             await Promise.all([
               decodeLayerIntoSlice(aUrl, ARRAY_RESOLUTION, albedoBuf, i, gl, ctx2d, glTex, glFbo, controller.signal),
               decodeLayerIntoSlice(nUrl, ARRAY_RESOLUTION, normalBuf, i, gl, ctx2d, glTex, glFbo, controller.signal),
-              decodeLayerIntoSlice(oUrl, ARRAY_RESOLUTION, orhBuf, i, gl, ctx2d, glTex, glFbo, controller.signal),
+              decodeLayerIntoSlice(oUrl, ARRAY_RESOLUTION, orhBuf, 0, gl, ctx2d, glTex, glFbo, controller.signal),
             ]);
+            const start = i * sliceBytes;
+            for (let t = 0; t < sliceBytes; t += 4) {
+              normalBuf[start + t + 2] = orhBuf[t];
+              normalBuf[start + t + 3] = orhBuf[t + 1];
+              albedoBuf[start + t + 3] = orhBuf[t + 2];
+            }
           }
         })(),
         (async () => {
@@ -675,12 +682,10 @@ export function waitForGroundTextures(timeoutMs = 8000): Promise<void> {
         })(),
       ]);
 
-      albedoArray.dispose();
-      normalArray.dispose();
-      orhArray.dispose();
-      albedoArray = configureArrayTexture(new DataArrayTexture(albedoBuf, ARRAY_RESOLUTION, ARRAY_RESOLUTION, LAYER_COUNT), SRGBColorSpace);
-      normalArray = configureArrayTexture(new DataArrayTexture(normalBuf, ARRAY_RESOLUTION, ARRAY_RESOLUTION, LAYER_COUNT), LinearSRGBColorSpace);
-      orhArray = configureArrayTexture(new DataArrayTexture(orhBuf, ARRAY_RESOLUTION, ARRAY_RESOLUTION, LAYER_COUNT), LinearSRGBColorSpace);
+      albedoHeightArray.dispose();
+      normalAoRoughnessArray.dispose();
+      albedoHeightArray = configureArrayTexture(new DataArrayTexture(albedoBuf, ARRAY_RESOLUTION, ARRAY_RESOLUTION, LAYER_COUNT), SRGBColorSpace);
+      normalAoRoughnessArray = configureArrayTexture(new DataArrayTexture(normalBuf, ARRAY_RESOLUTION, ARRAY_RESOLUTION, LAYER_COUNT), LinearSRGBColorSpace);
     } catch {
       // Fallback 1x1x9 textures stay valid if ground textures are missing or aborted.
     } finally {
@@ -802,24 +807,28 @@ export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContact
     uvBWarped.y.mul(0.7986).sub(uvBWarped.x.mul(0.6018)),
   ).add(vec2(17.3, 9.2));
 
+  const sampleLayer = (coords: Node<"vec2">, idx: Node<"int">) => {
+    const albedo = texture(albedoHeightArray, coords).depth(idx);
+    const normal = texture(normalAoRoughnessArray, coords).depth(idx);
+    return { albedo: albedo.rgb, normal: normal.xy.mul(2).sub(1), orh: vec3(normal.zw, albedo.a) };
+  };
+
   const samplePlanar = (layerIndex: number, mode: "single" | "dual" | "aerial") => {
     const idx = int(layerIndex);
     const invTile = 1 / layerTileM[layerIndex];
     const uvA = planar.mul(invTile);
-    const aAlb = texture(albedoArray, uvA).depth(idx).rgb;
-    const aNrm = texture(normalArray, uvA).depth(idx).xy.mul(2).sub(1);
-    const aOrh = texture(orhArray, uvA).depth(idx).rgb;
+    const { albedo: aAlb, normal: aNrm, orh: aOrh } = sampleLayer(uvA, idx);
     if (mode === "single") return { albedo: aAlb, reliefXZ: aNrm, orh: aOrh, macroGrain: float(0.5) };
 
     const uvB = uvBBase.mul(invTile / 3.77);
-    const bAlb = texture(albedoArray, uvB).depth(idx).rgb;
+    const bAlb = texture(albedoHeightArray, uvB).depth(idx).rgb;
     const bMix = mix(antiMix, float(1.0), closeTileFade);
     const closeAlb = mix(aAlb, bAlb, bMix);
     if (mode === "dual") return { albedo: closeAlb, reliefXZ: aNrm, orh: aOrh, macroGrain: float(0.5) };
 
     // Domain-warped 36m organic soil clump grain for dappled ref_09 hills across mid/aerial distances
     const uvM = warpedMacro.mul(1 / 36.0);
-    const mSoilAlb = texture(albedoArray, uvM).depth(int(2)).rgb;
+    const mSoilAlb = texture(albedoHeightArray, uvM).depth(int(2)).rgb;
     const mLuma = mSoilAlb.r.mul(0.40).add(mSoilAlb.g.mul(0.40)).add(mSoilAlb.b.mul(0.20));
     const mContrast = smoothstep(0.18, 0.70, mLuma);
     return {
@@ -925,7 +934,7 @@ export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContact
       .add(terrainRelief.mul(STRATA_RELIEF_WEIGHT * warpScale))
       .add(geomSlope.mul(scaleM * STRATA_SLOPE_PER_TILE * warpScale));
 
-  const sampleWallCliff = (layerIndex: number, scaleM: number, includeOrh: boolean, warpScale: number) => {
+  const sampleWallCliff = (layerIndex: number, scaleM: number, warpScale: number) => {
     const idx = int(layerIndex);
     const inv = 1 / scaleM;
     // The broad trig warp already present for the macro field supplies a very low-frequency
@@ -942,22 +951,18 @@ export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContact
     // Plain samples: a quad straddling a far-only slot switch may pick a coarser mip for one quad (accepted).
     const uvA = mix(uvX, uvY, rockATop);
     const uvB = mix(uvZ, uvY, rockBTop);
-    const alb = texture(albedoArray, uvA).depth(idx).rgb.mul(rockWA)
-      .add(texture(albedoArray, uvB).depth(idx).rgb.mul(rockWB));
-
-    const nA = texture(normalArray, uvA).depth(idx).xy.mul(2).sub(1);
-    const nB = texture(normalArray, uvB).depth(idx).xy.mul(2).sub(1);
+    const a = sampleLayer(uvA, idx), b = sampleLayer(uvB, idx);
+    const alb = a.albedo.mul(rockWA).add(b.albedo.mul(rockWB));
+    const nA = a.normal, nB = b.normal;
     const deltaWorld = mix(vec3(0, nA.y.negate(), nA.x), vec3(nA.x, 0, nA.y), rockATop).mul(rockWA)
       .add(mix(vec3(nB.x, nB.y.negate(), 0), vec3(nB.x, 0, nB.y), rockBTop).mul(rockWB));
 
-    const orh = includeOrh
-      ? texture(orhArray, uvA).depth(idx).rgb.mul(rockWA).add(texture(orhArray, uvB).depth(idx).rgb.mul(rockWB))
-      : vec3(1, 0.84, 0.5);
+    const orh = a.orh.mul(rockWA).add(b.orh.mul(rockWB));
     return { albedo: alb, deltaWorld, orh };
   };
 
-  const cChalkFine = sampleWallCliff(6, 11.5, true, 0.55);
-  const cStrataMacro = sampleWallCliff(7, 118.0, true, 1.35);
+  const cChalkFine = sampleWallCliff(6, 11.5, 0.55);
+  const cStrataMacro = sampleWallCliff(7, 118.0, 1.35);
 
   // Genuine steep cliffs near; distant exposure is strictly slope-led (aligned with mountains-geo
   // escarpments & tablelands). Flat/gentle plateau caps stay lush green even at 500..700m+, while

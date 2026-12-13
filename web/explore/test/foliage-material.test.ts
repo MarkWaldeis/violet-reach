@@ -6,7 +6,7 @@ import {
   MeshStandardMaterial, RGBAFormat, UnsignedByteType,
 } from "three/webgpu";
 import {
-  applyTreeFoliageMaterial, configureFoliageTextureFiltering, evaluateFoliageBacklight,
+  applyTreeFoliageMaterial, canopyDepthMaterial, configureFoliageTextureFiltering, evaluateFoliageBacklight,
   evaluateFoliageWindOffset, evaluateMipAlphaCutoff, FOLIAGE_TEXTURE_ANISOTROPY,
   TREE_FOLIAGE_TUNING, treeFoliageSpeciesForAsset, treeFoliageTuningForAsset,
 } from "../src/foliage-material.ts";
@@ -103,6 +103,16 @@ test("tree foliage patch clones deterministically, configures anisotropy, preser
   assert.notEqual(lod0WithVC, lod0NoVC);
   assert.equal(lod0WithVC.vertexColors, true);
   assert.ok(nodeGraphNodes(lod0WithVC.emissiveNode).some((n) => (n as { isVertexColorNode?: boolean }).isVertexColorNode === true));
+
+  // A different cutout or wind pose in the depth pass would punch holes in the sky behind moving leaves.
+  const depth = canopyDepthMaterial(lod0WithVC);
+  assert.equal(depth.colorWrite, false);
+  assert.equal(depth.depthWrite, true);
+  assert.equal(depth.map, lod0WithVC.map);
+  assert.equal(depth.vertexColors, lod0WithVC.vertexColors);
+  assert.equal(depth.positionNode, lod0WithVC.positionNode);
+  assert.equal(depth.alphaTestNode, lod0WithVC.alphaTestNode);
+  depth.dispose();
 
   // LOD2/LOD3 omit per-vertex wind for performance while keeping smooth lighting & mip alpha.
   const lod2 = applyTreeFoliageMaterial(base, "tree_oak_a", { lodLevel: 2, hasVertexColor: true }) as MeshPhysicalNodeMaterial;

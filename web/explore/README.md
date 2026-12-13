@@ -126,7 +126,8 @@ Alle Parameter sind optional; ohne sie verhält sich die Laufzeit wie bisher
 | `&agl=1` | `y` aus `cam` ist Höhe über Grund. Grund = vollauflösende R16-Höhe (`terrain.fullHeightAt`, Rückfall `heightAt`); unter Wasser ist das der Seegrund. |
 | `?fov=<grad>` | Vertikales Sichtfeld, 10–120, Standard 57. |
 | `?hud=0` | Blendet alle HUD-/Overlay-Elemente aus, nur die Leinwand bleibt. |
-| `?quality=low\|medium\|high\|ultra` | Qualitätsstufe aus `src/quality.ts`, Standard `high` (= bisheriges Verhalten). |
+| `?quality=low\|medium\|high\|ultra` | Qualitätsstufe aus `src/quality.ts`, Standard `high`. |
+| `?native=1` | Zeitliche Rekonstruktion abschalten. High mit WebGPU und Postprocessing rekonstruiert über 4 Mio. Ausgabepixeln die Welt aus mindestens 2/3 der Kantenlänge (bei UHD aus 2560 × 1440). HUD und Vordergrund bleiben nativ. |
 | `?freeze=1` | Alle zeitabhängigen Shader-Effekte (Wolkendrift, Wasserwellen) laufen auf fester Zeit `FROZEN_TIME` = 0 s (`src/world-time.ts`). |
 
 **Winkelkonvention** (wie `src/navigation.ts`, `rotation.order = "YXZ"`): `yaw = 0`
@@ -241,3 +242,11 @@ ist also echt. `bench.json` enthält je Strecke Mittel-FPS, 1-%-Low
 CPU-Zeit je Bild, Dreiecke und Draw Calls (max/Mittel), Texturspeicher,
 Backend/Adapter und Stufe. Bei VSync ist die Bildrate auf die Bildwiederholrate
 gedeckelt; die CPU-Zeit zeigt dann die Reserve.
+
+Für den lokalen UHD-Vergleich `node tools/qa/bench.mjs --uhd` oder
+`node tools/qa/aircraft-bench.mjs --uhd --extra "buildlog=1"` verwenden.
+Beide prüfen die tatsächliche Ausgabe (2560 × 1440 CSS-Pixel bei DPR 1,5,
+3840 × 2160 im Canvas) und protokollieren sie. `--extra "native=1"` dient
+als Gegenprobe. Die strengeren 60-FPS-Grenzen und das Texturbudget aus dem
+Full-HD-Test bleiben unverändert; ein UHD-Lauf kann deshalb trotz mehr als
+45 FPS im Mittel mit Exit-Code 4 enden.

@@ -138,13 +138,15 @@ export async function ensureServer(log = console.log) {
 }
 
 /** Real Chrome, headed, so the RX 6600 renders (no Playwright browser download). */
-export async function launchChrome() {
+export async function launchChrome({ uhd = false } = {}) {
+  const viewport = uhd ? { width: 2560, height: 1440 } : VIEWPORT;
+  const deviceScaleFactor = uhd ? 1.5 : 1;
   const { chromium } = createRequire(join(EXPLORE, "package.json"))("playwright");
   const browser = await chromium.launch({
     ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: "chrome" }),
     headless: false,
     args: [
-      `--window-size=${VIEWPORT.width},${VIEWPORT.height}`, "--window-position=0,0",
+      `--window-size=${viewport.width},${viewport.height}`, "--window-position=0,0",
       "--enable-unsafe-webgpu", "--ignore-gpu-blocklist", "--force-device-scale-factor=1",
       "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows",
       // Without this, Windows' native occlusion tracking hides a covered QA window and throttles rAF to 1 Hz.
@@ -152,8 +154,20 @@ export async function launchChrome() {
       "--enable-precise-memory-info",
     ],
   });
-  const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1 });
+  const context = await browser.newContext({ viewport, deviceScaleFactor });
   return { browser, context };
+}
+
+/** The quality tier can cap the browser DPR. Check the actual output, not just the requested viewport. */
+export async function measureDisplay(page, uhd) {
+  const display = await page.evaluate(() => {
+    const canvas = document.querySelector("#stage canvas");
+    return { viewport: `${innerWidth}x${innerHeight}`, deviceScaleFactor: devicePixelRatio, drawingBuffer: `${canvas.width}x${canvas.height}` };
+  });
+  if (uhd && display.drawingBuffer !== "3840x2160") {
+    throw new Error(`--uhd: ${display.drawingBuffer} statt 3840x2160. High oder Ultra verwenden.`);
+  }
+  return display;
 }
 
 export function appURL(query) {

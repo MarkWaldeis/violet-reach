@@ -110,6 +110,9 @@ test("old geometry stays attached until an async LOD switch resolves, then is di
   await setImmediate();
   terrain.update(0, 0, 2);
   const mesh = terrain.group.children.find((child) => child.position.x === 0 && child.position.z === 0) as Mesh;
+  const depth = terrain.group.children.find((child) => child instanceof Mesh && !child.material.colorWrite) as Mesh;
+  assert.ok(depth.visible);
+  assert.equal(depth.geometry, mesh.geometry);
   const oldGeometry = mesh.geometry;
   let disposed = false;
   oldGeometry.addEventListener("dispose", () => { disposed = true; });
@@ -126,6 +129,8 @@ test("old geometry stays attached until an async LOD switch resolves, then is di
   assert.equal(mesh.geometry, oldGeometry, "Auflösung allein tauscht nicht mitten im Frame");
   terrain.update(3000, 0, 4);
   assert.notEqual(mesh.geometry, oldGeometry);
+  assert.equal(depth.geometry, mesh.geometry, "depth cannot hold a disposed grid after an asynchronous swap");
+  assert.equal(depth.visible, false, "distant terrain does not pay for an extra draw");
   assert.equal(mesh.geometry.userData.rtin, true);
   assert.equal(disposed, true, "ungecachte Grid-Geometrie wird nach dem Swap entsorgt");
   assert.equal(terrain.stats.pending, 0);

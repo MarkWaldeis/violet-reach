@@ -1,16 +1,16 @@
 // One command for the performance report (GRAFIK_PLAN.md 6, step 3 and section 11):
-//   node tools/qa/bench.mjs [--run <name>] [--quality high] [--webgl] [--only ground,flight] [--extra "nofarveg=1"] [--timeout <s>]
+//   node tools/qa/bench.mjs [--run <name>] [--quality high] [--uhd] [--webgl] [--only ground,flight] [--extra "nofarveg=1"] [--timeout <s>]
 // Drives the fixed routes from world/bookmarks.json in real time (pose interpolated from the rAF timestamp),
 // collects per-frame times and renderer counters, writes <run>/bench.json and checks web/explore/perf-budget.json.
 // Exit codes: 0 ok, 1 error, 3 invalid run (not WebGPU on the AMD GPU), 4 budget violated.
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  EXPLORE, bookmarks, camParam, ensureServer, interpolateKeys, launchChrome, openApp, parseArgs, parseExtraQuery, readJSON, runDir,
+  EXPLORE, bookmarks, camParam, ensureServer, interpolateKeys, launchChrome, measureDisplay, openApp, parseArgs, parseExtraQuery, readJSON, runDir,
   timestamp, validateBackend,
 } from "./lib.mjs";
 
-const args = parseArgs(process.argv.slice(2), { run: "value", quality: "value", webgl: "flag", only: "value", extra: "value", timeout: "value" });
+const args = parseArgs(process.argv.slice(2), { run: "value", quality: "value", uhd: "flag", webgl: "flag", only: "value", extra: "value", timeout: "value" });
 const quality = args.quality ?? "high";
 const run = args.run ?? timestamp();
 const timeout = Number(args.timeout ?? 180) * 1000;
@@ -67,18 +67,19 @@ function check(result) {
 
 console.log(`Messlauf ${run} (${quality}${args.webgl ? ", WebGL2" : ""}) → ${dir}`);
 const server = await ensureServer();
-const { browser, context } = await launchChrome();
-const report = { run, created: new Date().toISOString(), quality, webgl: !!args.webgl, valid: null, renderer: null, backend: null, adapter: null, viewport: "1920x1080", budget: budget ?? null, routes: [], violations: [], warnings: [] };
+const { browser, context } = await launchChrome({ uhd: args.uhd });
+const report = { run, created: new Date().toISOString(), quality, webgl: !!args.webgl, valid: null, renderer: null, backend: null, adapter: null, budget: budget ?? null, routes: [], violations: [], warnings: [] };
 let exitCode = 0;
 try {
   for (const route of routes) {
     const start = route.keys[0];
     const { page } = await openApp(context, { ...extraQuery, hud: 0, cam: camParam(start), agl: 1, quality, webgl: args.webgl ? 1 : undefined }, { timeout, label: `Strecke ${route.id}` });
     const stats = await page.evaluate(() => window.__vr.stats());
+    Object.assign(report, await measureDisplay(page, args.uhd));
     const verdict = validateBackend(stats, !!args.webgl);
     Object.assign(report, { backend: stats.backend, adapter: stats.adapter, valid: verdict.valid, renderer: verdict.valid ? verdict.label : `UNGÜLTIG: ${verdict.reason}` });
     if (!verdict.valid) throw Object.assign(new Error(`Lauf UNGÜLTIG: ${verdict.reason}`), { invalid: true });
-    console.log(`${route.id}: ${verdict.label}; Fahrt ${route.seconds} s …`);
+    console.log(`${route.id}: ${verdict.label}, ${report.drawingBuffer}; Fahrt ${route.seconds} s …`);
     const records = await page.evaluate(({ keys, seconds, interpolate }) => new Promise((resolve, reject) => {
       const at = new Function(`return (${interpolate})`)();
       const out = [];

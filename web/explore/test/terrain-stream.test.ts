@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { setImmediate } from "node:timers/promises";
 import { test } from "node:test";
 import { Mesh, MeshBasicMaterial } from "three/webgpu";
+import { REFLECTION_LAYER } from "../src/quality.ts";
 import { TerrainStream } from "../src/terrain-stream.ts";
 
 test("tiles use the redirected manifest directory, throttle requests, and dispose on eviction", async (t) => {
@@ -144,6 +145,10 @@ test("RTIN LOD and reflection meshes share cached geometry and dispose it once",
   terrain.update(1600, 256, 0);
   const mesh = directTile();
   assert.ok(mesh, "pinned tile is active");
+  const depth = terrain.group.children.find((child) => child instanceof Mesh && child.position.equals(mesh.position) && !child.material.colorWrite) as Mesh | undefined;
+  assert.ok(depth && depth.renderOrder < mesh.renderOrder && !depth.castShadow);
+  assert.equal(depth.geometry, mesh.geometry);
+  assert.equal(depth.layers.isEnabled(REFLECTION_LAYER), false);
   assert.ok(mesh.geometry.name.endsWith("LOD1"), `initial geometry ${mesh.geometry.name}`);
   assert.ok(terrain.rtinPrewarmStats.pending > 0, "RTIN prewarm work is queued");
   await terrain.prewarmRtin();
@@ -156,11 +161,12 @@ test("RTIN LOD and reflection meshes share cached geometry and dispose it once",
   terrain.update(2600, 256, 1);
   assert.ok(mesh.geometry.name.endsWith("LOD2"), `switched geometry ${mesh.geometry.name}`);
   assert.notEqual(mesh.geometry, lod1);
+  assert.equal(depth.geometry, mesh.geometry, "prepass tracks the direct LOD, not the mirror LOD");
   terrain.update(1600, 256, 2);
   assert.equal(mesh.geometry, lod1, "LOD1 switch reuses the cached object");
   assert.equal(lod1Disposals, 0, "cached LOD1 is not disposed during swaps");
 
-  const reflection = terrain.group.children.find((child) => child.position.x === 0 && child.position.z === 0 && !child.castShadow) as Mesh | undefined;
+  const reflection = terrain.group.children.find((child) => child.position.x === 0 && child.position.z === 0 && child.layers.isEnabled(REFLECTION_LAYER)) as Mesh | undefined;
   assert.ok(reflection, "reflection mesh exists");
   assert.equal(reflection.material, reflectionMaterial, "reflection proxy keeps its permanent lightweight material");
   assert.equal(mesh.material, material, "direct terrain keeps the main material");

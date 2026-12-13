@@ -1,12 +1,12 @@
 import {
-  Color, DoubleSide, MeshPhysicalMaterial, MeshPhysicalNodeMaterial, MeshStandardMaterial,
+  Color, DoubleSide, MeshBasicNodeMaterial, MeshPhysicalMaterial, MeshPhysicalNodeMaterial, MeshStandardMaterial,
   MeshStandardNodeMaterial, type Material, type Node, type Texture,
 } from "three/webgpu";
 import {
   attribute, cameraPosition, clamp, cos, dot, faceDirection, float, frontFacing, fwidth, length, log2,
   materialColor, materialNormal, max, mix, normalViewGeometry, normalWorld, positionGeometry,
-  positionLocal, positionViewDirection, positionWorld, pow, sin, smoothstep, uv, vec3, vec4,
-  transformNormalToView, vertexColor,
+  positionLocal, positionViewDirection, positionWorld, pow, renderGroup, sin, smoothstep, texture,
+  transformNormalToView, uniform, uv, vec3, vec4, vertexColor,
 } from "three/tsl";
 import { worldTime } from "./world-time.ts";
 
@@ -158,6 +158,13 @@ export const TREE_FOLIAGE_TUNING: Readonly<Record<TreeFoliageSpecies, TreeFoliag
 });
 
 export const FOLIAGE_TEXTURE_ANISOTROPY = 4;
+
+// The reconstruction collects samples at display-pixel spacing. Choose the
+// atlas mip for that spacing in both the depth cutout and the lit leaf pass.
+const leafMipBias = uniform(0).setGroup(renderGroup).onRenderUpdate(({ renderer }) => {
+  const target = renderer?.getRenderTarget();
+  return target && renderer ? Math.log2(Math.max(2 / 3, Math.min(1, target.width / renderer.domElement.width))) : 0;
+});
 
 export interface ApplyTreeFoliageOptions {
   /** Exported LOD index (0 = closest hero, 3 = coarsest impostor). Wind is enabled on LOD0-1. */
@@ -421,7 +428,8 @@ export function applyTreeFoliageMaterial(
   const analyticAO = hasVertexColor ? float(1.0) : mix(float(0.68), float(1.0), crownExposure);
 
   const existingColorNode = material instanceof MeshStandardNodeMaterial ? material.colorNode : null;
-  const baseDiffuse = vec4((existingColorNode ?? materialColor) as unknown as Node<"vec4">);
+  const leafColor = nodeMat.map ? texture(nodeMat.map).bias(leafMipBias).mul(vec4(uniform(nodeMat.color), 1)) : materialColor;
+  const baseDiffuse = vec4((existingColorNode ?? leafColor) as unknown as Node<"vec4">);
   const groundedAlbedo = baseDiffuse.rgb.mul(vec3(...tuning.albedoGround));
   const modulatedAlbedo = groundedAlbedo.mul(valueMod).mul(hueMod).mul(analyticAO);
   nodeMat.colorNode = vec4(modulatedAlbedo, baseDiffuse.a);
@@ -477,7 +485,7 @@ export function applyTreeFoliageMaterial(
   const baseCutoff = nodeMat.alphaTest;
   const uvDeriv = fwidth(uv());
   const texelsPerPx = max(uvDeriv.x, uvDeriv.y).mul(float(atlasResolution));
-  const mipLevel = log2(max(texelsPerPx, float(1.0))).clamp(0.0, 3.5);
+  const mipLevel = log2(max(texelsPerPx, float(1.0))).add(leafMipBias).clamp(0.0, 3.5);
   nodeMat.alphaTestNode = float(baseCutoff)
     .mul(float(1.0).sub(mipLevel.mul(tuning.mipAlphaRelax)))
     .clamp(0.14, 0.65);
@@ -488,4 +496,16 @@ export function applyTreeFoliageMaterial(
   }
   byKey.set(cacheKey, nodeMat);
   return nodeMat;
+}
+
+/** Match the moving leaf cutout before running the expensive lighting on overlapping cards. */
+export function canopyDepthMaterial(material: MeshPhysicalNodeMaterial) {
+  const depth = new MeshBasicNodeMaterial({
+    colorWrite: false, fog: false, side: material.side, vertexColors: material.vertexColors,
+    map: material.map, alphaMap: material.alphaMap, opacity: material.opacity, alphaTest: material.alphaTest,
+  });
+  if (material.map) depth.colorNode = texture(material.map).bias(leafMipBias);
+  depth.alphaTestNode = material.alphaTestNode;
+  depth.positionNode = material.positionNode;
+  return depth;
 }

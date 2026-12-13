@@ -4,7 +4,7 @@ import {
   Matrix4, MeshBasicNodeMaterial, Object3D, PlaneGeometry, RepeatWrapping, RGBAFormat, Vector3, type Node,
 } from "three/webgpu";
 import {
-  abs, attribute, color, cos, cross, dot, float, max, mix, normalize,
+  Fn, If, abs, attribute, color, cos, cross, dot, float, max, mix, normalize,
   sin, smoothstep, sqrt, texture, uniform, uv, vec2, vec3,
 } from "three/tsl";
 import { swatch } from "./palette.ts";
@@ -50,8 +50,9 @@ function makeSkyNoiseTexture(size = 128) {
 const skyNoiseTexture = makeSkyNoiseTexture();
 /** Signed inexpensive 3D-ish noise in approximately [-1, 1], built from two tiled 2D projections. */
 export function skyNoise3(p: Node<"vec3">): Node<"float"> {
-  const a = texture(skyNoiseTexture, vec2(p.x, p.y).add(vec2(p.z.mul(0.371), p.z.mul(0.173)))).r;
-  const b = texture(skyNoiseTexture, vec2(p.y, p.z).add(vec2(p.x.mul(0.197), p.x.mul(0.283)))).g;
+  // No mipmaps: an explicit level also makes sampling inside a disk branch derivative-free.
+  const a = texture(skyNoiseTexture, vec2(p.x, p.y).add(vec2(p.z.mul(0.371), p.z.mul(0.173)))).level(float(0)).r;
+  const b = texture(skyNoiseTexture, vec2(p.y, p.z).add(vec2(p.x.mul(0.197), p.x.mul(0.283)))).level(float(0)).g;
   return a.mul(2).sub(1).add(b.mul(2).sub(1)).mul(0.5);
 }
 
@@ -456,7 +457,7 @@ export function createCloudBillboards(sunDir: Vector3): InstancedMesh {
  * Renders the monumental banded gas giant and sharp angular shattered moons with daytime sky scatter.
  */
 export function buildCelestialBodiesNode(direction: Node<"vec3">, skyColor: Node<"vec3">, sunDir: Vector3) {
-  let result: Node<"vec3"> = skyColor;
+  const bodies: { axis: Vector3; extent: number; color: Node<"vec3">; mask: Node<"float"> }[] = [];
   // Airmass veil: daytime scattering in front of the bodies grows toward the horizon, so low
   // bodies sink into the haze instead of reading as pasted-on high-contrast decals.
   const airVeil = mix(float(SKY_BODY_VEIL.horizon), float(SKY_BODY_VEIL.zenith), smoothstep(0.10, 0.50, direction.y));
@@ -503,7 +504,7 @@ export function buildCelestialBodiesNode(direction: Node<"vec3">, skyColor: Node
     const sunlitPlanet = mix(litSurface, skyColor, airVeil);
     const planetComposite = mix(skyColor, sunlitPlanet, phase);
     const aboveHorizon = smoothstep(0.02, 0.13, direction.y);
-    result = mix(result, planetComposite, disk.mul(aboveHorizon));
+    bodies.push({ axis: giantPlanetDirection, extent: giantPlanetRadius, color: planetComposite, mask: disk.mul(aboveHorizon) });
   }
 
   // 2. Shattered Moons (razor-sharp angular fracture bite + 6 sharp polygonal craggy rock shards)
@@ -594,7 +595,9 @@ export function buildCelestialBodiesNode(direction: Node<"vec3">, skyColor: Node
     const veiledMoon = mix(skyColor, mix(moonLit, skyColor, airVeil.max(skyBlend)), sunlitMask);
 
     const aboveHorizon = smoothstep(0.02, 0.13, direction.y);
-    result = mix(result, veiledMoon, totalMask.mul(aboveHorizon));
+    // polyDist >= max(|ux|, |uy|); rotation preserves radius and jaggedness only cuts inward.
+    const outerRadius = Math.max(1, ...activeChunks.map(c => Math.hypot(c.cx, c.cy) + Math.hypot(c.sx, c.sy)));
+    bodies.push({ axis: moonVec, extent: rad * outerRadius, color: veiledMoon, mask: totalMask.mul(aboveHorizon) });
   };
 
   addShatteredMoon(shatteredMoonADirection, shatteredMoonARadius, 0.55);
@@ -610,7 +613,17 @@ export function buildCelestialBodiesNode(direction: Node<"vec3">, skyColor: Node
     sunV: 0,
   });
 
-  return result;
+  // A mix alone shades all four bodies on every pixel, even on the opposite side of the sky.
+  return Fn(() => {
+    const result = skyColor.toVar();
+    for (const body of bodies) {
+      const minCos = Math.sqrt(1 - body.extent ** 2) - 1e-5;
+      If(dot(direction, vec3(body.axis)).greaterThan(minCos), () => {
+        result.assign(mix(result, body.color, body.mask));
+      });
+    }
+    return result;
+  })();
 }
 
 /**

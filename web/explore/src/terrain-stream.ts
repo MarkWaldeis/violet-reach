@@ -1,4 +1,4 @@
-import { Group, Material, Mesh, type BufferGeometry } from "three/webgpu";
+import { Group, Material, Mesh, MeshBasicNodeMaterial, type BufferGeometry } from "three/webgpu";
 import {
   chooseLOD, decodeTile, parseManifest, sampleTile, selectTiles, tileKey, worldTile,
   type HeightTile, type TerrainManifest, type TileCoords,
@@ -68,6 +68,7 @@ interface Tile {
   reflected?: boolean;
   data?: HeightTile;
   mesh?: Mesh<BufferGeometry, Material>;
+  depthMesh?: Mesh<BufferGeometry, Material>;
   reflectionMesh?: Mesh<BufferGeometry, Material>;
   pending?: AbortController;
   attempts: number;
@@ -79,6 +80,7 @@ export class TerrainStream {
   readonly manifest: TerrainManifest;
   #url: URL;
   #material: Material;
+  #depthMaterial = new MeshBasicNodeMaterial({ colorWrite: false, fog: false });
   #reflectionMaterial: Material;
   #active = new Map<string, Tile>();
   #activeByIndex: (Tile | undefined)[];
@@ -254,6 +256,7 @@ export class TerrainStream {
         const inSlice = this.#tileIntersectsSlice(coords);
         const chosenLOD = chooseLOD(distance, coldLOD ? undefined : tile.lod);
         tile.distanceM = distance;
+        if (tile.depthMesh) tile.depthMesh.visible = this.#needsDepth(tile);
         if (this.#slice && !inSlice) {
           if (this.#pinned.has(key)) {
             tile.baseLOD = Math.max(1, chosenLOD);
@@ -354,6 +357,7 @@ export class TerrainStream {
     this.#rtinPrewarmQueueStart = 0;
     this.#rtinPrewarmQueued.clear();
     this.#tileKeys.clear();
+    this.#depthMaterial.dispose();
     this.#last = { x: Infinity, z: Infinity };
   }
 
@@ -494,7 +498,32 @@ export class TerrainStream {
   #replaceMeshGeometry(tile: Tile, mesh: Mesh<BufferGeometry, Material>, geometry: BufferGeometry) {
     const oldGeometry = mesh.geometry;
     mesh.geometry = geometry;
+    if (tile.depthMesh && mesh === tile.mesh) tile.depthMesh.geometry = geometry;
     if (oldGeometry !== geometry && !this.#isCachedRtinGeometry(tile, oldGeometry)) oldGeometry.dispose();
+  }
+
+  #needsDepth(tile: Tile) {
+    // Distant backdrop tiles cover too few pixels to pay for a second draw each.
+    return (tile.distanceM ?? 0) < 3 * this.manifest.tileSize;
+  }
+
+  #addTerrainMesh(tile: Tile, geometry: BufferGeometry) {
+    const m = this.manifest;
+    const mesh = new Mesh(geometry, this.#material);
+    tile.mesh = mesh;
+    mesh.receiveShadow = mesh.castShadow = true;
+    mesh.position.set(m.originX + tile.coords.x * m.tileSize, 0, m.originZ + tile.coords.z * m.tileSize);
+    this.group.add(mesh);
+    // Establish terrain depth before drawing the grove, but shade only the ground
+    // still visible through it. Both passes must always use the same stitched LOD.
+    const depth = new Mesh(geometry, this.#depthMaterial);
+    tile.depthMesh = depth;
+    depth.visible = this.#needsDepth(tile);
+    depth.position.copy(mesh.position);
+    depth.renderOrder = -3;
+    mesh.renderOrder = 6;
+    this.group.add(depth);
+    return mesh;
   }
 
   #applyDirectSwap(swap: ReadySwap) {
@@ -508,10 +537,7 @@ export class TerrainStream {
       const m = this.manifest;
       tile.reflected = !this.#slice || reflectsTile(m, tile.coords, tile.data);
       if (tile.reflected) tile.reflectionTargetLOD ??= this.#slice ? reflectionTileLOD(m, tile.coords, tile.data) : 3;
-      tile.mesh = new Mesh(geometry, this.#material);
-      tile.mesh.receiveShadow = tile.mesh.castShadow = true;
-      tile.mesh.position.set(m.originX + tile.coords.x * m.tileSize, 0, m.originZ + tile.coords.z * m.tileSize);
-      this.group.add(tile.mesh);
+      this.#addTerrainMesh(tile, geometry);
     }
     tile.lod = swap.lod;
     this.#ensureReflectionBuild(tile);
@@ -560,6 +586,10 @@ export class TerrainStream {
       if (this.#readySwaps[i].tile === tile) this.#readySwaps.splice(i, 1);
     }
     const cached = new Set<BufferGeometry>(tile.rtinGeometries?.values() ?? []);
+    if (tile.depthMesh) {
+      this.group.remove(tile.depthMesh);
+      tile.depthMesh.dispose();
+    }
     if (tile.mesh) {
       this.group.remove(tile.mesh);
       tile.mesh.dispose();
@@ -682,16 +712,11 @@ export class TerrainStream {
       ? this.#rtinGeometry(tile, tile.wantedLOD)
       : buildTerrainMesh(m, tile.coords, tile.data!, tile.wantedLOD);
     if (tile.mesh) {
-      const oldGeometry = tile.mesh.geometry;
-      tile.mesh.geometry = geometry;
-      if (!this.#isCachedRtinGeometry(tile, oldGeometry)) oldGeometry.dispose();
+      this.#replaceMeshGeometry(tile, tile.mesh, geometry);
       this.#scheduleRtinPrewarm(tile);
     } else {
       tile.reflected = !this.#slice || reflectsTile(m, tile.coords, tile.data!);
-      tile.mesh = new Mesh(geometry, this.#material);
-      tile.mesh.receiveShadow = tile.mesh.castShadow = true;
-      tile.mesh.position.set(m.originX + tile.coords.x * m.tileSize, 0, m.originZ + tile.coords.z * m.tileSize);
-      this.group.add(tile.mesh);
+      const mesh = this.#addTerrainMesh(tile, geometry);
       if (tile.reflected) {
         const reflectionLOD = this.#slice ? reflectionTileLOD(m, tile.coords, tile.data!) : 3;
         tile.reflectionTargetLOD = reflectionLOD;
@@ -703,7 +728,7 @@ export class TerrainStream {
           tile.reflectionMesh = new Mesh(reflectionGeometry, this.#reflectionMaterial);
           tile.reflectionMesh.castShadow = tile.reflectionMesh.receiveShadow = false;
           tile.reflectionMesh.layers.set(REFLECTION_LAYER);
-          tile.reflectionMesh.position.copy(tile.mesh.position);
+          tile.reflectionMesh.position.copy(mesh.position);
           this.group.add(tile.reflectionMesh);
           tile.reflectionLOD = reflectionLOD;
         }
