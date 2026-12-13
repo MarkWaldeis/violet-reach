@@ -2,6 +2,14 @@
 
 Diese Datei reicht, damit eine neue Session nahtlos weitermacht. Nach jedem Arbeitspaket aktualisieren.
 
+## 4K High: Zwischenstand 13.12.2026 (`449b642`)
+
+- Ziel: lokal mindestens 45 FPS bei gleicher Bildqualität. **Im Mittel erreicht, nicht als durchgehende Untergrenze.** Chrome/WebGPU, RX 6600, 2560 × 1440 CSS bei DPR 1,5, Ausgabe 3840 × 2160. High rekonstruiert die Welt aus 2560 × 1440; HUD und Vordergrund bleiben nativ. Gegenprobe: `?native=1`. Keine Reduktion der Sichtweiten oder Schattenstufe.
+- `reach-4k-play-before` lokal: Start 29,56 FPS, G2 18,41. Isolierter Produktionsstand `reach-4k-clean-final`: Start 59,94, G1 52,89, G2 55,54, G3 59,94, G5 57,77, G7 58,96, DG1 59,94. Unterschiedliche Hintergrundlast; nicht als exakten Beschleunigungsfaktor lesen.
+- `reach-4k-final-routes` (Ø / 1%-Low / max ms): Boden 59,56 / 36,53 / 83,5; Kameraflug 58,16 / 29,92 / 33,6. `reach-4k-final-uhd-flight` kurzer Transporterflug 59,16 / 29,96 / 33,6, 0 Long Tasks. Strenge Budgets verfehlt. Full-HD-Transporter `reach-4k-final-flight-a` und `-b` bestanden mit je 59,93 FPS, aber im zweiten Lauf ein 2,4-ms-Pipelinebau bei 57,4 s. Build, 384 Explorer-Tests, 56er-Gate, Weltcheck und 27 Python-Tests bestanden.
+- **Weiter:** Ohne parallele GPU-Last `node tools/qa/bench.mjs --uhd` und `node tools/qa/aircraft-bench.mjs --uhd --route short --extra "buildlog=1"` wiederholen. Den Ausreißer bei x=496,5 / z=1492,5 (30,4 ms `assetsMs`) und die 33-ms-Bilder im Kameraflug profilieren. Full-HD-Boden ohne GymTycoon erneut prüfen. Die späteren Läufe `reach-4k-clean-hd` und `-clean-uhd` waren trotz Namen stark fremdbelastet bzw. unvollständig.
+- **Bild-QA offen:** G2/G5 im identischen sauberen Build mit und ohne `native=1` gegen `1131c2c` vergleichen. Zwischen lokalem Warmup-Stand und isoliertem Build unterscheiden sich die Bodenschatten; Ursache noch nicht geklärt. Blattkanten, Steinfugen und Nachzieher bei Schwenks prüfen. Lokale Bilder/Messungen unter `~/devin-screenshots/violet-reach/reach-4k-*`. Die vorgefundenen lokalen Lade-/Warmup-Änderungen sind nicht Teil dieses Commits.
+
 ## Spiegelsee: Rundweg und Kreidegrat (13.12.2026, Spielstand `6465f46`)
 
 - Seit `e8d037c`: 538 zusätzliche Einzelplatzierungen aus vorhandenen Freigaben, davon 55 Bäume, 137 Farne und 260 Sträucher. Der Nebenweg führt an den drei Säulensockeln vorbei und um die eingetiefte Kristallsenke. Treppe und Strandweg schließen an. Die Bodenroute ist jetzt 443 m / 44,3 s lang, also nicht mehr exakt die alte Vergleichsstrecke.
