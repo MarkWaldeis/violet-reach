@@ -3,10 +3,10 @@ import {
   MeshStandardNodeMaterial, type Material, type Node, type Texture,
 } from "three/webgpu";
 import {
-  cameraPosition, clamp, cos, dot, faceDirection, float, frontFacing, fwidth, length, log2,
+  attribute, cameraPosition, clamp, cos, dot, faceDirection, float, frontFacing, fwidth, length, log2,
   materialColor, materialNormal, max, mix, normalViewGeometry, normalWorld, positionGeometry,
   positionLocal, positionViewDirection, positionWorld, pow, sin, smoothstep, uv, vec3, vec4,
-  vertexColor,
+  transformNormalToView, vertexColor,
 } from "three/tsl";
 import { worldTime } from "./world-time.ts";
 
@@ -16,6 +16,21 @@ const FOLIAGE_SUN_DIRECTION = vec3(-0.5690634, 0.5284160, -0.6300345);
 const FOLIAGE_SUN_CPU = [-0.5690634, 0.5284160, -0.6300345] as const;
 
 export type TreeFoliageSpecies = "oak" | "beech" | "willow" | "ancient";
+
+/** The shore GLB packs stone, sand and sedge in one draw. Its thin blades bake
+ * almost black in the atlas, but retain the original linear grass_tone in COLOR_3.
+ * All non-blade vertices in that channel are white. */
+export function shoreSedgeMaterial(material: Material): Material {
+  if (!(material instanceof MeshStandardMaterial)) return material;
+  const mat = new MeshStandardNodeMaterial().copy(material);
+  const tint = attribute("color_3", "vec4").rgb;
+  const sedge = smoothstep(0.45, 0.95, tint.r).oneMinus();
+  mat.colorNode = mix(materialColor.rgb, tint, sedge);
+  // Match the soft upward normals on the adjacent instanced grass carpet.
+  mat.normalNode = mix(materialNormal, transformNormalToView(vec3(0, 1, 0)), sedge.mul(0.85)).normalize();
+  mat.side = DoubleSide;
+  return mat;
+}
 
 export interface TreeFoliageTuning {
   readonly species: TreeFoliageSpecies;

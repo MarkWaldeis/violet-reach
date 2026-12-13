@@ -8,7 +8,7 @@ import { walkwaysFor, type Walkway } from "./walkways.ts";
 import { placementRotation } from "./placement-rotation.ts";
 import { aerialLODDistances, assetRenderOptions, chunkVisibleScalars, instanceLOD, instanceLODDistanceFactor, instanceTint, lodDistances, vegetationInstanceShape, spatialChunks, type AssetRenderOptions, type Chunk } from "./instance-lod.ts";
 import { applyAssetDetailMap, prepareDetailMapsForAssets } from "./detail-maps.ts";
-import { applyTreeFoliageMaterial, configureFoliageTextureFiltering } from "./foliage-material.ts";
+import { applyTreeFoliageMaterial, configureFoliageTextureFiltering, shoreSedgeMaterial } from "./foliage-material.ts";
 import { canopyResampleOptionsForAsset, resampleCanopyFoliage } from "./canopy-resample.ts";
 import { REFLECTION_LAYER, SHADOW_PROXY_LAYER } from "./quality.ts";
 import { qaFlag } from "./qa-params.ts";
@@ -16,6 +16,7 @@ import type { HorizontalMirrorView } from "./planar-mirror.ts";
 
 const REFLECTED_HERO_ASSETS = new Set(["gate_white_a", "bridge_arch_a", "column_white_a", "stair_terrace_a", "trunk_acacia_a", "trunk_acacia_b", "trunk_baobab_a", "monument_split_disc_a", "monument_rib_crown_a", "island_shoal_a", "arch_sandstone_a", "ruin_wall_a", "lake_shore_a", "shore_rocks_wet_a"]);
 const REFLECTED_CANOPY_ASSETS = new Set(["tree_oak_a", "tree_beech_a", "tree_ancient_a", "tree_willow_a"]);
+const SOLID_ASSET = /^(bridge_arch_|gate_white_|column_white_|stair_terrace_|ruin_wall_|arch_sandstone_|cliff_chalk_|rock_|boulder_chalk_|scree_pile_|shore_rocks_wet_|monument_|crystal_|plinth_|marker_stone_)/;
 
 // Legacy R9 broadleaf canopy redistribution is OFF by default for R11+ 4x4-atlas botanical
 // trees: the old 2x2-quadrant / stride-8 resampler slices across 4x4 tile boundaries and
@@ -331,10 +332,13 @@ export class InstanceAssets {
               const baseFade = contactBaseFade(id);
               const contactStart = medianLocalEmbed(instances);
               addContactBaseAttribute(geometry, canopyTransformSource, contactStart, baseFade);
-              // Most GLB mineral exports are double-sided even when they are closed opaque solids.
-              // Culling their backfaces nearly halves the fill cost of bridge/gate/cliff interiors;
-              // alpha-tested leaf cards and translucent materials deliberately keep DoubleSide.
-              if (baseMat?.side === DoubleSide && baseMat.alphaTest === 0 && !baseMat.transparent && !/^(bush_lavender_|tent_|banner_pole_)/.test(id)) baseMat.side = FrontSide;
+              // Cull only closed stonework. Never mutate the shared GLTF or drop the back
+              // of an open surface (including opaque blades, cloth and reed cards).
+              if (baseMat.side === DoubleSide && !baseMat.alphaTest && !baseMat.transparent && SOLID_ASSET.test(id)) {
+                baseMat = baseMat.clone();
+                baseMat.side = FrontSide;
+              }
+              if (id === "lake_shore_a" && geometry.hasAttribute("color_3")) baseMat = shoreSedgeMaterial(baseMat);
               let mat = detailMaps && baseMat ? applyAssetDetailMap(baseMat, id, baseFade > 0 ? contactBand(contactStart, baseFade).below : undefined) : baseMat;
               if (mat && isFoliage(mat)) {
                 configureFoliageTextureFiltering(mat);

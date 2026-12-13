@@ -9,7 +9,7 @@ import { decodeTile, sampleTile, tileKey, worldTile, type TerrainManifest } from
 import type { Slice } from "../src/slice.ts";
 import { walkwayHeight, walkwaysFor } from "../src/walkways.ts";
 import { expandSlicePlacements } from "../src/slice-content.ts";
-import type { Placement } from "../src/placements.ts";
+import type { Placement, SinglePlacement } from "../src/placements.ts";
 import { interpolateKeys } from "../../../tools/qa/lib.mjs";
 
 const vegetation = ["tree_oak_a", "tree_beech_a", "tree_ancient_a", "tree_willow_a", "bush_lush_a", "fern_cluster_a", "fern_lush_a", "reed_cluster_a", "log_fallen_a", "stump_roots_a"];
@@ -90,24 +90,27 @@ test("all planting patches still fit the shipped slopes, water levels and trails
   assert.equal(instances.length, patches.reduce((total, p) => total + p.scatter.count, 0));
 });
 
-test("the ground-route camera clears the arch from landing to landing on real R16 terrain", () => {
+test("the ground-route camera follows both the bridge and the terrace stairs on real R16 terrain", () => {
   const files = sharedWorldFiles();
   const height = createWorldHeightSampler(files);
   const { placements } = JSON.parse(readFileSync(files.get("placements.json")!, "utf8"));
-  const p = placements.find(({ asset }: { asset: string }) => asset === "bridge_arch_a");
-  const decks = walkwaysFor([{ ...p, y: height(p.x, p.z) + p.y_offset }]);
+  const decks = walkwaysFor(placements.filter((p: Placement) => "x" in p).map((p: SinglePlacement) =>
+    ({ ...p, y: height(p.x, p.z) + (p.y_offset ?? 0) })));
+  assert.equal(decks.length, 2);
   const routes = JSON.parse(readFileSync(new URL("../../../world/bookmarks.json", import.meta.url), "utf8")).routes;
   const { keys } = routes.find(({ id }: { id: string }) => id === "ground");
-  let overDeck = 0;
-  for (let i = 0; i <= 5 * 60; i++) {
-    const { x, z, agl } = interpolateKeys(keys, 24 + i / 60);
-    const deck = walkwayHeight(decks, x, z);
-    if (deck === undefined) continue;
-    const clearance = height(x, z) + agl - deck;
-    assert.ok(clearance >= 1.45 && clearance < 1.95, `${clearance} m above bridge at ${x},${z}`);
-    overDeck++;
+  for (const deck of decks) {
+    let samples = 0;
+    for (let i = 0; i <= keys.at(-1).t * 60; i++) {
+      const { x, z, agl } = interpolateKeys(keys, i / 60);
+      const floor = walkwayHeight([deck], x, z);
+      if (floor === undefined) continue;
+      const clearance = agl - Math.max(0, floor - height(x, z));
+      assert.ok(clearance >= 1.45 && clearance < 1.95, `${clearance} m above walkway at ${x},${z}`);
+      samples++;
+    }
+    assert.ok(samples >= (deck.bridge ? 235 : 118), "the 10 m/s route crosses the entire walking strip");
   }
-  assert.ok(overDeck >= 235, "the 10 m/s route traverses all 41 m of the deck");
 });
 
 test("western and pit spires form two distinct buried crystal landmarks", () => {
@@ -329,14 +332,21 @@ test("ruin path links the main path through the prescribed waypoints to the colo
   const slice: Slice = JSON.parse(readFileSync(files.get("slice.json")!, "utf8"));
   const ruin = slice.paths?.find((p) => p.polyline.length >= 6 && p.polyline[0][0] === 440 && p.polyline[0][1] === 1460);
   assert.ok(ruin, "no ruin path branches off the main path at (440,1460)");
-  for (const [wx, wz] of [[462, 1452], [488, 1444], [516, 1436], [528, 1445]]) {
+  for (const [wx, wz] of [[462, 1452], [488, 1444], [516, 1441.8], [528, 1439.6]]) {
     const near = ruin.polyline.some(([x, z]) => Math.hypot(x - wx, z - wz) < 1.5);
     assert.ok(near, `ruin path misses the prescribed waypoint (${wx},${wz})`);
   }
   const end = ruin.polyline[ruin.polyline.length - 1];
-  assert.ok(Math.hypot(end[0] - 552, end[1] - 1448) < 2, `ruin path ends at (${end[0]},${end[1]}), not at the eastern columns`);
+  assert.ok(Math.hypot(end[0] - 552, end[1] - 1448) < 6, `ruin path ends at (${end[0]},${end[1]}), not at the eastern columns`);
   assert.ok(ruin.width >= 1.8 && ruin.width <= 2.4);
-  for (const [x, z] of [[462, 1452], [488, 1444], [516, 1436], [528, 1445]]) assert.equal(pathMask(slice.paths, x, z), 1);
+  for (const [x, z] of [[462, 1452], [488, 1444], [516, 1441.8], [528, 1439.6]]) assert.equal(pathMask(slice.paths, x, z), 1);
+  const { placements } = JSON.parse(readFileSync(files.get("placements.json")!, "utf8"));
+  for (const column of placements.filter((p: Placement) => p.asset === "column_white_a")) {
+    for (const path of slice.paths!) {
+      const clearance = distanceToPolyline(column.x, column.z, path.polyline) - path.width / 2;
+      assert.ok(clearance > 3.5 * column.scale, `trail crosses column footing at ${column.x},${column.z}`);
+    }
+  }
   const heightAt = createWorldHeightSampler(files);
   for (const [x, z] of polylineSamples(ruin.polyline, 0.75)) {
     assert.ok(heightAt(x, z) > 180, `ruin path enters the Spiegelsee water table at (${x.toFixed(2)},${z.toFixed(2)})`);
@@ -346,8 +356,10 @@ test("ruin path links the main path through the prescribed waypoints to the colo
 test("crystal-pit path links the colonnade around the pit rim back to the shore path", () => {
   const files = sharedWorldFiles();
   const slice: Slice = JSON.parse(readFileSync(files.get("slice.json")!, "utf8"));
-  const pit = slice.paths?.find((p) => p.polyline.length >= 6 && p.polyline[0][0] === 552 && p.polyline[0][1] === 1448);
+  const pit = slice.paths?.find((p) => p.polyline.length >= 6 && p.polyline[0][0] === 553 && p.polyline[0][1] === 1442.7);
   assert.ok(pit, "no crystal-pit path branches off at the eastern colonnade");
+  const ruin = slice.paths?.find((p) => p.polyline[0][0] === 440 && p.polyline[0][1] === 1460);
+  assert.deepEqual(pit.polyline[0], ruin?.polyline.at(-1), "no gap between colonnade and rim");
   assert.equal(pit.width, 1.8);
   for (const [x, z] of [[570, 1456], [583, 1468], [590, 1474], [598, 1484]]) {
     const near = pit.polyline.some(([px, pz]) => Math.hypot(px - x, pz - z) < 1.5);
@@ -358,8 +370,14 @@ test("crystal-pit path links the colonnade around the pit rim back to the shore 
   const centreDistance = distanceToPolyline(590, 1464, pit.polyline);
   assert.ok(centreDistance > 4 && centreDistance < 12, `crystal-pit path should skirt the pit rim, not cross the centre (distance ${centreDistance.toFixed(2)})`);
   const heightAt = createWorldHeightSampler(files);
-  for (const [x, z] of polylineSamples(pit.polyline, 0.75)) {
-    assert.ok(heightAt(x, z) > 190, `crystal-pit path leaves the high dry ruin shelf at (${x.toFixed(2)},${z.toFixed(2)})`);
+  const rim = polylineSamples(pit.polyline, 0.5);
+  for (const [i, [x, z]] of rim.entries()) {
+    const y = heightAt(x, z);
+    assert.ok(y > 190, `crystal-pit path leaves the high dry ruin shelf at (${x.toFixed(2)},${z.toFixed(2)})`);
+    if (!i) continue;
+    const [px, pz] = rim[i - 1];
+    const run = Math.hypot(x - px, z - pz);
+    assert.ok(Math.abs(y - heightAt(px, pz)) <= Math.tan(Math.PI / 6) * run + 1e-6, `rim exceeds 30 degrees at ${x},${z}`);
   }
 });
 
@@ -384,7 +402,7 @@ test("meadow path leaves the G3 camera toward the rib crown without crossing wat
 test("no static ruin, rock or crystal singles sit on the new branch paths", () => {
   const slice: Slice = JSON.parse(readFileSync(sharedWorldFiles().get("slice.json")!, "utf8"));
   const { placements } = JSON.parse(readFileSync(sharedWorldFiles().get("placements.json")!, "utf8"));
-  const starts = [[445, 1440], [440, 1460], [552, 1448], [360, 1680]];
+  const starts = [[445, 1440], [440, 1460], [553, 1442.7], [360, 1680]];
   const branches = (slice.paths ?? []).filter((p) => starts.some(([x, z]) => p.polyline[0][0] === x && p.polyline[0][1] === z));
   assert.equal(branches.length, 4);
   const watched = ["ruin_wall_a", "rock_slab_a", "crystal_cluster_b", "crystal_spire_a", "boulder_chalk_a", "boulder_chalk_c", "scree_pile_a"];

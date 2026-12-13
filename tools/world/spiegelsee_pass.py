@@ -41,6 +41,21 @@ def mineral_soil(x, z):
     return np.maximum(bowl, talus * (.74 + .23 * np.cos(z * .34 + dx * .23)))
 
 
+def grade_trail(h, x, z, profile):
+    """Blend a narrow walking shelf into the hillside, easing out at both ends."""
+    distance = np.full_like(h, np.inf)
+    elevation = h.copy()
+    for (ax, az, ah), (bx, bz, bh) in zip(profile, profile[1:]):
+        dx, dz = bx - ax, bz - az
+        t = np.clip(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz), 0, 1)
+        d = np.hypot(x - ax - t * dx, z - az - t * dz)
+        elevation = np.where(d < distance, ah + t * (bh - ah), elevation)
+        distance = np.minimum(distance, d)
+    ends = np.minimum.reduce([np.hypot(x - px, z - pz) for px, pz, _ in (profile[0], profile[-1])])
+    # Cover the vertices of the 4 m walking mesh as well as the 2 m height field.
+    return h + (elevation - h) * (1 - fade(2.4, 5.3, distance)) * fade(0, 4, ends)
+
+
 def sculpt(h, x, z):
     r = hollow_radius(x, z)
     # A small level bed under the needle, a raised near lip at the trail, and a
@@ -53,6 +68,19 @@ def sculpt(h, x, z):
     for cx, cz, y in [(528, 1445, 201.4), (516, 1436, 198.8), (552, 1448, 205.0)]:
         d = np.hypot(x - cx, z - cz)
         out += (y - out) * (1 - fade(3.8, 7.8, d)) * .89 * fade(512, 514, x)
+
+    # Survey points (east, south, elevation). The path passes between the column
+    # footings, then follows the outer lip instead of dropping into the hollow.
+    colonnade = grade_trail(out, x, z, [
+        (511, 1440.7, 196.1), (516, 1441.8, 197.8), (528, 1439.6, 201.85),
+        (535.5, 1442.5, 203.65), (548, 1442.5, 206.35), (553, 1442.7, 206.65),
+        (557.5, 1447.5, 206.35), (560, 1452, 206.2), (565, 1454, 206.2),
+    ])
+    out += (colonnade - out) * fade(512, 514, x)
+    out = grade_trail(out, x, z, [
+        (569, 1455.6, 206.2), (574, 1457.8, 205.5), (579, 1460, 204.25),
+        (583, 1468, 201.2), (590, 1474, 199.7), (598, 1481, 196.5), (598, 1485, 195.15),
+    ])
 
     # Ease the first climb out of the sea gate. Cut into the hill beyond the
     # level threshold, leaving both pier footprints and the shoreline alone.
@@ -74,7 +102,16 @@ def sculpt(h, x, z):
     ridge = (summit - h) * fade(562, 630, x) * face
     toes = fade(4, 13, x - edge) * (1 - fade(15, 51, x - edge))
     ridge += (2.4 * np.sin(z * .125 + x * .061) + .64 * np.sin(z * .33 - x * .17)) * toes
-    return out + extent * ridge
+    out += extent * ridge
+
+    # Round the limestone break only. A hard crest can miss the 8 m mirror
+    # mesh by >8 m, forcing the entire lakeshore tile to its fallback LOD.
+    band = (1 - fade(11, 22, np.abs(x - edge))) * fade(1112, 1144, z) * (1 - fade(1280, 1310, z))
+    smooth = out
+    for _ in range(6):
+        for axis in (0, 1):
+            smooth = .25 * (np.roll(smooth, -1, axis) + 2 * smooth + np.roll(smooth, 1, axis))
+    return out + (smooth - out) * band
 
 
 def main():
@@ -92,7 +129,8 @@ def main():
     x, z = np.meshgrid(axis + 512, axis + 1024)
     encoded = np.rint((sculpt(h, x, z) - m["minHeight"]) / step).astype("<u2")
     changed = raw != encoded
-    if changed[[0, -1], :].any() or changed[:, [0, -1]].any() or h[changed].min() < 180.25:
+    reaches_lake = np.any(changed & ((h < 180.25) | (m["minHeight"] + encoded * step <= 180)))
+    if changed[[0, -1], :].any() or changed[:, [0, -1]].any() or reaches_lake:
         raise ValueError("edit crosses a tile boundary or reaches the lake")
     current = np.fromfile(path, dtype="<u2").reshape(n, n)
     if not (np.array_equal(current[changed], raw[changed]) or np.array_equal(current[changed], encoded[changed])):
