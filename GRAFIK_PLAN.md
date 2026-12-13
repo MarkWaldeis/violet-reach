@@ -15,6 +15,8 @@ Reihenfolge (von Mark entschieden):
 1. **Meilenstein M1:** der 1 × 1 km Spiegelsee-Ausschnitt erreicht die Zielqualität.
 2. **Meilenstein M2:** dieselben Bausteine werden auf die ganzen 8 × 8 km ausgerollt.
 
+M1-Zwischenstand 13.12.2026: Brücke, Säulenweg, Kristallsenke, Terrassentreppe und Strand bilden einen begehbaren Rundweg. Die Bodenmessung umfasst jetzt auch den Treppenabstieg (443 m); der Flugvergleich bleibt unverändert. Beide Strecken und zwei vollständige Transporterflüge erreichen auf High je 59,94 FPS im Mittel. Bilder, Prüfdaten und Bake-Reihenfolge: `docs/grafik/STATE.md`, Abschnitt „Rundweg und Kreidegrat“. Das ist keine Abnahme der übrigen Weltregionen.
+
 Die Karte darf umgebaut werden, aber **nie kleiner** als 8 × 8 km und der Ausschnitt nie kleiner als 1 × 1 km.
 
 ## 2. Feste Regeln

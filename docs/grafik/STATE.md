@@ -2,6 +2,15 @@
 
 Diese Datei reicht, damit eine neue Session nahtlos weitermacht. Nach jedem Arbeitspaket aktualisieren.
 
+## Spiegelsee: Rundweg und Kreidegrat (13.12.2026, Spielstand `6465f46`)
+
+- Seit `e8d037c`: 538 zusätzliche Einzelplatzierungen aus vorhandenen Freigaben, davon 55 Bäume, 137 Farne und 260 Sträucher. Der Nebenweg führt an den drei Säulensockeln vorbei und um die eingetiefte Kristallsenke. Treppe und Strandweg schließen an. Die Bodenroute ist jetzt 443 m / 44,3 s lang, also nicht mehr exakt die alte Vergleichsstrecke.
+- `581006b`, `cb3a590`: Deck, Brüstungen und Treppen für Figur und Laufkamera; ungleich verteilte Kachelränder nach Abstand vernäht. `reach-1213-roundtrip`: Figur in beiden Richtungen, Brückenscheitel 185,464 m, beide Treppenläufe ohne Sprung. Keine allgemeine Objektkollision.
+- `444b0bc`, `ffd387d`, `6465f46`: Massive Instanzen vor Blattkarten zeichnen, offene Flächen beidseitig erhalten. Ufergras nutzt die originalen Halmfarben aus `COLOR_3`. Kies aus der vorhandenen Textur. Der Lader akzeptiert bereits vom Browser entpackte Uferkonturen und rohe gzip-Dateien.
+- Reproduktion: `python tools/world/spiegelsee_pass.py --write` rechnet relativ zur R16 aus `e8d037c` (Git-Historie nötig). Bei geänderten Standorten Baumplan prüfen, dann `build_farveg.py --out web/explore/public/farveg/farveg.json` vor `build_macromap.py` aus `tools/world/` ausführen. Nach Wasserlinienänderungen `node tools/waterline/extract-lod2.mjs`. Kachel `9_10`: Spiegel-LOD1, Höhenfehler 3,90 m unter der Grenze 4,34 m.
+- Isolierter Produktionsbuild **High, 1920 × 1080, Chrome/WebGPU AMD RDNA 2** (Ø / 1%-Low / Maximum): `reach-1213-routes-final` Boden 59,94 / 59,43 / 17,1 ms, Kameraflug 59,94 / 59,45 / 17,3 ms. Max. 307 / 225 Draws, 2,64 / 1,73 Mio. Dreiecke, Texturschätzung 1255 MiB.
+- `reach-1213-flight-final-a` 59,94 / 59,50 / 16,9 ms und `-b` 59,94 / 59,47 / 17,0 ms. Je 8 Abschnitte, 9198 Frames, 0 Node-/Pipeline-Bauten im Flug, 0 Long Tasks. 383/383 Explorer-Tests, Build, 56 Assets, Welt, Formen, Geologie, Makrokarten und Fernvegetation grün. Vergleich: `reach-1213-final/Spiegelsee-Vergleich.jpg` im lokalen QA-Ordner.
+
 ## Spiegelsee: Brückenweg, Mündungen und Flugprofil (12.12.2026)
 
 - `5156cbe`: Die Wassertiefe bestimmt die Uferkante. Kein pauschaler See-Offset auf der gemeinsamen Fluss-/Seedistanz mehr (trockene Keile bei G1). Kühlere Luftperspektive, mehr Wiesenrelief und ein beim Laden berechneter R8-Pfadatlas (87 Segmente, drei Bereiche, 3090 × 1048 bei 20 cm/Rasterpunkt).
