@@ -347,6 +347,11 @@ export class InstanceAssets {
               }
               const mesh = new InstancedMesh(geometry, mat, instances.length);
               mesh.name = `${id}_LOD${level}`;
+              // Three sorts a batch by the source mesh's centre, not the placed instances.
+              // Draw solids near-LOD first between the hull (-1) and ground (0), then cutouts.
+              if (!mat.transparent && mat.depthWrite) {
+                mesh.renderOrder = mat.alphaTest > 0 || isFoliage(mat) ? 1 + level : -1 / (2 + level);
+              }
               mesh.count = 0;
               mesh.setColorAt(0, new Color(1, 1, 1));
               // CPU chunk culling is based on the viewer camera, never the shadow camera.
