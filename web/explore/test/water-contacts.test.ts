@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
-import { bakeWaterContactSegments, bakeWaterContacts, WATER_CONTACT_TEXTURE_RESOLUTION, waterContactTextureFromData } from "../src/water-contacts.ts";
+import { bakeWaterContactSegments, bakeWaterContacts, readWaterContacts, WATER_CONTACT_TEXTURE_RESOLUTION } from "../src/water-contacts.ts";
 
 test("baked water contact map encodes distance, outward normal and bounded strength", () => {
   const map = bakeWaterContacts([{ asset: "island_shoal_a", x: 680, z: 1561, yaw: 0.79, scale: 3 }], 128);
@@ -66,12 +66,17 @@ test("LOD2 contour contact bake rejects malformed segments", () => {
   assert.throws(() => bakeWaterContactSegments([[0, 0, 1, Number.NaN, 0, 1, 1]], 16), /Invalid water contact segment/);
 });
 
-test("production LOD2 waterline artifact decompresses to exact RGBA texture data", () => {
+test("raw gzip and browser-decoded waterlines produce the same production LOD2 texture", async () => {
   const packed = readFileSync(new URL("../public/water/waterline-contacts.rgba.gz", import.meta.url));
   const data = new Uint8Array(gunzipSync(packed));
   assert.equal(data.length, WATER_CONTACT_TEXTURE_RESOLUTION * WATER_CONTACT_TEXTURE_RESOLUTION * 4);
-  const map = waterContactTextureFromData(data);
-  assert.equal(map.texture.image.width, WATER_CONTACT_TEXTURE_RESOLUTION);
-  assert.equal(map.texture.image.height, WATER_CONTACT_TEXTURE_RESOLUTION);
+  for (const response of [new Response(new Uint8Array(packed)), new Response(data, { headers: { "Content-Encoding": "gzip" } })]) {
+    const map = await readWaterContacts(response);
+    assert.ok(map);
+    assert.equal(map.texture.image.width, WATER_CONTACT_TEXTURE_RESOLUTION);
+    assert.equal(map.texture.image.height, WATER_CONTACT_TEXTURE_RESOLUTION);
+    assert.deepEqual(map.texture.image.data, data);
+  }
+  assert.equal(await readWaterContacts(new Response("<html>not found</html>")), undefined);
   assert.ok(data.some((_, i) => i % 4 === 3 && data[i] > 0), "baked map contains contact strength");
 });

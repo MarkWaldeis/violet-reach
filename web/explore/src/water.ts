@@ -15,7 +15,7 @@ import type { WaterRegion } from "./hydrology.ts";
 import { swatch } from "./palette.ts";
 import type { SurfaceData } from "./surface-data.ts";
 import { buildWaterGeometry } from "./water-geometry.ts";
-import { bakeWaterContacts, WATER_CONTACT_TEXTURE_RESOLUTION, waterContactTextureFromData, type WaterContactMap } from "./water-contacts.ts";
+import { bakeWaterContacts, readWaterContacts, type WaterContactMap } from "./water-contacts.ts";
 
 function configureWaterTexture(tex: Texture): Texture {
   tex.colorSpace = LinearSRGBColorSpace;
@@ -1042,14 +1042,7 @@ export async function waterSurface(
         fetch(new URL("./water/waterline-contacts.rgba.gz", window.location.href)),
         fetch(new URL("./placements.json", window.location.href)),
       ]);
-      if (contourResponse.ok && typeof DecompressionStream === "function") {
-        const compressed = await contourResponse.arrayBuffer();
-        const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream("gzip"));
-        const data = new Uint8Array(await new Response(stream).arrayBuffer());
-        if (data.length === WATER_CONTACT_TEXTURE_RESOLUTION * WATER_CONTACT_TEXTURE_RESOLUTION * 4) {
-          contacts = waterContactTextureFromData(data);
-        }
-      }
+      contacts = await readWaterContacts(contourResponse);
       if (!contacts && placementResponse.ok) {
         contacts = bakeWaterContacts((await placementResponse.json() as { placements: Array<{ asset: string; x: number; z: number; yaw?: number; scale?: number }> }).placements);
       }

@@ -1060,6 +1060,7 @@ export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContact
     .mul(mosaicHiA.oneMinus()).mul(mosaicLoA.oneMinus());
   // Paths, shoulders, beaches, river banks and water margins keep their authored look (set in the surface block).
   let mosaicGuard: Node<"float"> = float(1);
+  let chalkDust = exposedSoil.mul(0.12);
 
   if (surface && field) {
     const uv = planar.sub(surface.origin).div(surface.size);
@@ -1206,6 +1207,9 @@ export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContact
     const pathShoulder = smoothstep(3.0, -0.25, noisyPathDist).mul(dryPath).mul(pathEdgeTuft.mul(0.45).oneMinus());
     const pathCenterWear = smoothstep(0.25, 0.80, smallNoise.mul(0.55).add(macro18.mul(0.45))).mul(0.22).add(0.78);
     const pathFill = pathCore.mul(pathCenterWear);
+    // The trail and the quarry share the same dark earth. Expose more of the
+    // existing gravel sample underfoot, leaving irregular, softer earth shoulders.
+    chalkDust = chalkDust.max(pathFill.mul(trailPebbleMix.mul(0.25).add(0.19)));
     wSoil = wSoil.add(pathShoulder.mul(0.52)).add(pathFill.mul(0.48));
     wDry = wDry.add(pathShoulder.mul(0.46));
     wPath = wPath.add(pathFill.mul(1.05)).add(pathShoulder.mul(0.18));
@@ -1323,7 +1327,8 @@ export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContact
   const alpineFarFade = smoothstep(380, 1400, dist).mul(smoothstep(260, 420, p.y));
   // Rich natural green-moss plateau cap & crisp cliff-lip turf overhang (ref_17/20/22).
   const capTint = mix(vec3(1, 1, 1), vec3(0.82, 1.15, 0.70), greenCapMask.mul(0.58));
-  const cappedPlanarAlbedo = planarAlbedo.mul(capTint);
+  const wornGravel = lGravelRaw.albedo.mul(vec3(0.82, 0.76, 0.69));
+  const cappedPlanarAlbedo = mix(planarAlbedo, wornGravel, chalkDust).mul(capTint);
   const rimLip = cliffMask.mul(cliffMask.oneMinus()).mul(4.0);
   const rimShadow = mix(vec3(1, 1, 1), vec3(0.64, 0.74, 0.56), rimLip.mul(0.34).mul(farLod.mul(0.6).add(0.4)));
   const nearAlbedo = mix(cappedPlanarAlbedo, cliffAlbedo, cliffMask).mul(rimShadow);

@@ -12,6 +12,19 @@ export interface WaterContactMap {
 export const WATER_CONTACT_REGION = { minX: 440, minZ: 1415, sizeX: 290, sizeZ: 220, rangeM: 12 } as const;
 export const WATER_CONTACT_TEXTURE_RESOLUTION = 512;
 
+/** Fetch decodes Content-Encoding: gzip (Vite preview), but a static .gz file
+ * served without that header still contains the compressed bytes. */
+export async function readWaterContacts(response: Response): Promise<WaterContactMap | undefined> {
+  if (!response.ok) return undefined;
+  const expected = WATER_CONTACT_TEXTURE_RESOLUTION ** 2 * 4;
+  let bytes = new Uint8Array(await response.arrayBuffer());
+  if (bytes.length !== expected && bytes[0] === 0x1f && bytes[1] === 0x8b && typeof DecompressionStream === "function") {
+    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+    bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+  }
+  return bytes.length === expected ? waterContactTextureFromData(bytes) : undefined;
+}
+
 /** Wrap exact baked RGBA bytes without image decoding or CPU-distance recomputation. */
 export function waterContactTextureFromData(data: Uint8Array, resolution = WATER_CONTACT_TEXTURE_RESOLUTION): WaterContactMap {
   if (data.length !== resolution * resolution * 4) throw new Error(`Invalid water contact texture byte count ${data.length}`);
