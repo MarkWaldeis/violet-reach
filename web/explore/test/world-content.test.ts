@@ -8,6 +8,8 @@ import { pathMask } from "../src/hydrology.ts";
 import { decodeTile, sampleTile, tileKey, worldTile, type TerrainManifest } from "../src/heightfield.ts";
 import type { Slice } from "../src/slice.ts";
 import { walkwayHeight, walkwaysFor } from "../src/walkways.ts";
+import { expandSlicePlacements } from "../src/slice-content.ts";
+import type { Placement } from "../src/placements.ts";
 import { interpolateKeys } from "../../../tools/qa/lib.mjs";
 
 const vegetation = ["tree_oak_a", "tree_beech_a", "tree_ancient_a", "tree_willow_a", "bush_lush_a", "fern_cluster_a", "fern_lush_a", "reed_cluster_a", "log_fallen_a", "stump_roots_a"];
@@ -77,14 +79,25 @@ function createWorldHeightSampler(files: Map<string, string>) {
   };
 }
 
+test("all planting patches still fit the shipped slopes, water levels and trails", () => {
+  const files = sharedWorldFiles();
+  const { placements }: { placements: Placement[] } = JSON.parse(readFileSync(files.get("placements.json")!, "utf8"));
+  const slice = JSON.parse(readFileSync(files.get("slice.json")!, "utf8"));
+  const hydrology = JSON.parse(readFileSync(files.get("hydrology.json")!, "utf8"));
+  const terrain = { fullHeightAt: createWorldHeightSampler(files) };
+  const patches = placements.filter((p) => "scatter" in p);
+  const instances = expandSlicePlacements(patches, slice, terrain, hydrology);
+  assert.equal(instances.length, patches.reduce((total, p) => total + p.scatter.count, 0));
+});
+
 test("the ground-route camera clears the arch from landing to landing on real R16 terrain", () => {
   const files = sharedWorldFiles();
   const height = createWorldHeightSampler(files);
   const { placements } = JSON.parse(readFileSync(files.get("placements.json")!, "utf8"));
-  const p = placements.find(({ asset }) => asset === "bridge_arch_a");
+  const p = placements.find(({ asset }: { asset: string }) => asset === "bridge_arch_a");
   const decks = walkwaysFor([{ ...p, y: height(p.x, p.z) + p.y_offset }]);
   const routes = JSON.parse(readFileSync(new URL("../../../world/bookmarks.json", import.meta.url), "utf8")).routes;
-  const { keys } = routes.find(({ id }) => id === "ground");
+  const { keys } = routes.find(({ id }: { id: string }) => id === "ground");
   let overDeck = 0;
   for (let i = 0; i <= 5 * 60; i++) {
     const { x, z, agl } = interpolateKeys(keys, 24 + i / 60);

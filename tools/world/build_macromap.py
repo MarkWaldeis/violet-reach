@@ -23,6 +23,8 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
+from spiegelsee_pass import mineral_soil
+
 ROOT = Path(__file__).resolve().parents[2]
 WORLD_DIR = ROOT / "world"
 RUNTIME_DIR = WORLD_DIR / "terrain" / "runtime"
@@ -874,6 +876,11 @@ def main(argv: list[str] | None = None) -> None:
         * (0.42 + 0.35 * (1.0 - moisture_4k))
     )
     soil_raw_4k = np.clip(np.maximum(slope_soil_4k, path_edge_4k * 0.85), 0.0, 1.0)
+    # Only touch the cells of tile 9_10; use the same weathered edge for the
+    # gravel material and the blade cutoff so grass cannot fill the quarry.
+    east = np.s_[2560:2816, 2304:2560]
+    mineral = mineral_soil(axis_4k[None, east[1]], axis_4k[east[0], None])
+    soil_raw_4k[east] = np.maximum(soil_raw_4k[east], mineral)
 
     # Moss in shaded hollows, north slopes, and under dense tree canopies
     moss_raw_4k = (
@@ -1024,6 +1031,7 @@ def main(argv: list[str] | None = None) -> None:
     not_beach_sand = 1.0 - smoothstep(0.25, 0.70, dry_beach_4k + wet_shore_4k)
 
     grass_mask_4k = not_water * not_path * not_steep_rock * not_beach_sand
+    grass_mask_4k[east] *= 1 - smoothstep(0.22, 0.85, mineral)
     grass_cover_4k = (
         grass_mask_4k
         * np.clip(0.82 + 0.18 * moisture_4k + 0.12 * (noise_patches_4k - 0.5) - 0.25 * soil_raw_4k, 0.0, 1.0)

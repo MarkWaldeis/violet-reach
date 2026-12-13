@@ -1029,7 +1029,10 @@ export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContact
   const screeVegFade = screeBand.mul(screeVegetationLoss).oneMinus();
   let wDry: Node<"float"> = macroWA.g.mul(0.35).add(dryIsland.mul(0.44)).mul(screeVegFade);
   let wMoss: Node<"float"> = macroWA.a.mul(0.30).add(mossIsland.mul(0.62)).mul(screeVegFade);
-  let wSoil: Node<"float"> = macroWA.b.mul(0.26)
+  // Only high soil coverage exposes bare mineral ground. Retain the old
+  // low-weight response on grassland and break the edge with existing grain.
+  const exposedSoil = smoothstep(0.74, 0.94, macroWA.b.add(smallNoise.sub(0.5).mul(0.15)));
+  let wSoil: Node<"float"> = macroWA.b.mul(0.26).add(exposedSoil.mul(1.18))
     .add(soilPatch.mul(0.38))
     .add(slopeSoil)
     .add(screeBand.mul(screeSoilGain));
@@ -1037,7 +1040,7 @@ export function terrainMaterial(surface?: SurfaceData, contacts?: TerrainContact
   let wGrass: Node<"float"> = macroWA.r.max(0.48).mul(islandSuppression).max(0.24).mul(screeVegFade);
   let wSand: Node<"float"> = float(0);
   let wWet: Node<"float"> = float(0);
-  let wPath: Node<"float"> = screeBand.mul(screeGravelGain);
+  let wPath: Node<"float"> = screeBand.mul(screeGravelGain).add(exposedSoil.mul(0.60));
 
   // Midfield meadow mosaic (see evaluateMeadowMosaic): a ~95 m octave crossed with macro55 gives four
   // mutually exclusive ground families plus bare-soil spots in the neutral band. Ragged by macro18/smallNoise.

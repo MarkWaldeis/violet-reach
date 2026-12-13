@@ -751,8 +751,8 @@
       },
       {
         "id": "pit_cluster_northwest",
-        "x": 584.0,
-        "z": 1457.0,
+        "x": 582.8,
+        "z": 1456.4,
         "y_offset": 1.8,
         "radius": 2.8,
         "intensity": 0.34,
