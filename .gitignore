@@ -7,3 +7,10 @@ __pycache__/
 node_modules/
 dist/
 .DS_Store
+
+# Raw provider responses can include signed download URLs.
+/fps_assets/meshy_jobs/*_meta.json
+/fps_assets/models/*_meta.json
+.env
+.env.*
+!.env.example

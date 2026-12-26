@@ -11,6 +11,11 @@
   "dependencies": {
     "three": "0.186.1"
   },
+  "overrides": {
+    "@donmccurdy/caporal": {
+      "glob": "14.0.9"
+    }
+  },
   "devDependencies": {
     "@gltf-transform/cli": "4.5.1",
     "@types/three": "0.186.0",
